@@ -36,6 +36,10 @@ const farMere={
   // The boardwalk from the end of the meadow path to the jetty.
   boardwalk:[[-57.6,-78.6],[-61.5,-76.6],[-66,-74.4],[-71.5,-72.4],[-77.5,-70.7],[-84,-69.4],
     [-90.5,-68.6],[-95.6,-67.6],[-99.1,-66.9]],
+  // The open water's middle [x, z] and half-widths [x, z], for anything that needs to know
+  // roughly where the lake lies (its sound, the water level's reach). farSites.mere stands on
+  // its east shore, in the reed marsh where the meadow path comes down.
+  middle:[-94,-90],half:[31,27],
   lights:[]
 };
 
@@ -1012,7 +1016,7 @@ function farMereFloors(){
 // pass for it; elsewhere it is cleared, so the pass runs only here. Near the water it stays
 // set whichever way the viewer faces, since it also keeps them out of the deep water.
 far.onFrame.push(({eye,forward,region})=>{
-  const L=farMere.level,cx=-95,cz=-90,dx=cx-eye[0],dz=cz-eye[2],d=hypot(dx,dz);
+  const L=farMere.level,[cx,cz]=farMere.middle,dx=cx-eye[0],dz=cz-eye[2],d=hypot(dx,dz);
   let want=null;
   if(region===1){
     if(d<54)want=L;
