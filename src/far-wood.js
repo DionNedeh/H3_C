@@ -208,13 +208,16 @@ function woodShape(field){
 // and the points its twig sprays hang from. Each level of detail draws the same tree.
 const pwBark=k=>mul(tint(0xe9e7e1),k),pwTwig=tint(0x4a3533),pwSpray=tint(0x6a4c4c);
 // A stem of white bark: uv.x the bark's metres up the stem, uv.y metres round it.
-function birchTube(a,b,ra,rb,col,K,ua,ub,ar){
+function birchTube(a,b,ra,rb,col,K,ua,ub,ar,upright=false){
   const u=sub(b,a),l=hypot(...u),d=norm(u);
-  const x=norm(cross(d,abs(d[1])<.92?Y:Z)),y=cross(x,d),delta=(ra-rb)/max(.0001,l);
+  // Each joint along a tall stem shares a horizontal section with the
+  // next one, even when it changes direction. No open wedges of sky.
+  const x=upright?X:norm(cross(d,abs(d[1])<.92?Y:Z)),y=upright?Z:cross(x,d),delta=(ra-rb)/max(.0001,l);
   let pa,pb,pn,qa,qb;
   for(let i=0;i<=K;i++){
     const f=i*TAU/K,r=add(mul(x,cos(f)),mul(y,sin(f)));
-    const a1=at(a,r,ra),b1=at(b,r,rb),n1=norm(at(r,d,delta)),va=ar+ra*f,vb=ar+rb*f;
+    const a1=at(a,r,ra),b1=at(b,r,rb),va=ar+ra*f,vb=ar+rb*f;
+    const n1=upright?norm(at(r,Y,(delta-dot(r,d))/d[1])):norm(at(r,d,delta));
     if(i){
       V(pa,pn,ua,qa,col,BIRCH);V(pb,pn,ub,qb,col,BIRCH);V(b1,n1,ub,vb,col,BIRCH);
       V(pa,pn,ua,qa,col,BIRCH);V(b1,n1,ub,vb,col,BIRCH);V(a1,n1,ua,va,col,BIRCH);
@@ -325,13 +328,39 @@ function pwStemAt(s,t){const f=t*(s.pts.length-1),i=min(s.pts.length-2,floor(f))
 function pwStemR(s,t){const f=t*(s.r.length-1),i=min(s.r.length-2,floor(f));return mix(s.r[i],s.r[i+1],f-i)}
 function pwStemUp(s,t){const f=t*(s.up.length-1),i=min(s.up.length-2,floor(f));return mix(s.up[i],s.up[i+1],f-i)}
 const pwBranchAt=pwStemAt;
-// A spray of fine weeping twigs: a card hanging from p, out and down.
+// Forked birch twigs, drawn as tapered slivers. Keeping them opaque avoids
+// layering entire masked tree silhouettes across the near canopy.
 function birchSpray(p,size,col,trunk,big){
   const out=norm([p[0]-trunk[0]+rnd(-.3,.3),0,p[2]-trunk[2]+rnd(-.3,.3)]);
-  const L=size*rnd(.85,1.35)*(big?1.6:1),hang=norm(add(mul(out,rnd(.25,.6)),[0,-1,0]));
+  const L=size*rnd(.85,1.35)*(big?1.43:1),hang=norm(add(mul(out,rnd(.25,.6)),[0,-1,0]));
   const b=at(p,hang,L),across=norm(cross(hang,Y)),turn=rnd(-.5,.5);
-  const span=mul(norm(add(across,mul(out,turn))),size*rnd(.45,.7)*(big?1.7:1));
-  card(p,b,span,mul(col,rnd(.75,1.2)),DISTANT,norm([out[0]*.45,.85,out[2]*.45]),1.25);
+  const span=norm(at(across,out,turn)),reach=size*rnd(.23,.39),shade=mul(col,rnd(.75,1.2));
+  const tip=lerp(shade,pwIce,.22),w=big?.03:.014;
+  const fork=(a,b,axis,r)=>{
+    V(at(a,axis,-r),out,0,0,shade,GRASS);V(at(a,axis,r),out,1,0,shade,GRASS);
+    V(b,Y,.5,1,tip,GRASS);
+  };
+  fork(p,b,span,w);
+  fork(lerp(p,b,.27),at(lerp(p,b,.97),span,reach),out,w*.65);
+  fork(lerp(p,b,.56),at(lerp(p,b,1.2),span,-reach*.5),span,w*.49);
+}
+// Tangled roots and thin papery curls on the nearest trunks.
+function birchFoot(s,tree){
+  const o=s.pts[0],r=s.r[0],root=at(o,Y,.25);
+  if(r<.095)return;
+  for(let i=0;i<4;i++){
+    const d=dir(i*PI/2+rnd(-.43,.43)),bend=at(root,d,1.24*r);
+    const toe=at(at(bend,d,r*rnd(1.1,1.95)),Y,-.159);
+    tube(at(root,Y,r*1.2),bend,r*.44,r*.235,tree.twig,BARK,4);
+    tube(bend,toe,r*.235,.009,tree.twig,BARK,4);
+  }
+  for(let i=0;i<5;i++){
+    const t=rnd(.062,.28),a=rnd(0,TAU),n=dir(a),u=dir(a+PI/2),p=at(pwStemAt(s,t),n,pwStemR(s,t)*.89);
+    const reach=rnd(.036,.105),h=rnd(.013,.04),warm=tint(0xc4a582);
+    const edge=(x,y)=>at(at(at(p,u,x*reach),Y,h*y-.018*x),n,.076*x);
+    face(edge(0,0),edge(1,0),edge(.93,1),edge(0,.9),n,warm,CLOTH);
+    face(edge(1,0),edge(1.12,-.32),edge(.96,.64),edge(.93,1),u,tree.bark,CLOTH);
+  }
 }
 function birchEmit(tree,lod){
   // Points kept along each stem, sides round it, and which stems draw at each level.
@@ -341,29 +370,31 @@ function birchEmit(tree,lod){
     if(s.order===1&&lod===2&&s.r[0]<.035)continue;
     if(s.order===1&&lod===1&&s.r[0]<.014)continue;
     const keep=[];
-    for(let i=0;i<s.pts.length;i+=s.order?(lod?99:1):stride)keep.push(i);
+    for(let i=0;i<s.pts.length;i+=s.order?(lod===2?99:stride):stride)keep.push(i);
     if(keep[keep.length-1]!==s.pts.length-1)keep.push(s.pts.length-1);
     for(let j=1;j<keep.length;j++){
       const a=keep[j-1],b=keep[j],ra=s.r[a],rb=s.r[b];
       if(s.order===0||ra>.026){
         const K=s.order?[5,3,3][lod]:[tree.H>15?11:9,6,4][lod];
-        birchTube(s.pts[a],s.pts[b],ra,rb,tree.bark,K,s.up[a],s.up[b],tree.ar);
+        birchTube(s.pts[a],s.pts[b],ra,rb,tree.bark,K,s.up[a],s.up[b],tree.ar,s.order===0);
       } else tube(s.pts[a],s.pts[b],ra,max(.003,rb),tree.twig,BARK,3);
     }
   }
   const trunk=tree.stems[0].pts[0];
+  if(!lod)aside(farSeed('birch/base'+tree.ar),()=>birchFoot(tree.stems[0],tree));
   if(lod===0)for(const [p,size] of tree.sprays)birchSpray(p,size,tree.spray,trunk,false);
   else if(lod===1){
     // Fewer, larger sprays from the branches themselves.
-    for(const [b,L] of tree.big)for(const fr of [.5,1])birchSpray(pwStemAt(b,fr),min(1.2,.45+L*.16),tree.spray,trunk,true);
+    for(const [b,L] of tree.big){
+      if(b.r[0]<.014)continue;
+      for(const fr of b.pts.length===3?[1]:[.5,1])birchSpray(pwStemAt(b,fr),min(1.2,.45+L*.16),tree.spray,trunk,true);
+    }
   } else if(!tree.dead&&tree.big.length){
-    // From far off, the crown is a haze: crossed cards, wide at its middle.
-    const top=tree.stems[0].pts[tree.stems[0].pts.length-1],lo=tree.crownLo,mid=[top[0]*.6,mix(lo,top[1],.55),top[2]*.6];
-    const wide=max(...tree.big.map(([,L])=>L))*1.2;
-    for(let j=0;j<3;j++){
-      const d=dir(j*PI/3+rnd(-.2,.2));
-      card(mid,[top[0],top[1]+.3,top[2]],mul(d,wide*1.25),tree.spray,DISTANT,norm([0,1,0]),.15);
-      card(mid,[0,lo*.9,0],mul(d,wide*1.25),tree.spray,DISTANT,norm([0,1,0]),.25);
+    // Four remote forks cost the same triangle count as six old cards.
+    let left=4;
+    for(const [b,L] of tree.big)if(b.r[0]>=.035){
+      birchSpray(b.pts.at(-1),min(1.43,L*.44),tree.spray,trunk,true);
+      if(--left===0)break;
     }
   }
   // Stubs, splinters, brackets and chaga.
@@ -415,8 +446,13 @@ function brackenKit(){
     }
     fronds.forEach((f,j)=>{
       if(lod&&j%2)return;
-      if(!lod)tube(f.base,f.top,.006,.004,mul(f.col,.55),BARK,3);
       const across=norm(cross(sub(f.tip,f.top),Y));
+      // At middle distances the old leaf mask floated above the ground.
+      const stem=mul(f.col,.55);
+      if(lod){
+        V(at(f.base,across,-.023),Y,0,0,stem,GRASS);V(at(f.base,across,.023),Y,1,0,stem,GRASS);
+        V(lerp(f.top,f.tip,.12),Y,.5,1,stem,GRASS);
+      }else tube(f.base,f.top,.008,.005,stem,BARK,3);
       card(f.top,f.tip,mul(across,f.w*(lod?1.3:1)),f.col,FIR,norm([cos(f.a)*.3,.9,sin(f.a)*.3]),.3);
     });
   });
@@ -464,12 +500,16 @@ function birchLogKit(name,L,R){
         // The outer vertices meet birchTube's final ring even where the log bends.
         const a0=i/K*TAU+Math.sign(n[0])*PI/2,a1=a0+TAU/K,u=ring(a0,c,r*.76),v=ring(a1,c,r*.76);
         face(ring(a0,p,r),ring(a1,p,r),v,u,n,tint(0x93785b),WOOD,r*.65,.05);
-        V(c,n,0,0,rot,WOOD);V(u,n,1,0,mul(rot,1.3),WOOD);V(v,n,1,1,mul(rot,1.3),WOOD);
+        V(c,n,0,0,rot,END_GRAIN);
+        for(const q of [u,v])V(q,n,dot(sub(q,c),side),q[1]-c[1],mul(rot,1.3),END_GRAIN);
       }
     }
     if(!lod){
       for(const [t,f,l] of stubs){const p=lerp(pts[0],pts[4],t);p[2]+=bend*sin(PI*t);tube(p,add(p,[0,cos(f)*l,sin(f)*l]),R*.18,.01,mul(pwTwig,.8),BARK,4)}
-      for(const [t,f] of fungus){const p=lerp(pts[0],pts[4],t);lump(add(p,[0,cos(f)*R*.95,sin(f)*R*.95]),[.12,.04,.1],tint(0xb3a78f,rnd(.7,1)),ROCK,7,3,.12)}
+      for(const [t,f] of fungus){
+        const k=floor(t*4),p=lerp(pts[k],pts[k+1],4*t-k);
+        lump(at(p,[0,cos(f),sin(f)],rad(t)*.97),[.12,.04,.1],tint(0xb3a78f,rnd(.7,1)),ROCK,7,3,.12);
+      }
     }
   });
   return farKit([[build,30],[build,Infinity]]);
@@ -482,7 +522,8 @@ function birchStumpKit(name,sawn){
     const K=lod?5:10,top=[0,h,0],heart=tint(sawn?0x9a8466:0x372922),rim=tint(0x7a6650);
     for(let i=0;i<K;i++){
       const a0=i/K*TAU,a1=(i+1)/K*TAU,ring=a=>[cos(a)*R,h,sin(a)*R];
-      V(top,Y,.5,.5,heart,WOOD);V(ring(a1),Y,1,0,rim,WOOD);V(ring(a0),Y,0,0,rim,WOOD);
+      V(top,Y,0,0,heart,END_GRAIN);
+      for(const q of [ring(a1),ring(a0)])V(q,Y,q[0],q[2],rim,END_GRAIN);
     }
     if(!sawn&&!lod)for(let j=0;j<6;j++){const f=j/6*TAU+rnd(-.2,.2),o=[cos(f)*R*.55,h,sin(f)*R*.55];tube(o,add(o,[cos(f)*.03,rnd(.06,.35),sin(f)*.03]),R*.3,.006,tint(0x6f5a44),WOOD,3)}
     if(!lod)for(let j=0;j<3;j++){const f=j/3*TAU+rnd(-.4,.4);tube([0,.05,0],[cos(f)*R*2.6,-.1,sin(f)*R*2.6],R*.35,.02,pwTwig,BARK,4)}
@@ -838,6 +879,48 @@ function pwShelter(){
       p=q;d=norm(add(d,[0,.18,-sg*.22]));
     }
   }
+  aside(farSeed('shelter/snow'),()=>{
+    // Dark moss and clay between log courses, stopping at each opening.
+    const clay=tint(0x4e4539),mid=F+.84;
+    wallWithOpening([X1,mid,cz],Z,X,hz*2,2.04,.073,
+      [[skull[2]-cz,-.08,dw,1.92],[wz-cz,(sill+lintel)/2-mid,ww,wh]],clay,PLASTER);
+    wallWithOpening([cx,mid,Z1],X,Z,hx*2,2.04,.073,[[nx-cx,(sill+lintel)/2-mid,.7,wh]],clay,PLASTER);
+    box(cx,mid,Z0,hx*2,2.04,.073,clay,PLASTER);
+    box(X0,mid,cz,.073,2.04,hz*2,clay,PLASTER);
+    for(const side of [-1,1]){
+      const x=cx+side*hx,n=mul(X,side);
+      V([x,eave,Z0],n,0,0,clay,PLASTER);V([x,ridge,cz],n,hz,rise,clay,PLASTER);V([x,eave,Z1],n,hz*2,0,clay,PLASTER);
+      for(const s of [-1,1]){
+        const a=[x+side*.537,ridge+.022,cz],b=[a[0],eave-.3,cz+s*2.27];
+        beam(a,b,.16,.1,pwDark,WOOD,Y);
+        beam(add(a,[0,.09,0]),add(b,[0,.09,0]),.038,.128,pwGrey);
+        for(let k=0;k<13;k++){
+          const t=(k+.4)/13,q=lerp(a,b,t);
+          if(k%3===0)tube(at(q,X,.03*side),at(q,X,.063*side),.03,.023,pwTin,IRON,6,true);
+          if(t>.38&&rnd()>.21)pwIcicle(at(q,Y,-.058),rnd(.11,.43),rnd(.014,.033));
+        }
+      }
+    }
+    // A brass-edged dormer shutter folded flat to the left of the window.
+    for(let i=0;i<3;i++)post(X1+.157,F+1.18,win[1]+.126+i*.115,.044,.61,.112,pwGrey);
+    for(const y of [sill+.055,lintel-.055]){
+      beam([X1+.2,y,win[1]],[X1+.2,y,win[1]+.396],.053,.027,pwIron,IRON);
+      for(const off of [.059,.31])tube([X1+.201,y,win[1]+off],[X1+.223,y,win[1]+off],.016,.011,tint(0xb58d4f),BRASS,6,true);
+    }
+    // The lamp and its hook. Warm spill picks out the antlers and the latch.
+    const hook=[X1+.462,F+1.9,cz+.24];
+    beam(at(hook,X,-.475),hook,.058,.043,pwDark);
+    wire([at(at(hook,X,-.39),Y,-.27),at(hook,X,-.054)],.014,pwIron,IRON,5);
+    tube(hook,at(hook,Y,-.057),.008,.008,pwIron,IRON,4);
+    pwLantern(at(hook,Y,-.057),true,.31).radius=4.8;
+    // Return brackets tie the handle to the door.
+    const n=[dv[2],0,-dv[0]],grip=y=>[hinge[0]+dv[0]*.7,y,hinge[1]+dv[2]*.7];
+    for(const y of [F+.95,F+1.12])tube(grip(y),at(grip(y),n,.078),.022,.012,pwTin,IRON,5,true);
+    for(const y of [F+.3,F+1.4]){
+      beam(at([hinge[0],y,hinge[1]],n,-.031),at(at([hinge[0],y,hinge[1]],dv,.61),n,-.031),.062,.023,pwIron,IRON);
+      tube([hinge[0],y-.08,hinge[1]],[hinge[0],y+.08,hinge[1]],.034,.034,pwTin,IRON,6,true);
+    }
+  });
   // Inside: a plank floor, the stove, a cot, a table under the window with a cup and a
   // plate, a shelf of tins, empty rifle pegs, traps on the wall, and the lamp.
   for(let z=Z0+.1;z<Z1-.05;z+=.2)box(cx,F-.03,z+.1,2*hx-.16,.05,.19,mul(pwPlank,rnd(.7,1)),WOOD);
@@ -885,12 +968,15 @@ function pwShelter(){
   // Outside: snowshoes against the wall, a frozen bucket, the chopping block and its
   // axe, and a stack of birch firewood under the south eave.
   for(let i=0;i<2;i++){
-    const base=[X1+.2,g+.02,door[0]-.55-i*.42],top=add(base,[.32,1.05,.05]),n=norm(cross(sub(top,base),[0,0,1]));
+    const z=Z0+.18+i*.381,base=[X1+.47,farGround(X1+.47,z),z],top=[X1+.115,F+.85,z-.028];
     const ring=[];for(let j=0;j<=14;j++){const a=j/14*TAU;ring.push(add(lerp(base,top,.5+.5*cos(a)),[0,0,sin(a)*.17*(1-.35*max(0,cos(a)))]))}
     wire(ring,.012,tint(0x6a5038),WOOD,4);
-    for(let j=1;j<6;j++){const t=j/6;wire([add(lerp(base,top,t),[0,0,-.15*sin(PI*t)]),add(lerp(base,top,t),[0,0,.15*sin(PI*t)])],.004,tint(0x8a7a60),CLOTH,3)}
+    for(let j=1;j<6;j++)wire([ring[j],ring[14-j]],.005,tint(0x8a7a60),CLOTH,3);
+    aside(farSeed('shelter/lacing'+i),()=>{
+      for(const row of [1,2,3,4,5,6])wire([ring[row],ring[13-row]],.004,tint(0x9e8261),CLOTH,3);
+    });
   }
-  const bucket=[X1+.55,g,door[1]+.4];
+  const bucket=[X1+.55,farGround(X1+.55,door[1]+.4)-.012,door[1]+.4];
   lathe(bucket,[[.12,0],[.15,.26],[.15,.27]],10,pwTin,IRON);
   lathe(add(bucket,[0,.22,0]),[[.145,0],[0,.004]],10,pwIce,ICE);
   wire([add(bucket,[-.15,.27,0]),add(bucket,[0,.42,0]),add(bucket,[.15,.27,0])],.005,pwIron,IRON,4);
@@ -909,7 +995,8 @@ function pwShelter(){
       const cap=[x,y,z+s*.22],col=tint(0xb29a78,rnd(.8,1.1)),n=mul(Z,s);
       const rim=i=>add(cap,[-cos(i*TAU/6)*r,sin(i*TAU/6)*r,0]);
       for(let i=0;i<6;i++){
-        V(cap,n,0,0,mul(col,.68),WOOD);V(rim(i),n,-r,0,col,WOOD);V(rim(i-s),n,r,r,col,WOOD);
+        V(cap,n,0,0,mul(col,.68),END_GRAIN);
+        for(const q of [rim(i),rim(i-s)])V(q,n,q[0]-x,q[1]-y,col,END_GRAIN);
       }
     }
   }
@@ -1241,6 +1328,37 @@ function pwCrossing(F,s0,s1){
 }
 const pwLanes=[];
 
+// Forged crest and scrolls over the crossing. Both faces remain open under
+// the lamp. The worn brass collars align with the posts and suspension lines.
+function pwBridgeCrest(F,s,top,iron){
+  const brass=tint(0xa87544),u=[F.u[0],0,F.u[1]],P=(x,y,z=0)=>pwP(F,s+z,x,top+y);
+  for(const side of [-1,1]){
+    const arc=[];
+    for(let i=0;i<=10;i++){
+      const t=i*.1;
+      arc.push(P(side*.85*(1-t),.12+.5*t*t));
+    }
+    wire(arc,.03,iron,IRON,5);
+    for(const k of [4,7])tube(P(.85*(1-k*.1)*side,.117),arc[k],.018,.012,iron,IRON,5);
+    const curl=[];
+    for(let i=0;i<=14;i++){
+      const t=i*.323,r=.194-.008*i;
+      curl.push(P(side*(.536+r*sin(t)),-.242+r*cos(t),-.108));
+    }
+    // Forge the scroll into the near face of the frame and fix its inner end.
+    wire([P(side*.536,.033,-.078),...curl],.015,iron,IRON,4);
+    tube(at(curl.at(-1),u,-.022),at(curl.at(-1),u,.022),.034,.023,brass,BRASS,7,true);
+    const shoe=P(.851*side,-1.42);
+    block(shoe,mul(u,.192),[0,.118,0],[-F.n[0]*.198,0,-F.n[1]*.198],iron,IRON);
+    for(const sign of [-1,1])tube(at(shoe,u,sign*.083),at(shoe,u,sign*.119),.034,.017,brass,BRASS,6,true);
+  }
+  lathe(P(0,.139),[[.071,0],[.085,.037],[.052,.086],[.021,.143],[.023,.493],[.066,.533],[0,.74]],8,iron);
+  lathe(P(0,.53),[[.067,0],[.072,.031],[.04,.074]],7,brass,BRASS);
+  // A bronze escutcheon where the lamp hangs.
+  tube(P(0,.045,-.112),P(0,.045,.112),.093,.093,iron,IRON,8,true);
+  for(const d of [-1,1])tube(P(0,.045,d*.108),P(0,.045,d*.132),.061,.032,brass,BRASS,8,true);
+}
+
 // The footbridge: a timber deck hung from iron cables between two frames of squared
 // posts, each with a lit lantern under its head beam, anchored to stone on both banks.
 function pwFootbridge(){
@@ -1258,6 +1376,32 @@ function pwFootbridge(){
     if(k===27)continue;
     const short=k===15,y=deck(s)-.02,a=pwP(F,s,short?-.1:-.76,y+rnd(-.008,.008)),b=pwP(F,s,.76,y+rnd(-.008,.008));
     beam(a,b,.045,.2,mul(timber,rnd(.75,1.1)),WOOD);
+    aside(farSeed('ravine/tread'+k),()=>{
+      const d=norm(sub(b,a)),u=[F.u[0],0,F.u[1]];
+      for(const t of short?[.676]:[.184,.816]){
+        const p=at(lerp(a,b,t),Y,.026),edge=mul(d,.016),off=mul(u,.016);
+        face(sub(sub(p,edge),off),sub(add(p,edge),off),add(add(p,edge),off),add(sub(p,edge),off),Y,iron,IRON);
+      }
+      if(short||k===26||k===28){
+        // Splinters reach into the break, never beyond the neighbouring board.
+        for(let i=0;i<6;i++){
+          const p=short?at(a,u,rnd(-.083,.083)):at(lerp(a,b,rnd(.12,.89)),u,k===26?.09:-.09);
+          const out=short?mul(d,-1):mul(u,k===26?1:-1);
+          tube(p,at(at(p,out,rnd(.025,.139)),Y,rnd(-.038,.019)),.019,.002,pwGrey,WOOD,3);
+        }
+      }
+      if(k%3===1){
+        // Thin windblown frost, caught on the rough ends of the planks.
+        const reverse=rnd()<.5,from=reverse?b:a,inward=mul(d,reverse?-1:1);
+        const point=(j,h)=>at(at(at(from,u,j*.027-.081),inward,h),Y,.025);
+        let p=point(0,.012),q=point(0,.021);
+        for(let j=1;j<=6;j++){
+          const r=point(j,rnd(.003,.014)),t=point(j,.024+sin(PI*j/6)*rnd(.034,.205));
+          face(p,q,t,r,Y,mul(pwSnow,rnd(.26,.37)),PLASTER,.15,.03);
+          p=r;q=t;
+        }
+      }
+    });
     if(k%3===0)for(let m=0;m<3;m++)pwIcicle(pwP(F,s+rnd(-.08,.08),rnd(-.7,.7),y-.03),rnd(.04,.25),rnd(.006,.012));
   }
   // The frames over each end: squared posts, a head beam, knee braces, and the lamps.
@@ -1268,7 +1412,7 @@ function pwFootbridge(){
       const g=farGround(...pwAt(F,s,l*1.05));
       beam(pwP(F,s,l*1.05,g-.4),pwP(F,s,l,top),.17,.17,timber,WOOD,[F.u[0],0,F.u[1]]);
       lump(pwP(F,s,l*1.05,g+.05),[.3,.18,.3],pwRock(.8),ROCK,8,4,.15);
-      beam(pwP(F,s,l,top-.55),pwP(F,s,l*.55,top-.1),.09,.09,timber,WOOD);
+      beam(pwP(F,s,l,top-.55),pwP(F,s,l*.48,top+.01),.09,.09,timber,WOOD);
       const [px,pz]=pwAt(F,s,l*1.02);
       farPillar(px,pz,.11);
     }
@@ -1280,6 +1424,7 @@ function pwFootbridge(){
     // Blackened iron caps and brass bosses on the two gate frames. The pointed
     // finials project above the head beam, silhouetted against the snow.
     aside(farSeed('ravine/frame'+s),()=>{
+      pwBridgeCrest(F,s,top,iron);
       const brass=tint(0xaf8b56),toward=[-Math.sign(s)*F.u[0],0,-Math.sign(s)*F.u[1]];
       for(const l of [-.84,.84]){
         const cap=pwP(F,s,l,top+.14);
@@ -1299,7 +1444,9 @@ function pwFootbridge(){
   // The cables: from the anchors over the frames' heads, sagging between them, with
   // hangers down to the deck's edges; a hand rope and netting each side.
   for(const l of [-1,1]){
-    const anchorN=[-5.45,1.32*l],anchorS=[5.6,1.32*l];
+    // The approaching path bends across the north bank. Splay the
+    // guys here to keep the anchor stones clear of the walking line.
+    const anchorN=[-5.45,1.96*l],anchorS=[5.6,1.32*l];
     const ga=farGround(...pwAt(F,...anchorN)),gb=farGround(...pwAt(F,...anchorS));
     for(const [s,lat,g] of [[...anchorN,ga],[...anchorS,gb]]){
       lump(pwP(F,s,lat,g+.08),[.36,.3,.34],pwRock(.75),ROCK,9,5,.14);
@@ -1318,9 +1465,15 @@ function pwFootbridge(){
       const t=(k+.5)/12;
       wire([onRun(main,t),onRun(edge,t)],.009,iron,IRON,4);
     }
-    wire(rp,.016,tint(0x6b5a44),CLOTH,5);
+    wire(rp,.022,tint(0x78624a),CLOTH,5);
     aside(farSeed('ravine/edge'+l),()=>{
       for(let i=1;i<edge.length;i++)beam(edge[i-1],edge[i],.112,.067,mul(timber,.78));
+      for(let k=0;k<12;k++){
+        const t=(k+.5)/12;
+        tube(onRun(main,t-.006),onRun(main,t+.006),.034,.034,pwTin,IRON,6,true);
+        tube(onRun(rp,t-.004),onRun(rp,t+.004),.031,.031,tint(0x533f2a),CLOTH,5);
+        if(k%3===0)pwIcicle(onRun(edge,t),rnd(.23,.52),rnd(.017,.038));
+      }
     });
     for(let i=0;i<27;i++){
       const a=i/27,b=(i+1)/27;
@@ -1358,19 +1511,41 @@ function pwFallenBirch(){
     return sup[sup.length-1];
   };
   const top=s=>yc(s)+R(s)*.86;
-  // The trunk, its bark split here and there, branch stubs, and the hacked steps.
-  const ar=17;
+  // Hew the crown to the walking height. Each bend uses a single vertical
+  // cross section so the trunk stays closed even over the lip of the ravine.
+  const axis=[F.u[0],0,F.u[1]],side=[F.n[0],0,F.n[1]],cut=Math.asin(.86),K=13;
+  const ring=s=>{
+    const c=pwP(F,s,0,yc(s)),r=R(s);
+    return Array.from({length:K+1},(_,i)=>{
+      const a=PI-cut+(PI+2*cut)*i/K,n=add(mul(side,cos(a)),mul(Y,sin(a)));
+      return {p:at(c,n,r),n,t:17+r*a};
+    });
+  };
+  let row=ring(-1.2);
   for(let s=-1.2;s<len;s+=.8){
-    const e=min(len,s+.8);
-    birchTube(pwP(F,s,0,yc(s)),pwP(F,e,0,yc(e)),R(s),R(e),mul(bark,.95+.1*farNoise(s,3)),14,s+1.2,e+1.2,ar);
+    const e=min(len,s+.8),next=ring(e),col=mul(bark,.95+.1*farNoise(s,3));
+    const slope=(yc(e)-yc(s))/(e-s),shrink=(R(s)-R(e))/(e-s);
+    const emit=({p,n,t},u)=>V(p,norm(at(n,axis,shrink-slope*n[1])),u+1.2,t,col,BIRCH);
+    for(let i=1;i<=K;i++){
+      emit(row[i-1],s);emit(next[i-1],e);emit(next[i],e);
+      emit(row[i-1],s);emit(next[i],e);emit(row[i],s);
+    }
+    const up=norm(at(Y,axis,(top(s)-top(e))/(e-s)));
+    face(row[0].p,next[0].p,next[K].p,row[K].p,up,tint(0x896f59),WOOD,e-s,R(s),s+1.2,0);
+    row=next;
+  }
+  const tip=pwP(F,len,0,yc(len));
+  for(let i=0;i<=K;i++){
+    V(tip,axis,0,0,tint(0x4f372a),END_GRAIN);
+    for(const q of [row[(i+1)%(K+1)].p,row[i].p])V(q,axis,dot(sub(q,tip),side),q[1]-tip[1],tint(0x917456),END_GRAIN);
   }
   for(let s=0;s<len;s+=rnd(1.4,3))if(rnd()<.7){
     const f=rnd(.3,2.8)*(rnd()<.5?1:-1),p=pwP(F,s,0,yc(s)),o=[F.n[0]*Math.sign(f),0,F.n[1]*Math.sign(f)];
     tube(add(p,mul(o,R(s)*.8)),add(p,add(mul(o,R(s)+rnd(.15,.45)),[0,abs(f)*.15-.15,0])),R(s)*.09,.012,tint(0x3a3431),BARK,4);
   }
   for(let s=4.8;s<len-2;s+=.62){
-    const u=[F.u[0],0,F.u[1]],n=[F.n[0],0,F.n[1]],p=pwP(F,s+rnd(-.05,.05),0,top(s)-.02),tilt=(yc(s+.2)-yc(s-.2))/.4;
-    block(p,add(mul(u,.4),[0,tilt*.4,0]),mul(n,.3*R(s)/.45),[0,.03,0],tint(0xa58e6e,rnd(.8,1)),WOOD);
+    const x=s+rnd(-.05,.05),p=pwP(F,x,0,top(x)-.009);
+    block(p,at(mul(axis,.4),Y,top(x+.2)-top(x-.2)),mul(side,.3*R(x)/.45),[0,.04,0],tint(0xa58e6e,rnd(.8,1)),WOOD);
   }
   // The root plate standing on edge, earth and stones caught in it, roots torn out round it.
   const plateC=pwP(F,-1.35,0,farGround(...pwAt(F,-1.35,0))+.9);
@@ -1398,7 +1573,11 @@ function pwFallenBirch(){
   for(const [s,l,h] of rounds){
     const [x,z]=pwAt(F,s,l),g=farGround(x,z);
     birchTube([x,g-.15,z],[x,g+h,z],.24,.23,pwBark(.85),9,0,h+.15,s*7);
-    lathe([x,g+h,z],[[.23,0],[0,.004]],9,tint(0x8d775c),WOOD);
+    const cap=[x,g+h,z],rim=i=>add(cap,[.23*cos(i*TAU/9),0,.23*sin(i*TAU/9)]),grain=tint(0x8d775c);
+    for(let i=1;i<=9;i++){
+      V(cap,Y,0,0,grain,END_GRAIN);
+      for(const q of [rim(i),rim(i-1)])V(q,Y,q[0]-x,q[2]-z,grain,END_GRAIN);
+    }
     farFloor((px,pz)=>hypot(px-x,pz-z)<=.4?g+h:null,[x-.4,x+.4,z-.4,z+.4]);
   }
   const stakeA=pwAt(F,a-.5,1.05),stakeB=pwAt(F,b+.5,1.05),ga=farGround(...stakeA),gb=farGround(...stakeB);

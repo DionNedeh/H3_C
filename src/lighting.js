@@ -31,7 +31,7 @@ void main(){
     float f=mat==13?.035:mat==16?.072:.046;
     P.xz+=vec2(1.,.36)*st.y*f*(sin(1.6*clock+P.x*.61+P.z*.27)+.33*sin(clock*3.6+P.z*1.61));
   }
-  if(region==0 && mat==18&&st.x<0.){
+  if(region==0 && mat==39){
     // Curtains stir in the draught from the window frames, most at the hem.
     float hang=st.y*st.y;
     P+=normalize(Nw)*hang*(.011*sin(1.3*clock+st.x*7.+P.x*1.3+P.z)+.005*sin(3.1*clock+st.x*17.));
@@ -99,10 +99,10 @@ void main(){
 // wind's sway in the plants and the draught in the curtains, at their largest. data holds
 // the stream's floats and i is where the vertex starts. Culling widens its boxes by this.
 function swayReach(data,i,r){
-  const m=floor(data[i+11]+.1),s=data[i+6],t=abs(data[i+7]);
+  const m=floor(data[i+11]+.1),t=abs(data[i+7]);
   r[0]=r[1]=r[2]=0;
   if(m>=13&&m<=17){const f=(m==13?.035:m==16?.072:.046)*1.34*t+1e-3;r[0]=f;r[2]=.36*f}
-  else if(m==18&&s<0)r[0]=r[1]=r[2]=.0161*t*t+1e-3;
+  else if(m===CURTAIN)r[0]=r[1]=r[2]=.0161*t*t+1e-3;
 }
 
 const varyBase=`
@@ -195,9 +195,15 @@ vec3 farMistColor(vec3 d){
   return mix(vec3(.036,.046,.07),vec3(.19,.22,.28),l)+vec3(.012,.015,.02)*(1.-abs(d.y));
 }
 vec3 farMist(vec3 radiance,vec3 p,vec3 d,float dist){
-  float depth=dist*.0042+smoothstep(70.,300.,dist)*1.2;
-  float low=exp(-max(0.,p.y+1.5)*.3)*smoothstep(8.,46.,dist)*(.45+.55*fb1(p.xz*.018+vec2(3.1,7.7)));
-  return mix(farMistColor(d),radiance,exp(-depth-low*.85));
+  float depth=dist*.00375+smoothstep(80.,330.,dist)*1.06;
+  // Long, broken layers of valley mist, anchored in world space so they
+  // stay continuous over water, buildings and the terrain below them.
+  vec2 wind=vec2(-clock*.003,clock*.001);
+  float roll=fb1(p.xz*.026+wind+vec2(3.1,7.7));
+  float low=exp(-max(0.,p.y+2.4-2.6*roll)*.32)*smoothstep(6.,52.,dist);
+  float band=fb1(vec2(dot(p.xz,vec2(.041,.021)),p.y*.38)+wind*3.+roll);
+  depth+=low*(.18+.68*roll+.42*smoothstep(.29,.78,band));
+  return mix(farMistColor(d),radiance,exp(-depth));
 }
 `;
 // Pure opaque depth prepass: no discard, no varyings, enables hardware double-speed Z-only + Hi-Z.
@@ -263,8 +269,7 @@ out vec4 color;
 uniform mat3 rays;
 uniform float eclipse;
 `+noiseGLSL+air+`
-// The far side's sky: no cloud, a field of fine stars, a faint sheen across the south, and
-// a large pale moon low over the south-east.
+// The far side's sky: stars behind a veil of ice cloud and a low silver moon.
 vec3 farSky(vec3 v){
   float h=max(.0,v.y);
   vec3 c=mix(vec3(.05,.066,.098),vec3(.008,.013,.026),smoothstep(-.02,.6,h));
@@ -278,9 +283,17 @@ vec3 farSky(vec3 v){
   float gap=length(f-(vec2(hash(cell+7.1),hash(cell+3.3))-.5)*.6);
   float star=step(.988,r)*(1.-smoothstep(0.,radius+spread,gap))*min(1.,.012/(radius*radius+spread*spread));
   c+=vec3(.75,.82,1.)*star*(.25+2.2*pow(hash(cell+1.7),6.))*smoothstep(.02,.25,h);
-  float sheen=fb1(vec2(g.x*.004+clock*.0006,h*3.))*smoothstep(.1,.45,h)*(1.-smoothstep(.55,.95,h));
-  c+=vec3(.05,.12,.11)*sheen*sheen*smoothstep(-.2,.6,-v.z);
+  // Perspective compresses the wisps at the horizon. Use the direction
+  // instead of longitude so there is no seam behind the viewer.
+  vec2 high=v.xz/(.19+h);
+  vec2 cirrus=mat2(.73,.68,-.68,.73)*high*vec2(1.7,5.8)+vec2(.004*clock,0.);
+  float curl=fb1(high*1.7);
+  float veil=smoothstep(.34,.82,fb(cirrus+curl*1.65)*.74+curl*.26);
+  float sheen=smoothstep(.04,.42,h)*(1.-smoothstep(.56,.92,h));
+  c+=vec3(.024,.086,.093)*curl*curl*sheen*smoothstep(-.45,.5,-v.z);
   float m=dot(v,farMoon),dist=acos(clamp(m,-1.,1.));
+  vec3 silver=mix(vec3(.051,.064,.092),vec3(.24,.29,.36),pow(max(m,0.),7.));
+  c=mix(c,silver,veil*.46);
   c+=vec3(.2,.23,.29)*(.25*exp(-dist*2.6)+.6*exp(-dist*10.)+1.1*exp(-dist*30.));
   vec3 q=normalize(cross(farMoon,vec3(0.,1.,0.))),w=cross(q,farMoon);
   vec2 disc=vec2(dot(v,q),dot(v,w))/.042;
@@ -300,10 +313,11 @@ vec3 farSky(vec3 v){
     // A slow change in the moon after the second exposure. Visible in the Mere too.
     if(eclipse>0.){
       float r2=length(disc),a=atan(disc.y,disc.x);
-      float rays2=.5+.5*sin(89.*a+sin(21.*a)*3.8+9.*r2);
-      vec3 iris=vec3(.11,.33,.39)*(.46+.65*rays2+.48*maria);
+      float rays2=.5+.5*sin(67.*a+sin(21.*a)*3.8+9.*r2)*(1.-smoothstep(.015,.068,edge));
+      vec3 iris=vec3(.092,.314,.39)*(.39+.74*rays2+.52*maria);
       iris+=vec3(.22,.055,.09)*smoothstep(.46,.63,r2);
       iris*=smoothstep(.34,.375,r2+.033*sin(a*25.));
+      iris+=vec3(.52,.66,.72)*(1.-smoothstep(.034,.09,length(disc-vec2(-.234,.29))));
       c=mix(c,iris,eclipse*(1.-smoothstep(.62,.71,r2)));
     }
   }
@@ -332,7 +346,9 @@ void main(){
   }else{
     c*=1.18-veil*.92;
   }
-  c=mix(mistColor(v),c,smoothstep(.009,.223,h));
+  // Carry the silver mist up into the canopy. Gaps between the distant
+  // branches stay close in value to the haze that silhouettes them.
+  c=mix(mistColor(v),c,smoothstep(.024,.475,h));
   color=vec4(c,1.);
 }`;
 
@@ -585,9 +601,13 @@ void main(){
     }
     if(mat==3||mat==10||mat==9){gloss=53.;spec=.15+smoothstep(.22,.68,data.b)*.431;}
     if(mat==3){
-      float wet=1.-smoothstep(-.025,.119,P.y);
-      spec+=wet*.54;gloss+=wet*64.;
-      albedo*=1.-.32*wet;
+      // Damp hollows, exposed grit and a ragged wet line around the puddles.
+      float basin=P.y+.063*(data.r-.46)+.084*(wear-.5);
+      float wet=1.-smoothstep(-.013,.135,basin);
+      float silt=smoothstep(.48,.76,data.r+.24*(data.b-.5));
+      albedo=mix(albedo,vec3(.17,.123,.079)*(.51+wear),silt*.49);
+      spec+=wet*(.64-.37*silt);gloss+=wet*71.;
+      albedo*=1.-.35*wet;
     }
     if(wood&&n.y>.9&&P.y>.79&&P.y<.81&&P.z<-.2&&P.z>-1.8&&abs(P.x)<1.3){
       float reach=-.31-P.z+.45*abs(P.x)+.35*(fb1(P.xz*vec2(2.3,3.1))-.5);
@@ -596,7 +616,7 @@ void main(){
     }
   }else if(mat==31){
     albedo=endWood(uv,albedo);gloss=20.;spec=.074;
-  }else if(mat==36||(mat==18&&uv.x<0.)){
+  }else if(mat==36||mat==39){
     vec2 tiles=mat==36?uv*vec2(7.,4.):uv*vec2(3.3,5.);
     vec2 sampleAt=vec2(.003,.503)+.494*fract(tiles);
     float scroll=textureGrad(props,sampleAt,.494*dFdx(tiles),.494*dFdy(tiles)).b;
@@ -701,7 +721,19 @@ void main(){
       warm+=poolLight(P,n,v,vec3(2.21,2.,.32),fireColor*.827*w,gloss,spec*1.71,specTint);
     }
     if(sideM>0.)warm+=poolLight(P,n,v,vec3(3.82,2.,-1.887),fireColor*.552*sideM,gloss,spec,specTint);
-    if(inR)warm+=roomLight(P,n,v,gloss,spec,specTint,mat==18);
+    if(inR){
+      warm+=roomLight(P,n,v,gloss,spec,specTint,mat==18||mat==39);
+      // Cool spill from the panes. Attenuate by distance to each window
+      // instead of lifting the whole room, leaving the loft in shadow.
+      vec3 frontPane=vec3(sign(P.x)*2.19,2.12,-.32)-P;
+      vec3 sidePane=vec3(3.25,2.12,-1.88)-P;
+      float spill=max(0.,.23+dot(n,frontPane))/(1.+dot(frontPane,frontPane));
+      spill+=max(0.,.24+dot(n,sidePane))/(1.+dot(sidePane,sidePane));
+      warm+=vec3(.067,.123,.196)*spill*spill;
+      // The hearth reflects amber light off the boards below the mantel.
+      vec3 bounce=P-vec3(1.68,.82,-3.56);
+      warm+=vec3(.24,.079,.029)*hearth*(.65-.35*n.y)/(1.+dot(bounce,bounce));
+    }
     lit+=albedo*warm;
     lit+=albedo*(inR?vec3(.045,.022,.009)*(.45+.6*hearth):vec3(.101,.047,.022)*overhang);
   }
@@ -785,38 +817,48 @@ void main(){
   float gloss=53.,spec=.15+smoothstep(.22,.68,data.b)*.431;
   vec4 k=texture(farCover,(P.xz-farBounds.xy)*farBounds.zw);
   float grain=fb(P.xz*1.7),fine=fb(P.xz*8.3+3.);
-  vec3 dead=mix(vec3(.07,.064,.05),vec3(.125,.11,.08),grain)*(.8+.4*fine);
-  vec3 albedo=dead*1.4;
-  if(k.g>.001)albedo=mix(albedo,vec3(.05,.048,.047)*(.65+.7*fine),k.g);
+  // Wind scours the frost into long tongues around exposed peat and
+  // loose shale. Use the existing mipmapped noise so the texture fades
+  // into broad drifts at a distance rather than crawling with the camera.
+  vec2 along=mat2(.86,.51,-.51,.86)*P.xz;
+  float drift=fb1(along*vec2(.27,1.26)+grain*.59);
+  float dry=smoothstep(.31,.69,grain*.45+drift*.55);
+  vec3 albedo=mix(vec3(.071,.057,.042),vec3(.194,.155,.114),dry)*(.55+.91*fine);
+  if(k.g>.001)albedo=mix(albedo,vec3(.068,.061,.057)*(.42+.74*fine+.48*drift),k.g);
   float frost=k.r*(1.-.6*k.a)*(1.-.7*k.g);
   if(k.b>.001){
     float steep=1.-smoothstep(.55,.9,n.y);
     float rockMod=1.;
     if(steep>.001){
-      float strata=fb(vec2(P.y*.42+fb1(P.xz*.06)*2.,(P.x-P.z)*.035));
-      rockMod=mix(1.,.35+.9*strata*strata,steep);
-      frost=max(frost,k.b*steep*smoothstep(.62,.8,fb(vec2(P.y*.9,(P.x+P.z)*.08)+grain*.3))*.55);
+      float fault=fb1(P.xz*.085);
+      vec2 ridge=vec2(P.y*.34+fault*2.2+dot(P.xz,vec2(.11,-.06)),(P.x-P.z)*.079);
+      float strata=fb(ridge);
+      float crack=smoothstep(.0,.085,abs(strata+fault*.36-.51));
+      rockMod=mix(1.,(.44+.91*strata*strata+.27*grain)*(.56+.44*crack),steep);
+      frost=max(frost,k.b*steep*smoothstep(.62,.8,fb(ridge*vec2(2.3,1.55)+grain*.34))*.48*crack);
     }
     albedo=mix(albedo,vec3(.13,.13,.138)*(.7+.6*fine)*rockMod,k.b);
   }
   if(k.a>.001){
-    albedo=mix(albedo,vec3(.036,.031,.027)*(.8+.4*fine),k.a);
-    spec+=.1*k.a;gloss=mix(gloss,36.,k.a);
+    float bed=smoothstep(.025,.84,k.a+.31*(grain-.5)+.24*(fine-.5));
+    albedo=mix(albedo,vec3(.065,.049,.038)*(.43+.73*fine+.46*drift),bed);
+    spec+=.19*bed*(1.-dry);gloss=mix(gloss,36.,bed);
   }
   // Break up the soft path mask with the same aggregate that casts the
   // tiny relief shadows. Snow packs in the hollows between stones first.
-  albedo*=.72+.56*data.r;
-  frost=clamp(frost*(1.+.46*(.5-data.r)+.24*(fine-.5)),0.,1.);
+  albedo*=.39+1.28*data.r;
+  float edge=.52*drift+.31*fine+.17*data.r;
+  frost=clamp(frost*(.37+1.45*smoothstep(.31,.72,edge)),0.,1.);
   float pressed=farPrinted(P.xz);
   frost*=1.-pressed;albedo*=1.-.3*pressed;
   if(frost>.001){
     float snow=smoothstep(.55,.95,frost);
     albedo=mix(albedo,mix(vec3(.26,.29,.34),vec3(.4,.44,.5),snow)*(.85+.15*fb1(P.xz*21.)),clamp(frost*.6+snow*.4,0.,1.));
-    gloss=mix(gloss,70.,frost);spec=mix(spec,.3,frost*.7);
+    gloss=mix(gloss,77.,frost);spec=mix(spec,.24,frost*.8);
   }
-  spec*=1.-.85*k.g;
+  spec*=(1.-.85*k.g)*(.31+.69*dry);
   bool roomed=farIndoors(P);
-  vec3 ambient=vec3(.047,.061,.092)*(.55+.45*n.y)*(roomed?.12:1.);
+  vec3 ambient=vec3(.069,.087,.132)*(.55+.45*n.y)*(roomed?.12:1.);
   float ndl=dot(n,farMoon);
   vec3 lit=albedo*ambient;
   if(ndl>0.){
@@ -826,7 +868,7 @@ void main(){
     lit+=moonlight*pow(max(0.,dot(n,normalize(farMoon+v))),gloss)*spec*.6;
     if(frost>.05&&dist<16.){
       vec3 cell=floor(P*140.);
-      float glint=step(.997,hash(cell.xz+cell.y*7.31));
+      float glint=step(.999,hash(cell.xz+cell.y*7.31));
       lit+=vec3(.75,.85,1.)*glint*frost*lunar*pow(max(0.,dot(reflect(-v,n),farMoon)),2.)*(1.-smoothstep(6.,16.,dist))*1.6;
     }
   }
@@ -881,9 +923,15 @@ vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,vec3 s
   }
   // Blue skylight and a low return off the snow keep the detail in the
   // unlit faces of the tower, station and streets under the moon.
-  vec3 ambient=vec3(.047,.061,.092)*(.65+.35*n.y)*(roomed?.12:1.);
+  vec3 ambient=vec3(.069,.087,.132)*(.65+.35*n.y)*(roomed?.18:1.);
+  float sky=clamp(dot(n,vec3(-.62,.65,.43)),0.,1.);
+  if(!roomed)ambient+=vec3(.037,.047,.069)*sky*sky;
   float ndl=dot(n,farMoon);
   vec3 lit=albedo*ambient;
+  if(!roomed&&!vegetation){
+    float rim=1.-abs(dot(n,v));
+    lit+=vec3(.047,.07,.11)*(.026+spec*.15)*sky*rim*rim;
+  }
   if(vegetation||ndl>0.){
     float lunar=visibility(farShadow,farShadowVP,P+normalize(Nw)*.05,.00004,.00014);
     float hemi=vegetation?(.3+.6*abs(ndl)):ndl;
@@ -929,7 +977,10 @@ void main(){
     // Still black water with calm swell, fine capillary ripples and a soft moonlight shimmer trail.
     vec2 swell=(valueNoise(P.xz*1.3+clock*.04).rg-.5)*.0105;
     vec2 cap=(valueNoise(P.xz*5.8-vec2(clock*.09,-clock*.06)).rg-.5)*.0024;
-    vec2 ripple=swell+cap;
+    float shoal=fb1(P.xz*.38+clock*.014);
+    vec2 wake=vec2(dot(P.xz,vec2(1.4,.57)),dot(P.xz,vec2(-1.4,3.4)));
+    float wave=sin(5.*wake.y+.91*clock+shoal*9.);
+    vec2 ripple=swell*(.67+.56*shoal)+cap+wave*vec2(-.00051,.00137);
     vec3 wn=normalize(vec3(ripple.x*15.,1.,ripple.y*15.));
     float fresnel=.03+.8*pow(1.-max(dot(v,wn),0.),5.);
     vec3 mirror=mirrorMode==3?texture(mirrorMap,clamp(gl_FragCoord.xy*pixel+ripple,pixel,1.-pixel)).rgb:farMistColor(reflect(-v,wn))*.8;
@@ -1523,7 +1574,7 @@ void main(){
       c+=vec3(1.,.361,.086)*fire*.28*exp(-falloff*33.)*vis;
     }
   }
-  c*=1.022-(.28+.06*dread*(.5+.5*sin(clock*.9)))*dot(ndc,ndc);
+  c*=1.035-(.225+.068*dread*(.5+.5*sin(clock*.9)))*dot(ndc,ndc);
   // Let dark materials keep a little reflected colour above the black
   // floor. The threshold is continuous across the portal.
   c=film(max(c-.0021,vec3(0.))*.926);

@@ -30,6 +30,7 @@ jobs:
         run: |
           node tests/ritual.mjs
           node tests/geometry.mjs
+          node tests/world.mjs
       - name: Rebuild and stage only the standalone page
         run: |
           node src/assemble.mjs

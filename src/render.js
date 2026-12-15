@@ -1,4 +1,14 @@
 'use strict';
+// Keep geometry construction separate from GPU upload. The offline
+// geometry and route checks build exactly the same meshes and colliders.
+function buildWorld(){
+  cabin();forest();creepers();understory();aside(70117,interior);aside(31337,watcherFigure);
+  aside(52361,cairns);birds();aside(61879,fogPresence);aside(77003,reflectionSpire);
+  aside(40433,floorNails);aside(40501,mugVapor);aside(40613,seamRift);
+  aside(74119,cabinTokens);
+  aside(1897,victorianCabin);
+  aside(farSeed('far side'),farBuild);
+}
 function renderer(canvas){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
   if(!gl)throw Error('This scene needs WebGL 2. Please enable graphics acceleration in your browser.');
@@ -160,16 +170,7 @@ function renderer(canvas){
   const porchVP=product(perspective(2.498,1,.107,12),view(lamp,at(lamp,[0,-1,.56],1)));
   const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
   const porch=target(1536,1536,true);
-  cabin();forest();creepers();understory();aside(70117,interior);aside(31337,watcherFigure);
-  // Phase 4's additions, each from its own seed: the cairns join the solid scene.
-  aside(52361,cairns);birds();aside(61879,fogPresence);aside(77003,reflectionSpire);
-  // The last of the plan, also each from its own seed: nail heads in the floor, the steam
-  // off the mug and the seam in the side clearing.
-  aside(40433,floorNails);aside(40501,mugVapor);aside(40613,seamRift);
-  aside(74119,cabinTokens);
-  aside(1897,victorianCabin);
-  // Everything behind the barred door (far.js), each area from a seed of its own.
-  aside(farSeed('far side'),farBuild);
+  buildWorld();
   const eyes=wallEyes(gl,program),bats=batFlock(gl,program);
   // Where the puddles actually expose the water plane at y = 0 (tight 4 mm margin, 1 m cells).
   const puddles=terrain.below(.004,1,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);

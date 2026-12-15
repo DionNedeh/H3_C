@@ -40,14 +40,23 @@ function farTrack(points,wander=1.4,step=3){
   return out;
 }
 const farTracks=Object.fromEntries(Object.entries(farPaths).map(([k,p])=>[k,farTrack(p)]));
-// Distance to the nearest track, for keeping trees and stones off them.
+// None of the scatter rules need a distance beyond 9 m. Index segments
+// once so testing all the tufts does not walk every path in the world.
+const trackCells=new Map();
+const trackKey=(i,j)=>i+128*j;
+for(const path of Object.values(farTracks))for(let k=1;k<path.length;k++){
+  const [a,b]=path[k-1],[c,d]=path[k],line=[a,b,c,d];
+  for(let i=floor((min(a,c)-9)/8);i<=floor((max(a,c)+9)/8);i++)
+    for(let j=floor((min(b,d)-9)/8);j<=floor((max(b,d)+9)/8);j++){
+      const key=trackKey(i,j);
+      if(!trackCells.has(key))trackCells.set(key,[]);
+      trackCells.get(key).push(line);
+    }
+}
 function farTrackDistance(x,z){
-  let best=40;
-  for(const t of Object.values(farTracks))for(let k=1;k<t.length;k++){
-    const [ax,az]=t[k-1],[bx,bz]=t[k];
-    if(min(ax,bx)-best>x||max(ax,bx)+best<x||min(az,bz)-best>z||max(az,bz)+best<z)continue;
-    best=min(best,segmentDistance(x,z,ax,az,bx,bz));
-  }
+  const near=trackCells.get(trackKey(floor(x/8),floor(z/8)));
+  let best=9;
+  if(near)for(const [a,b,c,d] of near)best=min(best,segmentDistance(x,z,a,b,c,d));
   return best;
 }
 // How open the ground is: 1 inside a clearing or band, falling to 0 a few metres out.
@@ -162,7 +171,45 @@ function farTreeKit(kind,tone){
   let segs=null,col=null;
   const build=lod=>{
     if(!segs){segs=farTreeSkeleton(kind);col=mul(tone,rnd(.8,1.15))}
-    farTreeEmit(segs,lod,col,kind==='spar');
+    // A single fluted trunk. Adjacent sections share their rings instead
+    // of leaving slivers of sky at every bend. Keep the original branch seats.
+    const count=kind==='whip'?5:8,sides=[9,6,4][lod],widen=[0,.009,.026][lod];
+    let prev;
+    for(let i=0;i<=count;i++){
+      const p=i?segs[i-1][1]:segs[0][0],r=(i?segs[i-1][3]:segs[0][2])+widen;
+      const ring=[];
+      for(let j=0;j<=sides;j++){
+        const f=TAU*j/sides;
+        const q=at(p,dir(f),r*(1+.056*sin(f*3+p[1]*.7)));
+        const n=norm(dir(f,i===0?.14:.016));
+        ring.push([q,n,p[1],TAU*segs[0][2]*j/sides,mul(col,.48+.59*smooth(-.1,2.15,p[1])),BARK]);
+        if(prev&&j){
+          V(...prev[j-1]);V(...ring[j-1]);V(...ring[j]);
+          V(...prev[j-1]);V(...ring[j]);V(...prev[j]);
+        }
+      }
+      prev=ring;
+    }
+    if(!lod&&kind==='snag'){
+      const p=segs[count-1][1];
+      for(let j=0;j<sides;j++){
+        for(const q of [p,prev[j+1][0],prev[j][0]])V(q,Y,q[0]-p[0],q[2]-p[2],mul(col,1.85),END_GRAIN);
+      }
+    }
+    farTreeEmit(segs.slice(count),lod,col,kind==='spar');
+    // Ragged terminal forks on the nearest trees, pointing down from the
+    // dead conifers. Do not change the long-distance skeleton or its cost.
+    if(!lod)aside(farSeed('twigs/'+kind),()=>{
+      let left=kind==='spar'?18:11;
+      for(const [a,b,ra,rb,order] of segs){
+        if(!left||order<1||rb>.026||b[1]<1.3||rnd()<.59)continue;
+        left--;
+        const root=lerp(a,b,rnd(.46,.85)),out=mul(sub(b,a),.38);
+        const side=norm(cross(out,Y)),tip=add(at(root,side,rnd(-.22,.22)),out);
+        tip[1]+=kind==='spar'?-.19:.14;
+        tube(root,tip,min(.015,ra*.7),.0025,col,BARK,3);
+      }
+    });
   };
   return farKit([[build,24],[build,70],[build,Infinity]]);
 }
@@ -175,10 +222,15 @@ function farTuftKit(tone){
       const v=j*2.39+rnd(-.3,.3),r=rnd(.26,.62),d=norm(dir(v,rnd(1.2,3.4))),w=dir(v+1.57),n=norm(dir(v,.9));
       const p=[rnd(-.06,.06),-.04,rnd(-.06,.06)],end=at(p,d,r),mid=at(lerp(p,end,.5),Y,r*.18);
       const col=mul(tone,rnd(.7,1.25)),base=mul(col,.25);
-      const b=at(p,w,.008),e=at(mid,w,.007),k=at(mid,w,-.007);
-      V(p,n,0,0,base,GRASS);V(b,n,1,0,base,GRASS);V(e,n,1,.5,col,GRASS);
-      V(p,n,0,0,base,GRASS);V(k,n,0,.5,col,GRASS);V(e,n,1,.5,col,GRASS);
-      V(k,n,0,.5,col,GRASS);V(e,n,1,.5,col,GRASS);V(end,Y,.5,1,col,GRASS);
+      const a=at(p,w,-.011),b=at(p,w,.011),e=at(mid,w,.008),k=at(mid,w,-.008);
+      V(a,n,0,0,base,GRASS);V(e,n,1,.5,col,GRASS);V(b,n,1,0,base,GRASS);
+      V(a,n,0,0,base,GRASS);V(k,n,0,.5,col,GRASS);V(e,n,1,.5,col,GRASS);
+      V(k,n,0,.5,col,GRASS);V(end,Y,.5,1,col,GRASS);V(e,n,1,.5,col,GRASS);
+      if(!lod&&j%5===0){
+        // Pale, flattened seed heads just below the tips.
+        const root=lerp(mid,end,.64),tip=at(end,d,.034),glume=mul(col,1.42);
+        for(const q of [at(root,w,-.016),tip,at(root,w,.016)])V(q,n,0,1,glume,GRASS);
+      }
     }
   };
   return farKit([[build,22],[build,48]],{shadow:false});
@@ -196,16 +248,50 @@ function farBrushKit(tone){
       for(let k=0;k<5;k++)grow([rnd(-.15,.15),-.05,rnd(-.15,.15)],rnd(0,TAU),rnd(.4,.9),rnd(.012,.022),2);
     }
     for(const [a,b,ra,rb,order] of twigs)if(order<=(lod?0:2))tube(a,b,ra,max(.003,rb),tone,BARK,3);
+    if(!lod){
+      // A few dark red hips survive the frost. Attached at forks rather
+      // than on every twig so the silhouette stays fine at a distance.
+      const red=tint(0x812930);
+      for(let i=1;i<twigs.length;i+=14){
+        const b=twigs[i][1];
+        for(const s of [-1,1]){
+          const fruit=add(b,[s*.021,-.032,0]);
+          tube(b,fruit,.004,.003,tone,BARK,3);
+          lump(fruit,[.018,.026,.019],red,CLOTH,4,2,0);
+        }
+      }
+    }
   };
   return farKit([[build,30],[build,90]],{shadow:false});
 }
 function farRockKit(shape,tone){
+  // Split shale with a weathered shoulder. Both levels sample the same
+  // corners, lean and cap. The previous loose chips hovered on banks.
   const build=lod=>{
-    const [rx,ry,rz]=shape;
-    lump([0,ry*.35,0],[rx,ry,rz],mul(tone,rnd(.8,1.2)),ROCK,lod?7:12,lod?4:7,.11);
-    if(!lod&&rx>.6)for(let j=0;j<3;j++){
-      const f=rnd(0,TAU),d=rx*rnd(1,1.5);
-      lump([cos(f)*d,.02,sin(f)*d],[rx*.18,ry*.12,rz*.18],mul(tone,rnd(.7,1.1)),ROCK,7,4,.14);
+    const [rx,ry,rz]=shape,k=lod?6:12,phase=rnd(0,TAU),cut=rnd(-.24,.24);
+    const color=mul(tone,rnd(.84,1.17)),high=[rx*.13,ry*1.29,-rz*.09],low=[0,-ry*.84,0];
+    const chip=Array.from({length:12},()=>rnd(.84,1.04));
+    const ring=(y,r,warp)=>Array.from({length:k},(_,j)=>{
+      const i=j*12/k,a=phase+TAU*j/k,f=r*chip[i];
+      const x=f*cos(a),z=f*sin(a);
+      return [rx*(x+.094*y),ry*(y+x*cut+warp*sin(a*3+phase)),rz*(z-.068*y)];
+    });
+    const rows=[ring(-.55,.79,.04),ring(.21,1,.13),ring(1.09,.62,.094)];
+    if(!lod)rows.splice(2,0,ring(.78,.87,.115));
+    const facet=(a,b,c,light)=>{
+      const n=norm(cross(sub(b,a),sub(c,a))),col=mul(color,light);
+      const uv=abs(n[1])>.68?[0,2]:abs(n[0])>abs(n[2])?[2,1]:[0,1];
+      for(const p of [a,b,c])V(p,n,p[uv[0]],p[uv[1]],col,ROCK);
+    };
+    for(let i=0;i<k;i++){
+      const j=(i+1)%k,cap=rows[rows.length-1];
+      facet(low,rows[0][i],rows[0][j],.44);
+      for(let h=1;h<rows.length;h++){
+        const a=rows[h-1],b=rows[h],light=.65+.46*h/(rows.length-1);
+        facet(a[i],b[i],b[j],light);
+        facet(a[i],b[j],a[j],light*.96);
+      }
+      facet(high,cap[j],cap[i],1.24);
     }
   };
   return farKit([[build,40],[build,Infinity]]);
@@ -219,7 +305,10 @@ function farLogKit(tone,L){
     tube(a,m,R,R*.9,tone,BARK,lod?5:9,!lod);tube(m,b,R*.9,R*.72,tone,BARK,lod?5:9,!lod);
     if(!lod){
       lump(a,[.05,R,R],mul(tone,.6),CHAR,7,4,.2);
-      for(const [t,f,l] of stubs){const p=lerp(a,b,t);tube(p,add(p,[0,cos(f)*l,sin(f)*l]),R*.22,.01,tone,BARK,4)}
+      for(const [t,f,l] of stubs){
+        const p=t<.5?lerp(a,m,t*2):lerp(m,b,t*2-1);
+        tube(p,add(p,[0,cos(f)*l,sin(f)*l]),R*.22,.01,tone,BARK,4);
+      }
     }
   };
   return farKit([[build,35],[build,Infinity]]);
@@ -370,8 +459,10 @@ function ruin(){
   const top=x=>abs(x+2.3)<.9?3.35+rnd(0,.25):2.1+1.3*farNoise(x*.9+4,1.7)+rnd(-.15,.15);
   for(const x of [-3.36,-2.94,-1.66,-1.08,-.48,.12,.72,1.32,1.92,2.52,3.1,3.36]){
     const h=top(x);
-    box(x,.8+h/2,-5.62,.1,h,.14,charred(rnd(.7,1.1)),CHAR);
-    supports.push([[x,.8,-5.62],[x,.8+h,-5.62]]);
+    const stem=x===1.32?.7:h;
+    box(x,.8+stem/2,-5.62,.1,stem,.14,charred(rnd(.7,1.1)),CHAR);
+    supports.push([[x,.8,-5.62],[x,.8+stem,-5.62]]);
+    if(x===1.32)aside(707,()=>box(x,(3.48+h)*.5,-5.62,.1,h-1.88,.14,charcoal,CHAR));
   }
   // The doorway's frame: jambs and header, charred, just outside the opening.
   box(-2.9,1.92,-5.7,.1,2.3,.16,charred(1),CHAR);
@@ -398,13 +489,70 @@ function ruin(){
       const inDoor=y+.1>.8&&y-.1<3.1&&x<-1.64&&x+w>-2.96;
       if(inDoor){
         // Cut at the frame rather than lost.
-        for(const [a,b] of [[x,min(x+w,-2.96)],[max(x,-1.64),x+w]])
+        const end=j>=4&&j<=9?min(x+w,.78):x+w;
+        for(const [a,b] of [[x,min(x+w,-2.96)],[max(x,-1.64),end]])
           if(b-a>.05&&y<top((a+b)/2))block([(a+b)/2,y,-5.735],[b-a-.006,rnd(-.012,.012),0],[0,.21,.035],[0,.012,-.09],charred(rnd(.8,1.1)),CHAR);
-      } else if(y<top(mid)-.1&&rnd()>.07)
-        block([mid,y,-5.735],[w-.006,rnd(-.02,.02),0],[0,.21,.035],[0,.012,-.09],charred(rnd(.8,1.1)),CHAR);
+      } else if(y<top(mid)-.1&&rnd()>.07){
+        // Preserve the grain and neighbours' random choices even on a
+        // course interrupted by the broken window.
+        const rake=rnd(-.02,.02),paint=charred(rnd(.8,1.1));
+        const gap=j>=4&&j<=9&&x<1.86&&x+w>.78;
+        const board=(a,b)=>{
+          if(b-a<.03)return;
+          block([(a+b)/2,y+rake*((a+b)/2-mid)/w,-5.735],[b-a-.006,rake*(b-a)/w,0],[0,.21,.035],[0,.012,-.09],paint,CHAR);
+        };
+        if(gap||w<.03){
+          if(gap)aside(3294+j*17+floor(x*3),()=>{board(x,.78);board(1.86,x+w)});
+          skip(2); // One course used two offsets before it was split.
+        }else board(x,x+w);
+      }
       x+=w;
     }
   }
+  // A burned-out sash. Fragments remain bedded in the lower and side
+  // rebates, with one leaded diamond still hanging from the lintel.
+  aside(3294,()=>{
+    const frame=tint(0x39302a),lead=tint(0x69625b),pane=tint(0x8299a3);
+    box(1.32,1.498,-5.735,1.41,.096,.32,frame,CHAR);
+    box(1.32,2.684,-5.719,1.36,.126,.23,frame,CHAR);
+    for(const x of [.757,1.883]){
+      post(x,2.085,-5.738,.08,1.13,.165,soot,CHAR);
+      post(x,2.085,-5.837,.026,1.17,.02,lead,IRON);
+      for(const y of [1.647,2.527])
+        tube([x,y,-5.841],[x,y,-5.861],.016,.011,lead,IRON,5,true);
+    }
+    for(const s of [-1,1]){
+      const p=[1.32,2.619,-5.759],q=[1.32+s*.242,2.365,-5.759];
+      wire([p,q,[1.32,2.107,-5.759]],.014,lead,IRON,4);
+      tube(q,[1.32+s*.52,2.61,-5.759],.012,.012,iron,IRON,4);
+    }
+    for(let i=0;i<12;i++){
+      const x=.8+i*.087;
+      const a=[x,1.54,-5.766],b=[x+.085,1.54,-5.766],c=[x+rnd(.01,.083),1.55+rnd(.021,.09)+.286*abs(x-1.32),-5.766];
+      const color=mul(pane,rnd(.35,.85));
+      for(const p of [a,c,b])V(p,[0,0,-1],p[0],p[1],color,GLASS);
+      tube(c,b,.004,.003,lead,IRON,3);
+    }
+    // Blackened braces, cut nails and corroded straps across the boards.
+    for(const [x0,x1,y] of [[-1.54,-.48,2.8],[3.24,1.92,2.83]]){
+      const a=[x0,.78,-5.852],b=[x1,y,-5.817];
+      beam(a,b,.105,.073,frame,CHAR);
+      for(const t of [.08,.14,.73,.92]){
+        const p=lerp(a,b,t);
+        tube(p,at(p,Z,-.055),.018,.013,lead,IRON,6,true);
+      }
+      beam([x0,.84,-5.69],[x0,.84,-6.06],.16,.11,frame,CHAR);
+      beam(b,at(b,Z,.2),.082,.066,frame,CHAR);
+    }
+    for(let j=0;j<3;j++){
+      const z=-6.22-.34*j;
+      for(const s of [-1,1]){
+        const x=-2.3+s*.568;
+        box(x,.6-j*.2,z,.039,.005,.245,mul(iron,.67),IRON);
+        for(const side of [-1,1])tube([x,.6-j*.2,z+.091*side],[x,.61-j*.2,z+.091*side],.009,.007,agedGold,BRASS,6,true);
+      }
+    }
+  });
   // The stone sill and landing outside the doorway, and three steps down to the yard.
   box(-2.3,.7,-5.87,1.4,.2,.36,mul(stone,.8),SLATE);
   for(let s=1;s<=3;s++){
@@ -438,7 +586,29 @@ function ruin(){
       const y=.8-j*.2,z=-6.05-j*.34;
       box(-2.3,y-.028,z-.012,1.344-j*.02,.048,.041,mul(stone,.72),SLATE);
     }
+    // A broken cart wheel propped against the footing. The rim's lowest
+    // point meets the ash and the top rests on the clapboards.
+    const hub=[.39,.552,-5.983],axis=norm([0,-.32,1]),up=cross(axis,X);
+    const rim=(a,r)=>add(hub,add(mul(X,r*cos(a)),mul(up,r*sin(a))));
+    for(let i=0;i<30;i++){
+      if(i===3||i===4)continue;
+      const a=i*TAU/30,b=(i+1)*TAU/30;
+      beam(rim(a,.55),rim(b,.55),.067,.058,ember,CHAR);
+      beam(rim(a,.58),rim(b,.58),.018,.064,iron,IRON);
+      if(!(i%3))tube(rim(a,.068),rim(a,.546),.021,.015,ember,CHAR,5,true);
+    }
+    // The one snapped spoke is still in its socket.
+    tube(rim(TAU/10,.068),rim(TAU/10,.216),.021,.014,ember,CHAR,5,true);
+    tube(at(hub,axis,-.11),at(hub,axis,.09),.102,.079,soot,CHAR,10,true);
+    tube(at(hub,axis,-.12),at(hub,axis,-.074),.106,.106,iron,IRON,10,true);
+    tube(at(hub,axis,-.126),at(hub,axis,-.12),.055,.055,ember,CHAR,8,true);
+    for(let i=0;i<44;i++){
+      const x=rnd(-.32,3.47),z=rnd(-6.64,-5.88),r=rnd(.025,.108);
+      if(abs(x-.39)<.6&&z>-6.23)continue;
+      lump([x,farGround(x,z),z],[r,r*.57,r*.85],i%3?charred(.98):stone,i%3?CHAR:ROCK,5,2,.27);
+    }
   });
+  farWall(-.18,-5.99,.96,-5.99,.34,0,1.13);
   farFloor((x,z)=>{
     if(x<-3.04||x>-1.56||z>-5.69||z<-7.07)return null;
     if(z>-6.05)return .8;
@@ -498,12 +668,16 @@ function ruin(){
   }
   beam(...ridge,.16,.2,charred(1),CHAR);
   // What the fire left inside: an iron bedstead, a table's bones, a pot in the hearth.
-  const bed=[-1.6,.8,-4.6];
+  // Keep the bedstead clear of the doorway, including its two end rails.
+  const bed=[-1.02,.765,-4.53];
   for(const dx of [-.45,.45])for(const dz of [-.95,.95])
     tube(add(bed,[dx,0,dz]),add(bed,[dx,dz<0?1.1:.8,dz]),.018,.016,iron,IRON,5);
   for(const dz of [-.95,.95])for(const y of [.35,.7,dz<0?1.05:.75])tube(add(bed,[-.45,y,dz]),add(bed,[.45,y,dz]),.012,.012,iron,IRON,4);
   for(const dx of [-.45,.45])tube(add(bed,[dx,.35,-.95]),add(bed,[dx,.3,.95]),.015,.015,iron,IRON,4);
-  for(let i=0;i<7;i++)tube(add(bed,[-.45,.32,-.7+i*.24]),add(bed,[.45,.28,-.7+i*.24]),.005,.005,iron,IRON,3);
+  for(let i=0;i<7;i++){
+    const z=-.7+i*.24,y=mix(.35,.3,(z+.95)/1.9);
+    tube(add(bed,[-.45,y,z]),add(bed,[.45,y,z]),.005,.005,iron,IRON,3);
+  }
   beam([-.6,.8,-2.2],[.2,1.5,-2.6],.07,.07,charred(.8),CHAR);
   beam([.4,.8,-1.8],[.2,1.5,-2.6],.07,.07,charred(.8),CHAR);
   block([.1,1.1,-2.4],[1.1,.45,0],[0,0,.7],[-.05,.04,0],charred(.9),CHAR);
@@ -524,7 +698,7 @@ function ruin(){
   // Clinker and charcoal over the floor.
   for(let i=0;i<40;i++){
     const x=rnd(-3.4,3.4),z=rnd(-5.4,-.4);
-    lump([x,.8,z],[rnd(.05,.18),rnd(.03,.08),rnd(.05,.18)],charred(rnd(.5,1)),CHAR,6,3,.2);
+    lump([x,hole(x,z)<1.08?.59:.765,z],[rnd(.05,.18),rnd(.03,.08),rnd(.05,.18)],charred(rnd(.5,1)),CHAR,6,3,.2);
   }
   // Where nobody may go: the ruin, the heap where the porch stood, the steps' cheeks.
   farBox(-3.75,3.75,-5.72,.3,-1,8);
@@ -532,16 +706,30 @@ function ruin(){
   farWall(-3.06,-5.72,-3.06,-7.1,.18,-1,1.2);
   farWall(-1.54,-5.72,-1.54,-7.1,.18,-1,1.2);
   // The yard behind: a burned woodpile, a chopping block with its axe, an iron pail.
+  const stackBase=farGround(-5.16,-8);
   for(let r=0;r<4;r++)for(let i=0;i<9-r;i++){
-    const x=-6.2+i*.26+r*.13,y=.12+r*.22;
-    tube([x,y,-7.4],[x+rnd(-.05,.05),y,-8.6],.11,.11,charred(rnd(.6,1)),CHAR,6,true);
+    const x=-6.2+i*.26+r*.13,y=stackBase+.12+r*.191;
+    const end=[x+rnd(-.025,.025),y,-8.6];
+    tube([x,y,-7.4],end,.119,.119,charred(rnd(.6,1)),CHAR,8,true);
+    aside(712+r*21+i,()=>{
+      const cut=add(end,[0,0,-.003]);
+      tube(end,cut,.091,.092,mul(ember,rnd(1.26,2.36)),WOOD,8,true);
+      const f=rnd(0,TAU);
+      tube(add(cut,[.096*cos(f),.096*sin(f),-.002]),add(cut,[.02*cos(f+.4),.02*sin(f+.4),-.002]),.008,.002,soot,CHAR,3);
+    });
   }
+  aside(912,()=>{
+    for(const z of [-7.52,-8.47]){
+      box(-5.16,stackBase-.037,z,2.64,.123,.128,soot,CHAR);
+      for(const x of [-6.41,-3.91])post(x,stackBase+.26,z,.08,.93,.094,ember,CHAR);
+    }
+  });
   farBox(-6.4,-3.9,-8.75,-7.25,-1,1.2);
   tube([4.2,-.1,-8.4],[4.2,.48,-8.4],.3,.27,charred(1.1),CHAR,9,true);
   beam([4.2,.48,-8.4],[4.75,1.05,-8.15],.06,.04,tint(0x4a3a2c),WOOD);
   box(4.62,.75,-8.2,.06,.22,.24,tint(0x6b6f74),IRON);
   farPillar(4.2,-8.4,.32);
-  const pail=[5.1,0,-7.6];
+  const pail=[5.1,farGround(5.1,-7.6)-.009,-7.6];
   lathe(pail,[[.0,0],[.13,0],[.15,.28],[.17,.3],[.146,.3],[.12,.018],[0,.018]],10,tint(0x3a3c3e));
   aside(149,()=>{
     lathe(pail,[[.134,.15],[0,.15]],10,tint(0x505867),ICE);
@@ -550,14 +738,40 @@ function ruin(){
   });
 }
 
+// Keep hard forms apart while scattering the country. Large stones can span
+// several bins. Test a fallen trunk along its whole length, not only its centre.
+function countrySpacing(){
+  const bins=new Map();
+  function reserve(x,z,r){
+    const item={x,z,r};
+    for(let i=floor((x-r)/4);i<=floor((x+r)/4);i++)
+      for(let j=floor((z-r)/4);j<=floor((z+r)/4);j++){
+        const k=i+256*j;
+        if(!bins.has(k))bins.set(k,[]);
+        bins.get(k).push(item);
+      }
+  }
+  function clear(x,z,r){
+    for(let i=floor((x-r)/4);i<=floor((x+r)/4);i++)
+      for(let j=floor((z-r)/4);j<=floor((z+r)/4);j++){
+        const items=bins.get(i+256*j);
+        if(items)for(const p of items)if((p.x-x)**2+(p.z-z)**2<(p.r+r)**2)return false;
+      }
+    return true;
+  }
+  return {clear,reserve};
+}
+
 // ---- The country: lamps along the paths, trees wherever the sites leave room, stones,
 // brush, fallen wood and frost grass.
 function country(){
+  const {clear,reserve}=countrySpacing();
   const lampLit=farLampKit(true),lampDark=farLampKit(false);
   const lamps=[];
   const lamp=(x,z,lit=true)=>{
     if(lamps.some(([a,b])=>hypot(a-x,b-z)<9))return;
     lamps.push([x,z]);
+    reserve(x,z,.3);
     const turn=rnd(0,TAU);
     farPlace(lit?lampLit:lampDark,x,z,{turn});
     roost(x-.39*cos(turn),farGround(x,z)+2.48,z-.39*sin(turn),-turn,'far',lamps.length%3!==0);
@@ -604,8 +818,16 @@ function country(){
     density*=smooth(3.2,9,track)*.85+.15;
     if(grow>density*.62)continue;
     const whip=choice<.12,kit=whip?whips[floor(choice*16)%2]:trees[floor(choice*997)%trees.length];
-    farPlace(kit,px,pz,{turn,scale:whip?size:size*mix(.85,1.15,thick),lean});
-    if(farWalkable(px,pz))farPillar(px,pz,(whip?.12:.32)*size);
+    // Fewer, shorter silhouettes on exposed ridges. Sink the uphill
+    // roots of the remaining trees into the bank.
+    const up=rim>.05?farNormal(px,pz)[1]:1;
+    if(up<.56||grow>density*.62*up)continue;
+    const scale=whip?size:size*mix(.85,1.15,thick)*(1-rim*.29);
+    const radius=(whip?.11:.37)*scale;
+    if(!clear(px,pz,radius+.16))continue;
+    reserve(px,pz,radius);
+    farPlace(kit,px,pz,{turn,scale,lean,y:farGround(px,pz)-(1-up)*scale});
+    if(farWalkable(px,pz))farPillar(px,pz,radius);
   }
   // Stones: boulders on the hills and in the woods, smaller ones everywhere.
   const rocks=[
@@ -615,11 +837,15 @@ function country(){
   ];
   for(let i=0;i<2600;i++){
     const x=rnd(-245,245),z=rnd(-390,105),k=floor(rnd(0,rocks.length)),turn=rnd(0,TAU),size=rnd(.6,1.5),keep=rnd();
-    if(farOpen(x,z)>.3||farTrackDistance(x,z)<2.2)continue;
+    if(farOpen(x,z)>.3)continue;
     const rim=max(smooth(110,190,abs(x)),smooth(-270,-350,z),smooth(15,70,z));
     if(k===3&&rim<.3&&keep<.85)continue;
     const s=size*(k===2?1:mix(.8,1.3,rim));
-    farPlace(rocks[k],x,z,{y:farGround(x,z)-.12*s,turn,scale:s});
+    const radius=[1.3,.9,.4,2.6,1.4][k]*s;
+    const slope=farNormal(x,z)[1];
+    if(slope<.67||farTrackDistance(x,z)<max(2.2,radius+1)||!clear(x,z,radius))continue;
+    reserve(x,z,radius);
+    farPlace(rocks[k],x,z,{y:farGround(x,z)-.12*s-radius*(1-slope)*.55,turn,scale:s});
     if(k!==2&&farWalkable(x,z))farPillar(x,z,[1.2,.75,0,2.3,1][k]*s);
   }
   // Fallen trees and stumps.
@@ -632,26 +858,74 @@ function country(){
       // Tip the trunk to lie on the bank. Keep the collider under the
       // projected endpoints and bury the middle in any intervening hump.
       const L=[5,7,4][k]*size/2,dx=cos(turn)*L,dz=sin(turn)*L;
+      const spans=Math.ceil(4*L);
+      let fits=true;
+      for(let j=0;j<=spans;j++){
+        const part=2*j/spans-1,px=x+dx*part,pz=z+dz*part;
+        if(!clear(px,pz,.42)||farOpen(px,pz)>.48||farTrackDistance(px,pz)<1.6){fits=false;break}
+      }
+      if(!fits)continue;
       const a=farGround(x-dx,z-dz),b=farGround(x+dx,z+dz),slope=atan2(b-a,L*2);
+      if(abs(slope)>.42||abs(farGround(x,z)-(a+b)*.5)>.28)continue;
+      for(let j=0;j<=spans;j++)reserve(x+dx*(2*j/spans-1),z+dz*(2*j/spans-1),.32*size);
       const g=min(farGround(x,z),(a+b)*.5);
       farPlace(logs[k],x,z,{y:g,turn,scale:[size/cos(slope),size,size],lean:[slope,0]});
       if(farWalkable(x,z))farWall(x-dx,z-dz,x+dx,z+dz,.5*size,min(a,b,g)-.3,max(a,b,g)+.6);
-    } else farPlace(stumps[k%2],x,z,{turn,scale:size});
+    }else if(clear(x,z,.53*size)){
+      reserve(x,z,.49*size);
+      farPlace(stumps[k%2],x,z,{turn,scale:size});
+      if(farWalkable(x,z))farPillar(x,z,.31*size);
+    }
   }
   // Dead brush and frost grass, thick along the tracks and over the meadow.
   const brush=[farBrushKit(tint(0x3c3530)),farBrushKit(tint(0x4c443c))];
   for(let i=0;i<5200;i++){
     const x=rnd(-200,200),z=rnd(-350,70),k=floor(rnd(0,2)),turn=rnd(0,TAU),size=rnd(.6,1.4);
-    if(farOpen(x,z)>.5||farTrackDistance(x,z)<1.6)continue;
+    if(farOpen(x,z)>.5||farTrackDistance(x,z)<1.6||!clear(x,z,.23))continue;
     farPlace(brush[k],x,z,{turn,scale:size});
   }
   const tufts=[farTuftKit(tint(0x8a8370)),farTuftKit(tint(0x77705c)),farTuftKit(tint(0x9a9384))];
+  // Gravel and curled leaves in short drifts along the path shoulders.
+  // Sample each point against the ground so the edges follow its slope.
+  // The tiny pieces share the surrounding cell's static mesh.
+  aside(14365,()=>{
+    const shale=tint(0x76726d),leaf=tint(0x95593a);
+    for(const path of Object.values(farTracks))for(let j=1;j<path.length;j++){
+      const [a,b]=path[j-1],[c,d]=path[j],L=hypot(c-a,d-b);
+      const offset=(j%2?1:-1)*rnd(.76,1.57)/L,t=rnd(.17,.83);
+      const cx=mix(a,c,t)-(d-b)*offset,cz=mix(b,d,t)+(c-a)*offset;
+      if(farOpen(cx,cz)>.6&&!(cz<-9&&cz>-22))continue;
+      for(let k=0;k<9;k++){
+        const x=cx+rnd(-.48,.48),z=cz+rnd(-.48,.48),r=rnd(.032,.103);
+        if(!clear(x,z,r)||farTrackDistance(x,z)<.48)continue;
+        reserve(x,z,r);
+        if(k%3===0){
+          lump([x,farGround(x,z),z],[r,r*.48,r*.73],mul(shale,rnd(.55,1.08)),ROCK,4,2,.2);
+          continue;
+        }
+        const angle=rnd(0,TAU),c=cos(angle)*r,s=sin(angle)*r;
+        const point=(u,v,h)=>{
+          const a=x+c*u-s*v,b=z+s*u+c*v;
+          return [a,farGround(a,b)+h,b];
+        };
+        const base=point(-1,0,.002),tip=point(1,0,r*.31),spine=point(.08,0,.007);
+        const col=mul(leaf,rnd(.38,1.05));
+        for(const side of [-1,1]){
+          const edge=point(-.16,side*.48,r*rnd(.13,.35)),tone=side<0?col:mul(col,.68);
+          const points=side>0?[base,edge,spine,spine,edge,tip]:[base,spine,edge,spine,tip,edge];
+          for(const p of points)V(p,Y,p[0],p[2],tone,CLOTH);
+        }
+      }
+    }
+  });
   for(let i=0;i<160000;i++){
     const x=rnd(-185,185),z=rnd(-345,58),k=floor(rnd(0,3)),turn=rnd(0,TAU),size=rnd(.6,1.3),keep=rnd();
     const track=farTrackDistance(x,z),meadow=1-smooth(25,70,hypot(x-1,(z+34)*.8));
     const ash=1-smooth(9,18,hypot(x,(z+5)*.9));
     const want=.3+.55*meadow+.4*(1-smooth(1.2,4,track))*smooth(.8,1.2,track)-.85*ash-.5*farOpen(x,z)*(1-meadow);
-    if(keep>want)continue;
+    if(keep>want||track<.8||!clear(x,z,.06))continue;
+    // Leave the ruin's steps and fire debris clear of meadow grass.
+    if(z>-9.1&&z<2.5&&x>-6.55&&x<5.55)continue;
     farPlace(tufts[k],x,z,{turn,scale:size});
   }
 }

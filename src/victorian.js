@@ -92,7 +92,34 @@ function journal(){
   }
   plate(0,.063,0,.132,.003,.082,agedGold,BRASS);
   makersMark(q(0,.065,0),u,v,.121);
-  plate(.047,.026,.177,.022,.002,.061,claret,CLOTH);
+  aside(91353,()=>{
+    // Layered page edges, raised corner guards and a cast clasp.
+    for(let i=1;i<9;i++){
+      const col=mul(tint(0xbd9459),rnd(.45,.95));
+      plate(.126,.008+i*.005,0,.002,.0009,.305,col,CLOTH);
+      plate(.004,.008+i*.005,.153,.244,.0009,.002,col,CLOTH);
+    }
+    for(const s of [-1,1])for(const t of [-1,1]){
+      const a=q(.129*s,.063,.154*t),b=q(.077*s,.063,.154*t),c=q(.129*s,.063,.102*t);
+      for(const pt of [a,b,c])V(pt,Y,pt[0],pt[2],agedGold,BRASS);
+      // A little pressed leaf on each side of the centre plaque.
+      const p=q(.074*s,.063,.052*t),m=q(.087*s,.065,.081*t),e=q(.084*s,.063,.112*t);
+      for(const d of [-1,1]){
+        const r=at(m,u,d*.007);
+        face(p,r,e,m,Y,agedGold,BRASS);
+      }
+    }
+    plate(.115,.064,0,.041,.004,.031,agedGold,BRASS);
+    plate(.134,.04,0,.005,.049,.031,agedGold,BRASS);
+    lump(q(.103,.068,0),[.008,.004,.008],claret,GARNET,8,4,0);
+  });
+  // The ribbon falls from the page block to the boards.
+  const ribbon=[[.047,.027,.147],[.048,.025,.166],[.052,.003,.197],[.07,.001,.237]];
+  for(let i=1;i<ribbon.length;i++){
+    const a=q(...ribbon[i-1]),b=q(...ribbon[i]);
+    face(at(a,u,-.009),at(a,u,.009),at(b,u,.009),at(b,u,-.009),Y,claret,CLOTH);
+  }
+  skip(2);
 }
 // A rose of folded petals in three staggered whorls.
 function driedRose(p,r){
@@ -104,6 +131,34 @@ function driedRose(p,r){
       norm(dir(a+.3*s,1)),col,CLOTH);
   }
   lump(at(p,Y,r*.74),[.21*r,.34*r,.21*r],claret,CLOTH,5,3,0);
+}
+// An aged copper crescent cut all the way through. Its two horns face
+// the chimney, leaving a clean silhouette against the mist.
+function roofCrescent(){
+  const metal=tint(0x674835),edge=tint(0x977852);
+  const p=(x,y,z=0)=>[x,8.24+y,.644+z];
+  const arc=(j,inner,z)=>{
+    const t=j/20,offset=inner?.165:0,dx=.22-offset;
+    const a=atan2(.305,dx),phi=mix(a,TAU-a,t);
+    const r=hypot(dx,.305);
+    return p(offset+r*cos(phi),r*sin(phi),z);
+  };
+  for(let j=0;j<20;j++){
+    for(const s of [-1,1]){
+      const a=arc(j,false,s*.022),b=arc(j+1,false,s*.022);
+      const c=arc(j+1,true,s*.022),d=arc(j,true,s*.022);
+      if(j===0||j===19){
+        const pts=j===0?[a,b,c]:[a,b,d];
+        if(s<0)pts.reverse();
+        for(const q of pts)V(q,mul(Z,s),q[0],q[1],metal,BRASS);
+      }else face(a,b,c,d,mul(Z,s),metal,BRASS,.09,.16);
+      const inner=s<0,A=arc(j,inner,-.022),B=arc(j+1,inner,-.022);
+      face(A,B,arc(j+1,inner,.022),arc(j,inner,.022),mul(norm(cross(sub(B,A),Z)),s),edge,BRASS,.09,.044);
+    }
+  }
+  lathe(p(0,-.6),[[.04,0],[.065,.049],[.024,.092],[.027,.228],[.061,.259],[.028,.282]],9,metal,BRASS);
+  tube(p(-.72,-.49),p(.72,-.49),.017,.017,steel,IRON,7);
+  for(const d of [-1,1])tube(p(.59*d,-.49),p(.785*d,-.49),.059,.002,metal,BRASS,5,true);
 }
 function porchIron(){
   // Pierced tracery under the rake, a spire above it, and hanging finials.
@@ -148,10 +203,37 @@ function porchIron(){
     const y=6.99-.83*abs(x);
     tube([x,y,.688],[x,y+.36,.688],.039,.001,tar,IRON,5);
   }
+  aside(25843,roofCrescent);
+}
+// A split raven quill in a short glass inkwell. Keep the far corner of
+// the table clear of the sightlines to the map and the inlaid clasp.
+function writingSet(){
+  const pot=[.045,1.56,-3.498];
+  lathe(pot,[[.046,0],[.056,.016],[.052,.061],[.023,.079],[.023,.09]],8,tint(0x271520),GARNET);
+  lathe(pot,[[.024,.077],[.029,.082],[.029,.094],[.017,.096],[.017,.08]],10,agedGold,BRASS);
+  tube(at(pot,Y,.078),at(pot,Y,.083),.017,.017,tar,IRON,9,true);
+  const point=t=>add(pot,[.155*t+.07*t*t,.083+.316*t-.072*t*t,.035*t]);
+  const base=tint(0x352737),fringe=tint(0x413240);
+  for(let i=0;i<16;i++){
+    const a=i/16,b=(i+1)/16;
+    tube(point(a),point(b),.0031-.0022*a,.0031-.0022*b,tint(0xaa8661),CLOTH,4);
+    for(const d of [-1,1])if(i>=4){
+      const edge=t=>add(point(t),mul([-.8*d,.58*d,.16],.002+.037*sin(PI*(t-.25)/.75)));
+      const tip=lerp(point(b),edge(b),rnd(.76,1));
+      const heel=lerp(point(a),edge(a),rnd(.69,1));
+      const n=norm([-.15,.46*d,1]);
+      face(point(a),point(b),tip,heel,n,i%4===0?fringe:base,CLOTH);
+    }
+  }
+  // The stopper and two ink spots are close to the well.
+  lathe(add(pot,[-.099,0,.009]),[[.026,0],[.025,.008],[.014,.012],[.011,.025],[0,.027]],9,agedGold,BRASS);
+  for(const [x,z] of [[.015,.091],[-.004,.108]])
+    lump(add(pot,[x,.001,z]),[.008,.0015,.005],base,GARNET,7,3,.15);
 }
 function victorianCabin(){
   batch=solid;
   porchIron();journal();
+  aside(44917,writingSet);
   // Cast its shadow toward the near edge, clear of the ink on the sketch.
   chalice([-.385,1.561,-2.856]);
   // A single stem, fallen across the page edge.
@@ -173,6 +255,21 @@ function victorianCabin(){
     for(const dx of [-.034,.034])tube([jamb+dx,.85,-5.481],[jamb+dx,2.94,-5.481],.007,.007,agedGold,BRASS,4);
     for(const y of [1.04,2.71,2.91])box(jamb,y,-5.477,.098,.025,.019,agedGold,BRASS);
   }
+  aside(41560,()=>{
+    // Narrow fillets on the edges of the silver and a stepped sill below
+    // it. Keep every point beyond the rectangular reflection aperture.
+    for(const s of [-1,1]){
+      const x=.25+s*.295;
+      tube([x,1.756,-5.498],[x,2.544,-5.498],.005,.005,agedGold,BRASS,5);
+      const y=2.15+s*.396;
+      tube([-.045,y,-5.498],[.545,y,-5.498],.005,.005,agedGold,BRASS,5);
+      const pin=.25+s*.325;
+      lathe([pin,1.663,-5.49],[[.006,0],[.025,.027],[.032,.045]],7,agedGold,BRASS);
+    }
+    box(.25,1.7,-5.488,.76,.039,.109,mul(oak,.67));
+    box(.25,1.728,-5.467,.728,.017,.091,agedGold,BRASS);
+    lump([.25,1.708,-5.432],[.033,.024,.019],claret,GARNET,8,5,0);
+  });
   // Brass bezel on the clock, and a garnet drop on the moving pendulum.
   const ring=[];
   for(let i=0;i<=32;i++)ring.push(add(clockFace,[.002,.127*sin(TAU*i/32),.127*cos(TAU*i/32)]));

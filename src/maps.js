@@ -20,9 +20,11 @@ function foliageMaps(gl){
     let K=deep===2?11:deep===1?7:floor(l*.34);
     for(let j=0;j<K;j++)for(let d of [1,-1]){
       let t=(j+rnd(.2,.967))/K,f=a+d*rnd(.38,1.49),u=mix(x,X1,t),v=mix(y,Y1,t);
-      let r=deep===2?rnd(76,236)*pow(1-t,.59):deep===1?rnd(22,58)*(1-.714*t):rnd(5,19);
+      // Leave air between the sprays. A dense fringe of opaque needles
+      // used to merge into a flat straight edge in the smaller mip levels.
+      let r=deep===2?rnd(73,208)*pow(1-t,.66):deep===1?rnd(22,58)*(1-.714*t):rnd(5,17);
       if(deep)frond(u,v,u+r*cos(f),v+r*sin(f),w*.42,deep-1);
-      else stroke(u,v,u+r*cos(f),v+r*sin(f),rnd(.86,1.97),rnd(111,255));
+      else stroke(u,v,u+r*cos(f),v+r*sin(f),rnd(.83,1.74),rnd(111,255));
     }
   }
   frond(256,0,253,487,9,2);save(0);
@@ -316,18 +318,23 @@ void main(){
     float rings=sin(p.y*263.89378+broad.g*28.+tile(p,vec2(7.,24.)).r*4.);
     float lines=sin(p.y*923.62824+rings*4.+tile(p,vec2(9.,53.)).r*6.);
     vec4 fibres=tile(p,vec2(13,286))*.55+tile(p,vec2(26,543))*.45;
-    float cracks=smoothstep(.66,.84,fibres.g)*smoothstep(.19,.58,broad.g);
+    // Long, tapered shakes follow the same warped grain as the fibres.
+    vec2 split=tile(p,vec2(6.,97.)).ba;
+    float checks=smoothstep(.58,.81,split.x)*(1.-smoothstep(.012,.084,abs(split.y-.5)));
+    float cracks=smoothstep(.66,.84,fibres.g)*smoothstep(.19,.58,broad.g)+checks*.73;
     float a=tile(p,vec2(4,77)).r*.217+rings*.064+lines*.048+fibres.r*.286+grain.r*.123+dust.a*.117;
-    a+=.096*sin(r*194.)*influence-cracks*.56-.32*influence;
-    color=vec4(.123+a,.32+a*.396-cracks*.25,broad.b*.6+grain.a*.4,1.);
+    float heart=1.-smoothstep(.018,.056,r);
+    a+=.125*sin(r*194.)*influence-cracks*.55-.25*influence-.18*heart;
+    color=vec4(.123+a,.32+a*.396-cracks*.25-.08*heart,broad.b*.6+grain.a*.4+.12*influence,1.);
   }else if(layer==1){
     p.y+=.067*broad.r+.017*grain.b;
     vec4 plates=tile(p,vec2(9.,36.))*.443+tile(p,vec2(25.,82.))*.302+tile(p,vec2(59.,171.))*.255;
     float bark=smoothstep(.17,.678,plates.r*.714+grain.r*.286);
     float fissure=1.-smoothstep(.016,.09,abs(plates.g-.5));
     float furrow=smoothstep(.56,.81,plates.b+.15*fissure);
-    float l=.138+.34*bark+.143*grain.a+.174*dust.g+.235*broad.b-.174*fissure-.153*furrow;
-    color=vec4(l*.82,l*.91-.10*furrow,grain.g*.315+broad.a*.685,1.);
+    float split=smoothstep(.55,.78,plates.a)*smoothstep(.28,.52,broad.r);
+    float l=.147+.34*bark+.143*grain.a+.15*dust.g+.26*broad.b-.198*fissure-.153*furrow;
+    color=vec4(l*.87-.15*split,l*.91-.10*furrow-.17*split,grain.g*.315+broad.a*.685,1.);
   }else{
     // A fractured stone surface and packed soil with embedded grit.
     float ridge=abs(field(p,22.).g*.68+grain.r*.32-.5);
@@ -339,18 +346,30 @@ void main(){
       float bed=tile(p+vec2(0.,.084*broad.b+.023*grain.b),vec2(8.,47.)).r;
       float pits=smoothstep(.76,.93,grain.g+.17*crack);
       float seam=smoothstep(.72,.89,bed)*smoothstep(.28,.63,broad.a);
-      l+=.115*(bed-.5)+.12*seam-.27*pits;
-      color=vec4(l-crack*.093,l*.86-crack*.15,rough+.15*pits-.19*seam,1.);
+      float fault=abs(broad.a-.48+.062*(grain.y-.5));
+      float cleft=(1.-smoothstep(.001,.013,fault))*smoothstep(.21,.49,broad.b);
+      float lip=(1.-smoothstep(.008,.028,fault))*smoothstep(.42,.65,bed);
+      l+=.158*(bed-.5)+.14*seam-.27*pits+.11*lip-.29*cleft;
+      color=vec4(l-crack*.098,l*.86-crack*.15-.12*cleft,rough+.15*pits-.19*seam,1.);
       return;
     }
-    vec2 q=p*96.;float nearest=3.;float pebbles=0.;
+    // Uneven beds of shale and gravel. Vary the axes and the size of
+    // each chip, and recess a narrow shadow around its edge. Baked once.
+    vec2 q=p*43.+.23*(grain.rg-.5);float nearest=3.;float pebbles=0.;
     for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
-      vec2 off=vec2(i,j);vec4 a=nt(mod(floor(q)+off,96.));
-      float d=length(off+a.rg-fract(q))/(a.b*.64+.15);
+      vec2 off=vec2(i,j);vec4 a=nt(mod(floor(q)+off,43.));
+      vec2 delta=off+.09+.82*a.rg-fract(q);
+      delta.x+=(a.a-.5)*delta.y;
+      delta.y*=.85+.8*a.g;
+      float d=mix(length(delta),max(abs(delta.x),abs(delta.y)),.56)/(a.b*.49+.10);
       if(d<nearest){nearest=d;pebbles=a.a;}
     }
-    float bump=1.-smoothstep(.16,.81,nearest);
-    color=vec4(l*.91+bump*(pebbles-.32)*.574,l*.774+.284*bump,rough,1.);
+    float bedding=smoothstep(.24,.57,broad.b+.13*grain.a);
+    float chip=(1.-smoothstep(.48,.86,nearest))*bedding;
+    float rim=(1.-smoothstep(.03,.23,abs(nearest-.82)))*bedding;
+    float grit=smoothstep(.68,.86,grain.g+.1*dust.r);
+    color=vec4(l*.92+chip*(pebbles-.25)*.68-.15*rim+.14*grit,
+               l*.54+.11*broad.b+.24*chip-.058*rim+.10*grit,rough+.09*chip,1.);
   }
 }`;
 // Convert raw relief layer (r=albedo, g=height, b=rough) into normal-derivative packed

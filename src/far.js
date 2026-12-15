@@ -59,11 +59,19 @@ function farBase(x,z){
   let h=(farFbm(x*.011,z*.011,4)-.5)*8+(farFbm(x*.043,z*.043,3)-.5)*1.6+(farFbm(x*.19,z*.19,2)-.5)*.25;
   // The land falls away gently southward, toward the ravine and the line.
   h-=smooth(-20,-260,z)*3;
-  const rim=max(smooth(132,200,abs(x)),smooth(-292,-372,z),smooth(30,80,z));
+  // Keep the near country and mapped sites intact. Move the outer slopes
+  // in and out along the contour instead of raising three straight walls.
+  if(abs(x)<=130&&z>=-290&&z<=26)return h;
+  const spur=farNoise(x*.036+15,z*.032-18)-.5;
+  const rim=max(smooth(132,211+19*spur,abs(x)),smooth(-292,-376+22*spur,z),smooth(26,101+15*spur,z));
   // The crest rises and dips along its length, in shoulders and a few peaks, so the skyline
   // is never a level line.
   const ridge=farFbm(x*.0065+11,z*.0065-4,4),peaks=smooth(.35,.72,farFbm(x*.013-5,z*.013+7,3));
-  h+=rim*rim*(14+34*ridge+46*peaks)+rim*(farFbm(x*.03,z*.03,3)-.5)*9;
+  const fold=abs(farFbm(x*.042+ridge,z*.051,3)-.44);
+  // The ridge behind the ruin is much closer. Break up that face with
+  // shorter foothills so it leaves some sky above the chimney.
+  const rise=1-.46*smooth(26,81,z);
+  h+=rim*rim*(14+34*ridge+46*peaks)*rise+rim*(11*spur+18*(.15-fold));
   return h;
 }
 
@@ -130,9 +138,12 @@ function farGlass(build){const saved=batch;batch=far.glassTiles;build();batch=sa
 function farGround(x,z){
   const H=far.height,n=FIELD.n;
   if(!H)return 0;
-  const gx=clamp((x-FIELD.x0)/FIELD.step,0,n-1.001),gz=clamp((z-FIELD.z0)/FIELD.step,0,n-1.001);
-  const i=floor(gx),j=floor(gz),fx=gx-i,fz=gz-j,k=j*n+i;
-  return mix(mix(H[k],H[k+1],fx),mix(H[k+n],H[k+n+1],fx),fz);
+  const gx=clamp((x-FIELD.x0)/FIELD.step,0,n-1),gz=clamp((z-FIELD.z0)/FIELD.step,0,n-1);
+  const i=min(n-2,floor(gx)),j=min(n-2,floor(gz)),fx=gx-i,fz=gz-j,k=j*n+i;
+  // The rendered grid splits each quad from (0,0) to (1,1). On banks and
+  // cliffs, bilinear sampling placed feet and props above or below that face.
+  return fx>fz ? H[k]*(1-fx)+H[k+1]*(fx-fz)+H[k+n+1]*fz
+               : H[k]*(1-fz)+H[k+n]*(fz-fx)+H[k+n+1]*fx;
 }
 function farNormal(x,z){
   const e=.5;
@@ -744,7 +755,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   const lightPos=new Float32Array(48),lightColor=new Float32Array(48);
   const airPos=new Float32Array(48),airColor=new Float32Array(48);
   const roomLo=new Float32Array(12).fill(1e5),roomHi=new Float32Array(12).fill(1e5);
-  const bounds=[FIELD.x0,FIELD.z0,1/FIELD.size,1/FIELD.size];
+  // Cover texels are centred on grid vertices, including both boundary rows.
+  const bounds=[FIELD.x0-FIELD.step*.5,FIELD.z0-FIELD.step*.5,1/(n*FIELD.step),1/(n*FIELD.step)];
   const unlit={farMoon,farAirCount:0,'farAirPos[0]':airPos,'farAirColor[0]':airColor};
   function uniforms(eye,forward,planes,mirrorPlanes){
     const inAny=(lo,hi)=>!planes||!farOutside(planes,lo,hi)||(mirrorPlanes&&!farOutside(mirrorPlanes,lo,hi));
@@ -755,7 +767,14 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       const r=l.radius,p=l.p;
       if(!inAny([p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r]))continue;
       const dx=p[0]-eye[0],dy=p[1]-eye[1],dz=p[2]-eye[2];
-      lights.push([sqrt(dx*dx+dy*dy+dz*dz)-r,l]);
+      // On a long street the nearest dozen can all be behind us or
+      // inside houses. Favour strong pools of light in the view, but
+      // keep lights reaching the camera ahead of more distant ones.
+      const d=sqrt(dx*dx+dy*dy+dz*dz);
+      const facing=clamp((dx*forward[0]+dy*forward[1]+dz*forward[2])/max(.001,d));
+      const energy=min(4,sqrt(max(...l.color)*l.gain));
+      const weight=(1+.18*energy+.03*r)*(1+.52*facing);
+      lights.push([d<r?d-r:(d-r+2)/weight,l]);
     }
     lights.sort((a,b)=>a[0]-b[0]);
     if(lights.length>12)lights.length=12;
