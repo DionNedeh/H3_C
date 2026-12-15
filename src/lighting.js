@@ -160,7 +160,9 @@ vec3 farSky(vec3 v){
   float face=1.-smoothstep(.97,1.,length(disc));
   float maria=fb(disc*2.3+4.)*.6+fb(disc*7.)*.4;
   c=mix(c,vec3(1.2,1.28,1.36)*(.62+.5*maria)*(1.-.25*dot(disc,disc)),face);
-  return mix(farMistColor(v),c,smoothstep(-.01,.16,v.y));
+  // The haze reaches well up the sky (phase 9), so distant hills and the treeline along
+  // them sink into it rather than standing pale against a darker sky.
+  return mix(farMistColor(v),c,smoothstep(-.01,.34,v.y));
 }
 void main(){
   vec3 v=normalize(rays*vec3(uv*2.-1.,1.));

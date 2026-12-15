@@ -17,27 +17,31 @@
 // from how much of the opening the listener faces, which is the same on either side of the
 // sill, so walking through crossfades the two without a step.
 
-// Where the far side's sounds come from. They follow the anchors in farSites, so this file
-// works whether or not the areas are built yet; phase 9 may move any of them onto what was
-// built (the bell into its tower, the creek and the wires onto their courses).
+// Where the far side's sounds come from: on what the areas built (phase 9 moved them there
+// from the anchors in farSites).
 const farSoundAt={
   // The middle of the doorway, in the plane of the back wall.
   door:[(PORTAL.x0+PORTAL.x1)/2,(PORTAL.y0+PORTAL.y1)/2,PORTAL.z],
-  // The chapel bell, high in its tower over the village.
-  bell:[farSites.village[0],13,farSites.village[2]],
-  // The Mere's ice rim: the lake's middle [x, z] and its half-widths (about 80 x 56 m).
-  mere:[farSites.mere[0],farSites.mere[2],40,28],
-  // The frozen creek, across the country along the bottom of the ravine (its z).
-  creek:farSites.ravine[2],
-  // The telegraph wires, along the north side of the rail line (their z).
-  wires:farSites.halt[2]+4,
+  // The chapel bell, where the village hangs it in its tower once built; over the village
+  // until then.
+  bell:()=>farVillage.bell||[farSites.village[0],13,farSites.village[2]],
+  // The middle of the Mere's open water [x, z]. Its ice is heard along its own shore.
+  mere:farMere.middle,
+  // The frozen creek along the bottom of the ravine: its z at x, and how far it runs in x.
+  creek:x=>ravineZ(x),creekRun:[RV.x0,RV.x1],
+  // The telegraph wires along the south side of the rail line, from pole to pole: their z at
+  // x, or null beyond the end poles.
+  wires:x=>farRail.wireZ(x),
   // The two ends of the line, far beyond the hills, where a whistle may come from.
   whistle:[[-560,6,farSites.halt[2]],[560,6,farSites.halt[2]]]
 };
 // A floor built clear of the ground sounds like stone within reach of these sites (the
-// ruin's sill and steps, the spire's stair) and like boards anywhere else (boardwalks,
-// bridges, the platform and the houses' floors). [site, metres]
+// ruin's sill and steps, the spire's stair), and in the village on any floor less than
+// 0.8 m up (the flagged ground floors, porches and chapel, the market cross's steps); it
+// sounds like boards anywhere else (boardwalks, bridges, the halt, the houses' upper
+// floors). [site, metres]
 const farSoundStone=[['ruin',6],['spire',15]];
+const farSoundFlagged=(x,z,lift)=>lift<.8&&hypot((x-farSites.village[0])/36,(z-farSites.village[2])/34)<1;
 
 let farSoundPlayer=null;
 // The engine is null when the browser refuses an AudioContext.
@@ -262,6 +266,14 @@ function farSoundscape(engine){
       for(let i=0;i<8;i++)grain(d,R()*.08,.001+R()*.002,2000+R()*2500,2,.4);
       if(R()<.5)ring(d,.03+R()*.03,2800,.018,.5,650/2800);
     }),
+    // Lake ice: the hard, glassy tick of the heel, a ring that falls away fast, the low hollow
+    // note of the sheet over the water under it, and frost grains on its face.
+    ice:()=>take(.3,d=>{
+      grain(d,.0004,.002,4300,2,1);grain(d,.001,.003,2500,3,.55);
+      ring(d,.001,1250+R()*450,.022,.3,.5);
+      ring(d,.002,92+R()*14,.11,.55,.88);
+      for(let i=0;i<14;i++)grain(d,R()*.06,.001+R()*.002,3500+R()*4000,1.5,.22);
+    }),
     // Boards: a hollow knock and a ring, with frost crunching on the planks.
     timber:()=>take(.24,d=>{
       ring(d,.001,118+R()*10,.07,.8,.86);ring(d,.001,236,.035,.35);ring(d,.002,410+R()*40,.02,.25);
@@ -276,8 +288,10 @@ function farSoundscape(engine){
   let under={layers:[['frost',.09]],thump:1};
   function underfoot(x,z,feet){
     const g=farGround(x,z),y=farFloorAt(x,z,feet);
+    // Out on the Mere's ice, which lies over the water and not on the ground.
+    if(abs(y-farMere.level-.04)<.02&&farMereOnIce(x,z))return {layers:[['ice',.11],['frost',.02]],thump:.45};
     if(y-g>.08){
-      const stone=farSoundStone.some(([site,r])=>hypot(x-farSites[site][0],z-farSites[site][2])<r);
+      const stone=farSoundStone.some(([site,r])=>hypot(x-farSites[site][0],z-farSites[site][2])<r)||farSoundFlagged(x,z,y-g);
       return stone?{layers:[['stone',.11]],thump:.3}:{layers:[['timber',.12],['frost',.02]],thump:0};
     }
     const n=FIELD.n,C=far.cover;
@@ -348,7 +362,7 @@ function farSoundscape(engine){
   // ---- The events.
   // The village bell: one stroke from high in its tower, its partials beating slowly.
   function toll(){
-    const s=fromFar(farSoundAt.bell,70,1.1);
+    const s=fromFar(farSoundAt.bell(),70,1.1);
     if(!s)return false;
     const t=now()+.05+s.delay,nominal=488;
     for(const [ratio,level,length] of [[.25,.5,14],[.5,.42,10],[.6,.48,8],[.75,.16,5],[1,.55,6],[1.25,.2,3.6],[1.5,.16,2.8],[2,.11,2],[2.66,.06,1.3]])
@@ -396,9 +410,17 @@ function farSoundscape(engine){
   // Ice round the Mere: ticks, now and then the falling ping of the ice ringing, and rarely
   // a deep shift under it all.
   function onTheIce(rare){
-    const [mx,mz,rx,rz]=farSoundAt.mere,a=R()*TAU,f=.86+R()*.16;
-    const y=far.waterLevel!==null?far.waterLevel:farGround(mx,mz);
-    const s=fromFar([mx+cos(a)*rx*f,y,mz+sin(a)*rz*f],rare?40:14,rare?1.4:.9);
+    // Somewhere along the shore, a few metres out over the water toward its middle, where
+    // the ice lies; a shift from further out, under the sheet.
+    const shore=farMereLine(),[mx,mz]=farSoundAt.mere;
+    let p=null;
+    for(let k=0;k<6&&!p;k++){
+      const [ax,az]=shore[floor(R()*shore.length)],d=hypot(mx-ax,mz-az)||1,o=rare?6+R()*12:.8+R()*5;
+      const q=[ax+(mx-ax)/d*o,farMere.level+.04,az+(mz-az)/d*o];
+      if(farMereEdge(q[0],q[2])>.3)p=q;
+    }
+    if(!p)return;
+    const s=fromFar(p,rare?40:14,rare?1.4:.9);
     if(!s)return;
     const t=now()+.03+s.delay;
     if(rare){
@@ -482,7 +504,8 @@ function farSoundscape(engine){
       }
       const w=farSites.wood;
       wood=(1-smooth(.75,1.1,hypot((x-w[0])/32,(z-w[2])/30)))*(1-room);
-      ravine=(1-smooth(7,15,abs(z-farSoundAt.creek)))*(1-room);
+      const [c0,c1]=farSoundAt.creekRun,rx=clamp(x,c0,c1);
+      ravine=(1-smooth(7,15,hypot(x-rx,z-farSoundAt.creek(rx))))*(1-room);
       height=smooth(3,24,feet-farGround(x,z))*(1-room);
     }
     env.stepWet=.18*(1-.5*room);
@@ -525,17 +548,20 @@ function farSoundscape(engine){
     }
 
     // The creek under the ice, and the wires by the line.
-    const creekNear=side===1?min(1,3/(2+abs(z-farSoundAt.creek)))**1.3*(1-room):0;
+    const [c0,c1]=farSoundAt.creekRun,cx=clamp(x,c0,c1),cz=farSoundAt.creek(cx);
+    const creekNear=side===1?min(1,3/(2+hypot(x-cx,z-cz)))**1.3*(1-room):0;
     glide(creekAmp.gain,.7*creekNear,.4);
-    glide(creekPan.pan,panTo([x,0,farSoundAt.creek]),.2);
+    glide(creekPan.pan,panTo([cx,0,cz]),.2);
     if(creekNear>.02&&t0>=nextBubble){
       const start=max(nextBubble,t0+.01),hz=300+R()*600;
       chirp(creekTone,start,hz,hz*(1.4+R()*.5),.02+R()*.04,.03*(.4+R()*.6),.003);
       nextBubble=later(nextBubble,t0,.03,.3);
     }
-    const wireNear=side===1?(1-smooth(4,22,hypot(z-farSoundAt.wires,eye[1]-(farGround(x,farSoundAt.wires)+6))))*(1-room):0;
+    // The wires hang about 6.6 m up; past either end pole they are heard from that pole.
+    const wx=clamp(x,-167,170),wz=farSoundAt.wires(wx);
+    const wireNear=side===1&&wz!==null?(1-smooth(4,22,hypot(x-wx,z-wz,eye[1]-(farGround(wx,wz)+6.6))))*(1-room):0;
     glide(wireAmp.gain,.6*wireNear,.5);
-    glide(wirePan.pan,panTo([x,0,farSoundAt.wires]),.2);
+    if(wz!==null)glide(wirePan.pan,panTo([wx,0,wz]),.2);
 
     // The ambient one-shots, out on the far side.
     if(side===1&&far.built){
@@ -552,7 +578,7 @@ function farSoundscape(engine){
 
     // The bell: once a visit at most, at least five minutes apart, and only from far off.
     if(side===1&&bellDue!==null&&visitTime>=bellDue&&farTime-bellRungAt>300){
-      const b=farSoundAt.bell;
+      const b=farSoundAt.bell();
       if(hypot(b[0]-x,b[2]-z)<45)bellDue=visitTime+20;
       else if(toll()){bellRungAt=farTime;bellDue=null}
     }

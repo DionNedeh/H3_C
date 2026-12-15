@@ -260,14 +260,17 @@ function renderer(canvas){
       // The far side's still water, flipped about its surface.
       const L=far.waterLevel,flipL=[1,0,0,0,0,-1,0,0,0,0,1,0,0,2*L,0,1],rvp=product(vp,flipL);
       world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},
-        {front:false,far:true,planes:farFrustum(rvp)});
+        {front:false,far:true,planes:[...farFrustum(rvp),...(far.waterBox?farThroughWater(eye,far.waterBox,L):[])]});
     }else if(side===0){
       const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
         :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
       world(mirror,{...all,...reflection,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:true,far:false});
     }
     const planes=showFar?[...farFrustum(vp),...(side===0?farThroughDoor(eye):[])]:null;
-    world(main,all,{front:showFront,far:showFar,planes});
+    // From the far side the front shows only through the doorway (lighting.js enter()), so
+    // it is left out while the doorway lies wholly outside the view.
+    const frontShows=side===0||showFront&&!farOutside(farFrustum(vp),[PORTAL.x0-.05,PORTAL.y0-.05,PORTAL.z-.05],[PORTAL.x1+.05,PORTAL.y1+.05,PORTAL.z+.05]);
+    world(main,all,{front:frontShows,far:showFar,planes});
     bind(null);gl.disable(gl.DEPTH_TEST);
     gl.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
     bind(next);

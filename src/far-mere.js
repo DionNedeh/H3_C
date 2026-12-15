@@ -40,6 +40,9 @@ const farMere={
   // roughly where the lake lies (its sound, the water level's reach). farSites.mere stands on
   // its east shore, in the reed marsh where the meadow path comes down.
   middle:[-94,-90],half:[31,27],
+  // The rectangle the water and its ice are built over, [x0, x1, z0, z1]: the mirror shows
+  // only what can be seen in it.
+  box:[-129,-59,-121,-56],
   lights:[]
 };
 
@@ -1032,6 +1035,6 @@ far.onFrame.push(({eye,forward,region})=>{
     }
   }
   if(want===far.waterLevel||(want===null&&far.waterLevel!==L))return false;
-  far.waterLevel=want;
+  far.waterLevel=want;far.waterBox=want===null?null:farMere.box;
   return true;
 });
