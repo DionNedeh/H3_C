@@ -98,6 +98,17 @@ function propAtlas(gl){
     line([[249,292],[262,330],[300,352],[318,398],[360,420],[388,452]]);ctx.setLineDash([]);
     ink(.95,4);line([[376,440],[400,464]]);line([[400,440],[376,464]]);
     ink(.6,2);ctx.beginPath();ctx.arc(388,452,22,0,TAU);ctx.stroke();
+    // Beyond the trees, a tall arched spire, drawn over and over. No rnd() here: the
+    // rest of the sketch keeps the numbers it always had.
+    for(let i=0;i<4;i++){
+      ink(.5+.12*i,i<3?1.2:2.4);
+      line([[421+i*.6,152],[424+i*.4,70],[428,40],[431.5,22-i],[435,40],[439-i*.3,70],[442-i*.5,152]]);
+    }
+    ink(.8,1.6);ctx.beginPath();ctx.arc(431.5,96,6,PI,0);ctx.lineTo(437.5,118);ctx.lineTo(425.5,118);ctx.closePath();ctx.stroke();
+    // A vertical hairline fracture through the paper: a dark crease and its pale lip.
+    const crack=d=>{const pts=[];for(let y=0;y<=h;y+=4)pts.push([300+d+6*sin(y*.05)+3*sin(y*.21)+1.5*sin(y*.83),y]);line(pts)};
+    ctx.strokeStyle='rgba(22,16,12,.7)';ctx.lineWidth=.9;crack(0);
+    ctx.strokeStyle='rgba(250,244,230,.55)';ctx.lineWidth=.7;crack(1.3);
     for(let i=0;i<7;i++){ink(.55,1.5);let x=60+i*7,y=60+rnd(-2,2);line([[x,y],[x+rnd(30,80),y+rnd(-2,2)]]);ctx.translate(0,14)}
     ctx.setTransform(1,0,0,1,0,0);
     // The dial: an aged face with a ring and twelve marks.
