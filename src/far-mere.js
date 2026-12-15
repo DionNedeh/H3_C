@@ -278,6 +278,12 @@ function farMereWater(){
 }
 // How deep the water may be and still freeze from the edge: half a metre to a metre.
 const farMereIceLimit=(x,z)=>.56+.44*smooth(.3,.7,farFbm(x*.07+9,z*.07+2,3));
+// Whether (x, z) is out on the walkable ice and not on the boards over it, for anything that
+// needs to know what the viewer stands on (footsteps). Only after the far side is built.
+const farMereOnIce=(x,z)=>{
+  const d=farMereDepth(x,z);
+  return d>-.12&&d<farMereIceLimit(x,z)&&!farMereUnder(x,z,0);
+};
 // Ice round the edges and over the shallows, a few centimetres above the water, with a lip
 // where it breaks off into the black, and loose plates drifting beyond it.
 function farMereIce(){
