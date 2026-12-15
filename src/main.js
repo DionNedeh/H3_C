@@ -1,0 +1,135 @@
+'use strict';
+const canvas=document.getElementById('night'),options=new URLSearchParams(location.search);
+const help=document.getElementById('help');
+const cameras=[
+  {eye:[5.247,1.306,13.862], focus:[-.427,2.584,-.71],fov:.772},
+  {eye:[.437,1.58,7.92], focus:[-.19,2.143,-.61],fov:.827},
+  {eye:[1.043,1.142,10.98], focus:[-.515,2.631,-.414],fov:.956}
+];
+const draw=renderer(canvas);
+const keys=new Set(),touches=new Map();
+const still=options.has('still');
+let paused=still||matchMedia('(prefers-reduced-motion: reduce)').matches;
+let sound=null,audible=false,cam,x,z,yaw,pitch,fov,eyeHeight,walk=0;
+let t=0,changed=true,cut=true,subframe=0,prevTime=performance.now();
+let scale=1,qualityCounter=0,interval=0;
+function selectView(i){
+  cam=cameras[i]||cameras[0];
+  x=cam.eye[0];z=cam.eye[2];eyeHeight=cam.eye[1];
+  const d=norm(sub(cam.focus,cam.eye));
+  yaw=atan2(d[0],-d[2]);pitch=Math.asin(d[1]);fov=cam.fov;
+  changed=cut=true;walk=0;
+}
+function pan(dx,dy){
+  yaw=clamp(yaw+dx*fov/innerHeight,-1.42,1.152);
+  pitch=clamp(pitch-dy*fov/innerHeight,-.889,1.184);
+  changed=true;
+}
+function zoom(f){fov=clamp(fov*f,.338,1.233);changed=true}
+function step(side,forward){
+  let a=x+forward*sin(yaw)+side*cos(yaw),b=z-forward*cos(yaw)+side*sin(yaw);
+  b=clamp(b,1.141,15.146);
+  let center=trail(b)*smooth(3.45,7.741,b);
+  let half=.719+1.092*smooth(3.435,4.988,b);
+  a=clamp(a,center-half,center+half);
+  const dist=hypot(x-a,z-b);
+  x=a;z=b;walk+=dist;
+  const h=clamp((3.566-z)/1.546);
+  eyeHeight=mix(eyeHeight,1.42+max(0,ground(x,z))*(1-h)+.76*h,clamp(2.8*dist));
+  changed=true;
+}
+selectView(Number(options.get('view'))-1);
+canvas.addEventListener('pointerdown',e=>{
+  canvas.setPointerCapture(e.pointerId);
+  touches.set(e.pointerId,[e.clientX,e.clientY]);
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!touches.has(e.pointerId))return;
+  const next=[e.clientX,e.clientY],old=touches.get(e.pointerId);
+  if(touches.size===1)pan(next[0]-old[0],next[1]-old[1]);
+  else{
+    const other=Array.from(touches.entries()).find(([id])=>id!==e.pointerId)[1];
+    const gap=p=>hypot(p[0]-other[0],p[1]-other[1]);
+    zoom((gap(old)+6)/(gap(next)+6));
+  }
+  touches.set(e.pointerId,next);
+});
+for(let evt of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,e=>touches.delete(e.pointerId));
+canvas.addEventListener('wheel',e=>{
+  e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.035:.001),-.29,.29)));
+},{passive:false});
+function syncAudio(){
+  if(sound){
+    if(!audible||document.hidden)sound.suspend();
+    else sound.resume();
+  }
+}
+window.addEventListener('keydown',e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  const key=e.key.toLowerCase();
+  if(key.startsWith('arrow'))e.preventDefault();
+  if(e.repeat)return;
+  keys.add(key);
+  if(['1','2','3'].includes(key))selectView(+key-1);
+  if(key==='h')help.hidden=!help.hidden;
+  if(key==='p'){paused=!paused;changed=cut=true}
+  if(key==='m'){
+    if(!sound&&window.AudioContext)sound=ambience();
+    audible=!audible;syncAudio();
+  }
+  if(key==='f'){
+    if(document.fullscreenElement)document.exitFullscreen();
+    else if(document.fullscreenEnabled)document.documentElement.requestFullscreen().catch(()=>{});
+  }
+});
+window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
+window.addEventListener('blur',()=>{keys.clear();touches.clear()});
+window.addEventListener('resize',()=>{cut=changed=true});
+document.addEventListener('visibilitychange',()=>{
+  syncAudio();prevTime=performance.now();cut=changed=true;
+});
+canvas.addEventListener('webglcontextlost',event=>{
+  event.preventDefault();statusBox.hidden=false;statusBox.textContent='Graphics interrupted. Restoring the forest…';
+});
+canvas.addEventListener('webglcontextrestored',()=>location.reload());
+
+function frame(now){
+  const delta=max(.0001,(now-prevTime)/1000),dt=min(.071,delta);
+  prevTime=now;
+  let forward=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
+  let side=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
+  const walking=side!==0||forward!==0;
+  if(walking){
+    const speed=dt*(keys.has('shift')?2.75:1.67)/hypot(side,forward);
+    step(side*speed,forward*speed);
+  }
+  if(!paused){
+    t+=dt;
+    // Adjust the interactive resolution only after a sustained slow interval.
+    if(delta<.25){qualityCounter++;interval+=delta}
+    if(qualityCounter>=84){
+      const avg=interval/qualityCounter;
+      if(avg>.045)scale=max(.605,scale*.857);
+      if(avg<.021)scale=min(1,scale*1.05);
+      qualityCounter=0;interval=0;
+    }
+  }
+  if(changed)subframe=0;
+  if(!paused||changed||subframe<10){
+    let aspect=innerWidth/innerHeight;
+    let ratio=still?1:min(devicePixelRatio||1,sqrt(2880000/(innerWidth*innerHeight)))*(paused?1:scale);
+    const w=max(1,Math.round(innerWidth*ratio)),h=max(1,Math.round(innerHeight*ratio));
+    let eye=[x,eyeHeight+(walking&&!paused?.018*sin(walk*9.84):0),z];
+    const forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)];
+    const viewAngle=min(1.88,2*Math.atan(Math.tan(fov/2)*max(1,.969/aspect)));
+    const shot={eye,focus:add(eye,forwardDir),fov:viewAngle};
+    if(still){
+      let samples=clamp(floor(+options.get('samples')||12),1,32);
+      for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0);
+    }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed));
+    subframe++;changed=false;cut=false;
+    statusBox.hidden=true;
+  }
+  if(!still)requestAnimationFrame(frame);
+}
+frame(prevTime);

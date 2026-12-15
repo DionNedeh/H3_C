@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Hollow Creek</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#060c10;color:#adb8b9;font:14px/1.6 system-ui;overflow:hidden}
+canvas {width:100vw;height:100dvh;display:block;touch-action:none;cursor:grab}
+canvas:active {cursor:grabbing}
+#status {position:absolute;inset:0;display:grid;align-content:center;justify-content:center;white-space:pre-wrap;background:#060c10;overflow:auto;padding:6vmin}
+#help {position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);padding:18px 25px;background:#071011d9;text-align:center;letter-spacing:.05em;color:#ede2d0;width:max-content;max-width:92vw;pointer-events:none}
+#help[hidden],#status[hidden]{display:none}
+</style>
+</head>
+<body>
+<canvas id="night" aria-label="Hollow Creek. Drag to look, use WASD to walk, and press H for controls."></canvas>
+<div id="status" role="status">Building the forest…</div>
+<div id="help" hidden>Drag to look &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Wheel to zoom<br>1 – 3 Views &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; H Hide</div>
+<script>
+const statusBox=document.getElementById('status');
+window.addEventListener('error', e=>{
+  statusBox.hidden=false;
+  statusBox.textContent=e.message+' ('+e.lineno+')';
+});
+</script>
+<script src="geometry.js"></script>
+<script src="cabin.js"></script>
+<script src="forest.js"></script>
+<script src="details.js"></script>
+<script src="maps.js"></script>
+<script src="lighting.js"></script>
+<script src="rain.js"></script>
+<script src="render.js"></script>
+<script src="sound.js"></script>
+<script src="main.js"></script>
+</body>
+</html>

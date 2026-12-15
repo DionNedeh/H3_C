@@ -1,0 +1,182 @@
+'use strict';
+function renderer(canvas){
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
+  if(!gl)throw Error('Hollow Creek needs WebGL 2. Please enable graphics acceleration in your browser.');
+  const hdr=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
+  const fmt=hdr?gl.RGBA16F:gl.RGBA8;
+  const ext=gl.getExtension('EXT_texture_filter_anisotropic');
+  const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY,fb=gl.FRAMEBUFFER;
+  function shader(type,text){
+    let s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);
+    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+    return s;
+  }
+  function program(v,f){
+    const prog=gl.createProgram();
+    for(const s of [shader(gl.VERTEX_SHADER,v),shader(gl.FRAGMENT_SHADER,f)]){
+      gl.attachShader(prog,s);gl.deleteShader(s);
+    }
+    gl.linkProgram(prog);
+    if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
+    const names={};
+    for(let i=0;i<gl.getProgramParameter(prog,gl.ACTIVE_UNIFORMS);i++){
+      const u=gl.getActiveUniform(prog,i);
+      names[u.name]=[gl.getUniformLocation(prog,u.name),u.type];
+    }
+    return values=>{
+      gl.useProgram(prog);
+      let slot=0;
+      for(const [name,[loc,type]] of Object.entries(names)){
+        const val=values[name];
+        if(val===undefined)throw Error('Missing '+name);
+        switch(type){
+          case gl.INT:gl.uniform1i(loc,val);break;
+          case gl.FLOAT:gl.uniform1f(loc,val);break;
+          case gl.FLOAT_VEC2:gl.uniform2fv(loc,val);break;
+          case gl.FLOAT_VEC3:gl.uniform3fv(loc,val);break;
+          case gl.FLOAT_MAT3:gl.uniformMatrix3fv(loc,false,val);break;
+          case gl.FLOAT_MAT4:gl.uniformMatrix4fv(loc,false,val);break;
+          default:
+            gl.activeTexture(gl.TEXTURE0+slot);
+            gl.bindTexture(type===gl.SAMPLER_2D_ARRAY?arr:tex2,val);
+            gl.uniform1i(loc,slot++);
+        }
+      }
+    };
+  }
+  const useScene=program(meshVS,sceneFS),useDepth=program(meshVS,depthFS),useSky=program(quadVS,skyFS);
+  const useFinish=program(quadVS,finishFS),useSurface=program(quadVS,surfaceFS);
+  const useDisplay=program(quadVS,displayFS);
+  const useRain=program(rainVS,rainFS);
+  const drawQuad=()=>{gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3)};
+  function validate(){
+    const state=gl.checkFramebufferStatus(fb);
+    if(state!==gl.FRAMEBUFFER_COMPLETE)throw Error('Framebuffer error '+state);
+  }
+  function texture(target,filter,wrap=gl.CLAMP_TO_EDGE){
+    const t=gl.createTexture();
+    gl.bindTexture(target,t);
+    gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,filter);
+    gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,filter===gl.NEAREST?gl.NEAREST:gl.LINEAR);
+    gl.texParameteri(target,gl.TEXTURE_WRAP_S,wrap);
+    gl.texParameteri(target,gl.TEXTURE_WRAP_T,wrap);
+    return t;
+  }
+  function target(w,h,shadow=false,mips=false,resolve=false){
+    let buffer=gl.createFramebuffer(),color=null;
+    gl.bindFramebuffer(fb,buffer);
+    let depth=null;
+    if(!resolve){
+      depth=texture(tex2,shadow?gl.LINEAR:gl.NEAREST);
+      gl.texStorage2D(tex2,1,gl.DEPTH_COMPONENT24,w,h);
+      gl.framebufferTexture2D(fb,gl.DEPTH_ATTACHMENT,tex2,depth,0);
+    }
+    if(shadow){
+      gl.texParameteri(tex2,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
+      gl.texParameteri(tex2,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL);
+      gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
+    }else{
+      color=texture(tex2,mips?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+      gl.texStorage2D(tex2,mips?1+floor(Math.log2(max(w,h))):1,fmt,w,h);
+      gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,tex2,color,0);
+    }
+    validate();
+    return {buffer,w,h,depth,color,dispose(){
+      gl.deleteTexture(depth);if(color)gl.deleteTexture(color);gl.deleteFramebuffer(buffer);
+    }};
+  }
+  function bind(buf){
+    gl.bindFramebuffer(fb,buf?buf.buffer:null);
+    gl.viewport(0,0,buf?buf.w:canvas.width,buf?buf.h:canvas.height);
+  }
+  const randomMap=texture(tex2,gl.LINEAR,gl.REPEAT);
+  const array=new Uint8Array(256*256*4);
+  for(let i=0;i<array.length;i++)array[i]=floor(rnd(0,256));
+  gl.texImage2D(tex2,0,gl.RGBA8,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,array);
+  const leaves=foliageMaps(gl);
+  const relief=texture(arr,gl.LINEAR_MIPMAP_LINEAR,gl.REPEAT);
+  gl.texStorage3D(arr,11,gl.RGBA8,1024,1024,4);
+  const surfaces=gl.createFramebuffer();
+  gl.bindFramebuffer(fb,surfaces);gl.viewport(0,0,1024,1024);
+  for(let layer=0;layer<4;layer++){
+    gl.framebufferTextureLayer(fb,gl.COLOR_ATTACHMENT0,relief,0,layer);
+    validate();useSurface({randomMap,layer});drawQuad();
+  }
+  gl.deleteFramebuffer(surfaces);gl.bindTexture(arr,relief);gl.generateMipmap(arr);
+  if(ext)gl.texParameterf(arr,ext.TEXTURE_MAX_ANISOTROPY_EXT,min(8,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  const moon=norm([-.618,.313,-.807]);
+  const center=[0,3,-1.6];
+  const lightVP=product(ortho(19,17,.5,92),view(at(center,moon,48),center));
+  const porchVP=product(perspective(2.498,1,.107,12),view(lamp,at(lamp,[0,-1,.56],1)));
+  const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
+  const porch=target(1536,1536,true);
+  cabin();forest();creepers();understory();
+  for(let group of [terrain,solid,plants,woods,pond])group.upload(gl);
+  gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
+  for(let [buf,vp] of [[lunar,lightVP],[porch,porchVP]]){
+    bind(buf);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    useDepth({leaves,vp,clock:0});
+    solid.draw(gl);
+    if(buf===lunar){terrain.draw(gl);plants.draw(gl);woods.draw(gl)}
+  }
+  const base={moon,bulb:lamp,relief,randomMap,leaves,lunarShadow:lunar.depth,porchShadow:porch.depth,lightVP,porchVP};
+  const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
+  function halton(i,b){
+    let value=0,f=1;
+    for(;i>0;i=floor(i/b)){f/=b;value+=f*(i%b)}
+    return value;
+  }
+  let main,mirror,prev,next,previous,sample=0;
+  function draw(cam,clock,w,h,frozen=false,reset=false){
+    if(!main||w!==main.w||h!==main.h){
+      if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose()}
+      canvas.width=w;canvas.height=h;
+      main=target(w,h,false,true);
+      mirror=target(max(2,floor(w*.515)),max(2,floor(h*.515)));
+      prev=target(w,h,false,false,true);next=target(w,h,false,false,true);
+      reset=true;
+    }
+    const aspect=w/h;
+    let eye=cam.eye;
+    const forward=norm(sub(cam.focus,eye)),right=norm(cross(forward,Y)),up=cross(right,forward),f=Math.tan(cam.fov*.5);
+    if(reset)sample=0;
+    const proj=perspective(cam.fov,aspect),j=sample%32+1;
+    proj[8]=(2*halton(j,2)-1)/w;proj[9]=(2*halton(j,3)-1)/h;
+    if(frozen){
+      // Distributed aperture samples keep the facade sharp in still photographs.
+      const focus=max(2,hypot(eye[0],eye[2])-.66);
+      const r=.022*sqrt(halton(j,5))*min(focus/8,1),theta=j*2.39996323;
+      const sx=r*cos(theta),sy=r*sin(theta);
+      eye=at(at(eye,right,sx),up,sy);
+      proj[8]-=sx/(focus*f*aspect);proj[9]-=sy/(focus*f);
+    }
+    const vp=product(proj,view(eye,add(eye,forward)));
+    const rays=[...mul(right,f*aspect),...mul(up,f),...at(at(forward,right,proj[8]*f*aspect),up,proj[9]*f)];
+    const fire=.976+.029*sin(clock*5.16)+.017*sin(clock*21.83)+.027*noise(4.5,clock*11.3);
+    const all={...base,vp,eye,clock,fire,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color};
+    function world(buf,params){
+      bind(buf);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST);useSky(params);drawQuad();gl.enable(gl.DEPTH_TEST);
+      useScene(params);
+      solid.draw(gl);
+      if(!params.reflected)terrain.draw(gl);
+      plants.draw(gl);woods.draw(gl);
+      if(!params.reflected)pond.draw(gl);
+    }
+    world(mirror,{...all,reflected:1,mirrorMap:randomMap,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]});
+    world(main,all);
+    bind(null);gl.disable(gl.DEPTH_TEST);
+    gl.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
+    bind(next);
+    let settle=sample===0?0:frozen?-sample/(sample+1):min(.795,sample/(sample+1));
+    useFinish({...all,frame:main.color,depthMap:main.depth,history:prev.color,previous:previous||vp,settle});drawQuad();
+    bind(null);useDisplay({resolved:next.color});drawQuad();
+    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+    useRain({...all,depthMap:main.depth});
+    gl.drawArraysInstanced(gl.TRIANGLES,0,6,18200);
+    gl.disable(gl.BLEND);
+    [prev,next]=[next,prev];previous=vp;sample++;
+  }
+  return draw;
+}

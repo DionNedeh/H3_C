@@ -1,0 +1,62 @@
+'use strict';
+// One instanced quad for each streak. Slower drops detach from the porch eave.
+const rainVS=`#version 300 es
+precision highp float;
+uniform mat4 vp;
+uniform vec2 pixel;
+uniform float clock;
+uniform vec3 eye,bulb;
+out vec2 coord;
+out vec3 light;
+uint hash(uint x){
+  x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;
+  return x;
+}
+float rn(uint i){return float(hash(i))*(1./4294967296.);}
+void main(){
+  uint i=uint(gl_InstanceID+1)*5u;
+  vec3 r=vec3(rn(i),rn(i+1u),rn(i+2u));
+  float k=rn(i+3u),b=rn(i+4u);
+  float time=clock+24.;
+  vec3 speed=vec3(1.85+.48*k,-8.-2.*b,.48);
+  vec3 p=mod(r*vec3(29.,16.,30.)+time*speed,vec3(29.,16.,30.))-vec3(13.,0.,13.);
+  bool drip=gl_InstanceID<185;
+  if(drip){
+    float age=fract(r.z+time*(.52+r.x*.47));
+    p=vec3(7.86*(floor(r.x*39.)/38.-.5)+.028*b,3.21-5.*age*age,2.372+r.y*.041);
+    speed=vec3(.09,-9.81*age,.038);
+  }else if(abs(p.x)<3.99&&p.z<2.41&&p.z>-6.39&&p.y<max(3.41,7.43-abs(p.x)*.863)){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+  }
+  float dist=distance(eye,p);
+  vec4 from=vp*vec4(p,1.),to=vp*vec4(p+speed*(.012+.015*k),1.);
+  if(min(from.w,to.w)<.3||p.y<0.){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+  }
+  vec2 start=from.xy/from.w,end=to.xy/to.w;
+  vec2 tang=normalize((end-start)/pixel);
+  vec2 lateral=vec2(-tang.y,tang.x)*pixel;
+  float width=clamp(.0031/(pixel.y*dist),1.12,3.8);
+  int vi=gl_VertexID;
+  float x=(vi==0||vi==3||vi==5)?-1.:1.;
+  float y=(vi==0||vi==1||vi==3)?0.:1.;
+  gl_Position=mix(from,to,y);
+  gl_Position.xy+=lateral*gl_Position.w*x*width;
+  coord=vec2(x,y);
+  float intensity=(drip?.48:.24)*(.17+.83*k*k)*smoothstep(.73,3.3,dist)*(1.-smoothstep(9.,26.,dist));
+  float glow=1./(.37+pow(distance(p,bulb),2.));
+  light=(vec3(.562,.728,.86)+vec3(3.3,1.52,.428)*glow)*intensity;
+}`;
+const rainFS=`#version 300 es
+precision highp float;
+uniform sampler2D depthMap;
+uniform vec2 pixel;
+in vec2 coord;
+in vec3 light;
+out vec4 color;
+void main(){
+  float surface=texture(depthMap,gl_FragCoord.xy*pixel).r;
+  if(gl_FragCoord.z>surface)discard;
+  float falloff=(1.-abs(coord.x))*smoothstep(0.,.37,coord.y)*(1.-smoothstep(.63,1.,coord.y));
+  color=vec4(light*falloff,0.);
+}`;

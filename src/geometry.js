@@ -1,0 +1,149 @@
+'use strict';
+// Metres, Y up. All dimensions and colors are generated locally.
+const {sin, cos, sqrt, floor, PI, abs, max, min, hypot, pow, atan2, exp}=Math;
+const TAU=PI*2, X=[1,0,0], Y=[0,1,0], Z=[0,0,1];
+let seed=93495;
+function rnd(a=0,b=1){
+  seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+  return a+(b-a)*(seed/4294967296);
+}
+const pick=a=>a[floor(rnd(0,a.length))];
+const clamp=(x,a=0,b=1)=>min(b,max(a,x));
+function smooth(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
+const mix=(a,b,t)=>a+(b-a)*t;
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const mul=(a,t)=>[a[0]*t,a[1]*t,a[2]*t];
+const at=(a,b,t)=>[a[0]+b[0]*t,a[1]+b[1]*t,a[2]+b[2]*t];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>mul(a,1/(hypot(...a)||1));
+const lerp=(a,b,t)=>at(a,sub(b,a),t);
+const dir=(a,h=0)=>[cos(a),h,sin(a)];
+const tint=(hex,k=1)=>[hex>>16,(hex>>8)&255,hex&255].map(n=>pow(n/255,2)*k);
+function product(a,b){
+  let c=new Float32Array(16);
+  for(let j=0;j<4;j++) for(let i=0;i<4;i++){
+    for(let k=0;k<4;k++)c[j*4+i]+=a[k*4+i]*b[j*4+k];
+  }
+  return c;
+}
+function view(eye,look,up=Y){
+  const w=norm(sub(eye,look)),u=norm(cross(up,w)),v=cross(w,u);
+  return [u[0],v[0],w[0],0,u[1],v[1],w[1],0,u[2],v[2],w[2],0,-dot(u,eye),-dot(v,eye),-dot(w,eye),1];
+}
+function perspective(fov,aspect,near=.055,far=135){
+  const f=1/Math.tan(fov*.5),d=1/(near-far);
+  return [f/aspect,0,0,0,0,f,0,0,0,0,(near+far)*d,-1,0,0,2*near*far*d,0];
+}
+function ortho(x,y,n,f){
+  return [1/x,0,0,0,0,1/y,0,0,0,0,2/(n-f),0,0,0,(n+f)/(n-f),1];
+}
+
+// Position, shading normal, surface coordinates, linear reflectance and material.
+const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
+      GLASS=7, WATER=8, MOSS=9, SHINGLE=10, BRASS=11, LEAF=12,
+      FIR=13, HERB=14, SPRIG=15, DISTANT=16, GRASS=17, CLOTH=18;
+class Stream {
+  constructor(){
+    this.parts=[];this.count=0;this.offset=0;
+    this.page=new Float32Array(12*32768);
+  }
+  vertex(p,n,u,v,c,m){
+    if(this.offset===this.page.length){ this.parts.push(this.page);this.page=new Float32Array(this.offset);this.offset=0 }
+    let a=this.page, i=this.offset;
+    a[i]=p[0];a[i+1]=p[1];a[i+2]=p[2];a[i+3]=n[0];a[i+4]=n[1];a[i+5]=n[2];
+    a[i+6]=u;a[i+7]=v;a[i+8]=c[0];a[i+9]=c[1];a[i+10]=c[2];a[i+11]=m;
+    this.offset+=12;this.count++;
+  }
+  upload(gl){
+    this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);
+    const buf=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,this.count*48,gl.STATIC_DRAW);
+    this.parts.push(this.page.subarray(0,this.offset));
+    let pos=0;
+    for(const a of this.parts){gl.bufferSubData(gl.ARRAY_BUFFER,pos,a);pos+=a.byteLength}
+    this.parts=null;this.page=null;
+    for(const [i,size,start] of [[0,3,0],[1,3,3],[2,2,6],[3,4,8]]){
+      gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,48,start*4);
+    }
+    gl.bindVertexArray(null);
+  }
+  draw(gl){gl.bindVertexArray(this.vao);gl.drawArrays(gl.TRIANGLES,0,this.count)}
+}
+const solid=new Stream(),plants=new Stream(),woods=new Stream(),pond=new Stream(),terrain=new Stream();
+let batch=solid;
+function V(p,n,u,v,c,m){batch.vertex(p,n,u,v,c,m)}
+function face(a,b,c,d,n,col,m,u=1,v=1,s=0,t=0){
+  V(a,n,s,t,col,m);V(b,n,s+u,t,col,m);V(c,n,s+u,t+v,col,m);
+  V(a,n,s,t,col,m);V(c,n,s+u,t+v,col,m);V(d,n,s,t+v,col,m);
+}
+// Boards run with the first axis. The two end faces are cut across the grain.
+function block(p,u,v,w,col,m=WOOD){
+  const a=mul(u,.5),b=mul(v,.5),c=mul(w,.5);
+  const A=sub(sub(sub(p,a),b),c),B=add(A,u),C=add(B,v),D=add(A,v);
+  const E=add(A,w),F=add(B,w),G=add(C,w),H=add(D,w);
+  const x=hypot(...u),y=hypot(...v),z=hypot(...w),s=rnd(0,8),t=rnd(0,8);
+  face(E,F,G,H,norm(w),col,m,x,y,s,t);
+  face(A,B,C,D,mul(norm(w),-1),col,m,x,y,s+1,t);
+  face(D,C,G,H,norm(v),col,m,x,z,s,t+3);
+  face(A,B,F,E,mul(norm(v),-1),col,m,x,z,s,t+2);
+  face(A,D,H,E,mul(norm(u),-1),mul(col,.83),m,y,z,s,t+.7);
+  face(B,C,G,F,norm(u),mul(col,.83),m,y,z,s,t+.2);
+}
+function box(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m)}
+function post(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[0,b,0],[a,0,0],[0,0,c],col,m)}
+function beam(a,b,w,h,col,m=WOOD,up=Y,roll=0){
+  const u=sub(b,a),axis=norm(u);
+  if(abs(dot(axis,up))>.998)up=abs(axis[0])>.85?Z:X;
+  let r=norm(cross(axis,up)),v=cross(r,axis);
+  if(roll){r=add(mul(r,cos(roll)),mul(v,sin(roll)));v=cross(r,axis)}
+  block(lerp(a,b,.5),u,mul(v,w),mul(r,h),col,m);
+}
+function tube(a,b,ra,rb,col,mat=BARK,K=7,caps=false,angle=0){
+  const u=sub(b,a),l=hypot(...u),d=norm(u);
+  const x=norm(cross(d,abs(d[1])<.92?Y:Z)),y=cross(x,d);
+  const delta=(ra-rb)/max(.0001,l),s=rnd(0,9),t=rnd(0,9);
+  let p,q,n;
+  for(let i=0;i<=K;i++){
+    let f=i*TAU/K+angle,r=add(mul(x,cos(f)),mul(y,sin(f)));
+    let a1=at(a,r,ra),b1=at(b,r,rb),n1=norm(at(r,d,delta));
+    if(i){
+      let v=t+ra*TAU*i/K,w=t+ra*TAU*(i-1)/K;
+      V(p,n,s,w,col,mat);V(q,n,s+l,w,col,mat);V(b1,n1,s+l,v,col,mat);
+      V(p,n,s,w,col,mat);V(b1,n1,s+l,v,col,mat);V(a1,n1,s,v,col,mat);
+      if(caps){
+        let back=mul(d,-1);
+        V(a,back,.5,.5,col,mat);V(p,back,0,0,col,mat);V(a1,back,0,1,col,mat);
+        V(b,d,.5,.5,col,mat);V(q,d,0,0,col,mat);V(b1,d,0,1,col,mat);
+      }
+    }
+    p=a1;q=b1;n=n1;
+  }
+}
+function lump(p,r,col,mat=ROCK,k=9,bands=6,jag=.08){
+  let start=rnd(0,6),last;
+  for(let j=0;j<=bands;j++){
+    let a=PI*(j/bands-.5),row=[];
+    for(let i=0;i<k;i++){
+      let t=start+i/k*TAU+(j%2)*.22;
+      let n=dir(t);n=[n[0]*cos(a),sin(a),n[2]*cos(a)];
+      let h=(j===0||j===bands)?1:rnd(1-jag,1+jag);
+      let pt=add(p,[r[0]*n[0]*h,r[1]*n[1]*h,r[2]*n[2]*h]);
+      let nn=norm([n[0]/r[0],n[1]/r[1],n[2]/r[2]]);
+      row.push([pt,nn]);
+    }
+    if(last)for(let i=0;i<k;i++){
+      const l=(i+1)%k;
+      for(let tri of [[last[i],row[i],last[l]],[last[l],row[i],row[l]]]){
+        let normal=norm(cross(sub(tri[1][0],tri[0][0]),sub(tri[2][0],tri[0][0])));
+        if(dot(normal,tri[1][1])<0) normal=mul(normal,-1);
+        for(const [q,n] of tri) V(q,norm(lerp(n,normal,min(.94,jag*4))),q[0]+q[1]*.3,q[2]+q[1]*.75,col,mat);
+      }
+    }
+    last=row;
+  }
+}
+function wire(points,r,c,m=IRON,k=5){
+  for(let i=1;i<points.length;i++)tube(points[i-1],points[i],r,r,c,m,k);
+}

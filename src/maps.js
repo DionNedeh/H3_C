@@ -1,0 +1,144 @@
+'use strict';
+// Each foliage layer is grown on a blank alpha mask. UV origin is the stem.
+function foliageMaps(gl){
+  const canvas=document.createElement('canvas'),s=512;
+  canvas.width=canvas.height=s;
+  const ctx=canvas.getContext('2d'),tex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY,tex);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,10,gl.RGBA8,s,s,4);
+  seed=463;
+  function save(layer){
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,layer,s,s,1,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+    ctx.clearRect(0,0,s,s);
+  }
+  function stroke(x,y,a,b,w,g){
+    ctx.strokeStyle='rgb('+g+','+g+','+g+')';ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke();
+  }
+  function frond(x,y,X1,Y1,w,deep){
+    const a=atan2(Y1-y,X1-x),l=hypot(X1-x,Y1-y);
+    stroke(x,y,X1,Y1,w,deep>0?83:126);
+    let K=deep===2?11:deep===1?7:floor(l*.34);
+    for(let j=0;j<K;j++)for(let d of [1,-1]){
+      let t=(j+rnd(.2,.967))/K,f=a+d*rnd(.38,1.49),u=mix(x,X1,t),v=mix(y,Y1,t);
+      let r=deep===2?rnd(76,236)*pow(1-t,.59):deep===1?rnd(22,58)*(1-.714*t):rnd(5,19);
+      if(deep)frond(u,v,u+r*cos(f),v+r*sin(f),w*.42,deep-1);
+      else stroke(u,v,u+r*cos(f),v+r*sin(f),rnd(.86,1.97),rnd(111,255));
+    }
+  }
+  frond(256,0,253,487,9,2);save(0);
+  function leaf(x,y,t,h,w){
+    ctx.save();ctx.translate(x,y);ctx.rotate(t);
+    ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(-w,h*.348,0,h);ctx.quadraticCurveTo(w,h*.533,0,0);
+    let g=floor(rnd(94,245));ctx.fillStyle='rgb('+g+','+g+','+g+')';ctx.fill();
+    stroke(0,0,0,h*.786,1.66,82);ctx.restore();
+  }
+  for(let k=0;k<5;k++){
+    let end=rnd(96,405),ht=rnd(304,494);
+    for(let i=0;i<19;i++){
+      let t=i/19,u=mix(256,end,t*t),v=ht*t,q=(i+1)/19;
+      stroke(u,v,mix(256,end,q*q),ht*q,4*(1-t)+1,182);
+      if(i>2)for(let d of [-1,1])leaf(u,v,d*rnd(.756,1.378),rnd(64,136)*(1.22-.93*t),rnd(13,34)*(1.21-.861*t));
+    }
+  }
+  save(1);
+  for(let i=-1;i<=1;i++){
+    let x=259+i*81,y=rnd(314,449)-abs(i)*36;stroke(256,0,x,y,6,98);
+    for(let j=0;j<8;j++){
+      let t=rnd(.172,.97),f=atan2(y,x-256)+rnd(-1.34,1.34),a=mix(256,x,t),b=t*y;
+      let e=a+cos(f)*98,h=b+sin(f)*91;stroke(a,b,e,h,2,119);
+      for(let u=0;u<5;u++){
+        let q=rnd(.238,1);
+        leaf(mix(a,e,q),mix(b,h,q),f-PI*.5+rnd(-1.3,1.3),rnd(21,44),rnd(13,36));
+      }
+    }
+  }
+  save(2);
+  stroke(256,0,256,511,7,87);
+  for(let i=0;i<149;i++){
+    let t=rnd(.111,.996),a=i%2?1:-1,L=(1.024-t)*rnd(72,247);
+    let v=t*502,b=256+L*a,h=v-L*rnd(-.189,.362);
+    stroke(256,v,b,h,2.4,92);
+    for(let j=0;j<52;j++){
+      let q=rnd(0,1),x=mix(256,b,q),y=mix(v,h,q);
+      let r=(1.104-t)*rnd(11,45);
+      stroke(x,y,x+r*a*.692,y+r*rnd(-.9,1.2),rnd(1,4),rnd(103,216));
+    }
+  }
+  save(3);
+  gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  return tex;
+}
+
+const quadVS=`#version 300 es
+out vec2 uv;
+void main(){
+  uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(uv*2.-1.,0.,1.);
+}`;
+const noiseGLSL=`
+uniform sampler2D randomMap;
+float hash(vec2 q){return fract(52.982*(fract(dot(floor(q),vec2(.06711056,.00583715)))));}
+vec4 nt(vec2 p){return textureLod(randomMap,(p+.5)/256.,0.);}
+vec4 valueNoise(vec2 p){
+  vec2 f=fract(p);
+  return nt(floor(p)+f*f*(3.-2.*f));
+}
+float N(vec2 p){return valueNoise(p).x;}
+float fb(vec2 p){return N(p)*.51+N(p*2.074+45.93)*.281+N(p*4.161-81.973)*.145+N(p*8.47+21.31)*.064;}
+`;
+// Generate seamless relief and pigment maps once at startup.
+const surfaceFS=`#version 300 es
+precision highp float;
+in vec2 uv;
+uniform int layer;
+out vec4 color;
+`+noiseGLSL+`
+vec4 tile(vec2 p,vec2 period){
+  vec2 f=fract(p*period),i=floor(p*period);f=f*f*(3.-2.*f);
+  return mix(mix(nt(mod(i,period)),nt(mod(i+vec2(1,0),period)),f.x),mix(nt(mod(i+vec2(0,1),period)),nt(mod(i+1.,period)),f.x),f.y);
+}
+vec4 field(vec2 p,float k){return tile(p,vec2(k));}
+void main(){
+  vec2 p=uv;
+  vec4 dust=nt(p*1024.);
+  vec4 broad=field(p,4.)*.44+field(p,8.)*.28+field(p,16.)*.18+field(p,32.)*.1;
+  vec4 grain=field(p,64.)*.41+field(p,128.)*.33+field(p,256.)*.26;
+  if(layer==0){
+    // Distorted growth rings around knots, split fibres and resin stains.
+    vec2 cell=floor(p*vec2(4,5)),knot=(fract(p*vec2(4,5))-.5)+(nt(cell).rg-.5)*.48;
+    float r=length(knot*vec2(1.75,1.)),influence=exp(-r*r*108.);
+    p.y+=knot.y*influence*.367+.058*broad.x+.006*grain.y;
+    float rings=sin(p.y*262.+broad.g*28.+tile(p,vec2(7.,24.)).r*4.);
+    float lines=sin(p.y*926.+rings*4.+tile(p,vec2(9.,53.)).r*6.);
+    vec4 fibres=tile(p,vec2(13,286))*.55+tile(p,vec2(26,543))*.45;
+    float cracks=smoothstep(.66,.84,fibres.g)*smoothstep(.19,.58,broad.g);
+    float a=tile(p,vec2(4,77)).r*.217+rings*.064+lines*.048+fibres.r*.286+grain.r*.123+dust.a*.117;
+    a+=.096*sin(r*194.)*influence-cracks*.56-.32*influence;
+    color=vec4(.123+a,.32+a*.396-cracks*.25,broad.b*.6+grain.a*.4,1.);
+  }else if(layer==1){
+    p.y+=.067*broad.r+.017*grain.b;
+    vec4 plates=tile(p,vec2(9.,36.))*.443+tile(p,vec2(25.,82.))*.302+tile(p,vec2(59.,171.))*.255;
+    float bark=smoothstep(.17,.678,plates.r*.714+grain.r*.286);
+    float fissure=1.-smoothstep(.016,.09,abs(plates.g-.5));
+    float l=.123+.34*bark+.143*grain.a+.174*dust.g+.235*broad.b-.218*fissure;
+    color=vec4(l*.82,l*.92,grain.g*.315+broad.a*.685,1.);
+  }else{
+    // A fractured stone surface and packed soil with embedded grit.
+    float ridge=abs(field(p,22.).g*.68+grain.r*.32-.5);
+    float crack=1.-smoothstep(.012,.052,ridge);
+    vec2 q=p*96.;float nearest=3.;float pebbles=0.;
+    for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
+      vec2 off=vec2(i,j);vec4 a=nt(mod(floor(q)+off,96.));
+      float d=length(off+a.rg-fract(q))/(a.b*.64+.15);
+      if(d<nearest){nearest=d;pebbles=a.a;}
+    }
+    float bump=1.-smoothstep(.16,.81,nearest);
+    float rough=broad.a*.7+grain.b*.3;
+    float l=broad.r*.406+grain.r*.35+dust.b*.244;
+    if(layer==2)color=vec4(l-crack*.084,l*.9-crack*.152,rough,1.);
+    else color=vec4(l*.91+bump*(pebbles-.32)*.574,l*.774+.284*bump,rough,1.);
+  }
+}`;
