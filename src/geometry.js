@@ -54,7 +54,8 @@ function skip(n){for(let i=0;i<n;i++)rnd()}
 // Position, shading normal, surface coordinates, linear reflectance and material.
 const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       GLASS=7, WATER=8, MOSS=9, SHINGLE=10, BRASS=11, LEAF=12,
-      FIR=13, HERB=14, SPRIG=15, DISTANT=16, GRASS=17, CLOTH=18;
+      FIR=13, HERB=14, SPRIG=15, DISTANT=16, GRASS=17, CLOTH=18,
+      EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22;
 class Stream {
   constructor(){
     this.parts=[];this.count=0;this.offset=0;
@@ -83,6 +84,8 @@ class Stream {
   draw(gl){gl.bindVertexArray(this.vao);gl.drawArrays(gl.TRIANGLES,0,this.count)}
 }
 const solid=new Stream(),plants=new Stream(),woods=new Stream(),pond=new Stream(),terrain=new Stream();
+// Window panes, drawn after everything opaque with blending. They cast no shadows.
+const glass=new Stream();
 let batch=solid;
 // A movable prop: its own small stream, uploaded once and placed each frame by uModel.
 // Actors are not baked into the shadow maps.
@@ -195,4 +198,31 @@ function board(a,b,v,w,col,holes=[],m=WOOD){
     const piece=()=>block(lerp(a,b,(s+e)/2),mul(u,e-s),v,w,col,m);
     if(i)aside(start,piece);else piece();
   });
+}
+// A solid of revolution about the vertical line through o. profile is [[radius, height], ...]
+// from the bottom up; the surface runs once round in k steps.
+function lathe(o,profile,k,col,m=IRON){
+  for(let j=1;j<profile.length;j++){
+    const [r0,y0]=profile[j-1],[r1,y1]=profile[j],slope=[y1-y0,r0-r1];
+    for(let i=0;i<k;i++){
+      const ring=(r,y,a)=>[o[0]+r*cos(a),o[1]+y,o[2]+r*sin(a)];
+      const n=a=>norm([slope[0]*cos(a),slope[1],slope[0]*sin(a)]);
+      const a0=i/k*TAU,a1=(i+1)/k*TAU;
+      face(ring(r0,y0,a0),ring(r0,y0,a1),ring(r1,y1,a1),ring(r1,y1,a0),n((a0+a1)/2),col,m,1/k,1,i/k,j);
+    }
+  }
+}
+// A pleated drape hanging from top, a point on its rail. u runs along the rail and n into
+// the room. Its texture u is negative, which marks it as cloth that moves in the draught,
+// and v runs 0 at the rail to 1 at the hem.
+function curtain(top,u,n,w,h,folds,col){
+  const steps=folds*4,depth=.035;
+  const at2=(x,y)=>{const f=x/w*folds*TAU;return add(at(at(top,u,x),Y,-y),mul(n,depth*sin(f)*(.6+.4*y/h)))};
+  const normal=x=>{const f=x/w*folds*TAU;return norm(sub(n,mul(u,depth*folds*TAU/w*cos(f))))};
+  for(let i=0;i<steps;i++)for(let j=0;j<4;j++){
+    const x0=w*i/steps,x1=w*(i+1)/steps,y0=h*j/4,y1=h*(j+1)/4;
+    const c=[at2(x0,y0),at2(x1,y0),at2(x1,y1),at2(x0,y1)],k=[normal(x0),normal(x1),normal(x1),normal(x0)];
+    const st=[[x0-w-.01,y0/h],[x1-w-.01,y0/h],[x1-w-.01,y1/h],[x0-w-.01,y1/h]];
+    for(const q of [0,1,2,0,2,3])V(c[q],k[q],st[q][0],st[q][1],col,CLOTH);
+  }
 }

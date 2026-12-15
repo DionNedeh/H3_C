@@ -43,10 +43,12 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 ## What's in the scene
 
 - **The cabin:** rubble footing and piers, open-riser porch steps with handrails, timber cladding and split gable boards, boarded and curtained windows, a split-cedar shake roof with an exposed truss, a chimney, a rusted downspout and a porch lantern.
+- **The room:** board-lined walls on studs, tie beams and rafters under the roof, a loft over the front with a ladder, and a stone hearth whose stack rises into the chimney. On the table are an oil lamp, an enamel mug and an ink sketch of the clearing. There's a wall clock, a wall telephone with its cord cut, a tarnished mirror, curtains that stir in the draught, a woodbox, and a barred door at the back with cold light under it.
 - **The forest:** pines, recursively branched bare hardwoods, a distant tree line, a split-rail fence, brush, creepers, grass, dead saplings and leaf litter, all on terrain shaped around a winding trail with puddles.
-- **Lighting:** moonlight with a shadow map of up to 4096 × 4096, plus a flickering porch lantern with its own shadow map. Low sheets of mist drift between the trees.
-- **Reflections:** the scene is rendered a second time, mirrored at half resolution, for the puddles.
-- **Rain:** 18,200 instanced streaks in a single draw call, with 185 slower drips falling from the porch eave. The rain is depth-tested against the scene and lit by the lantern.
+- **Lighting:** moonlight with a shadow map of up to 4096 × 4096, plus a flickering porch lantern with its own shadow map. Inside, the table lamp casts shadows from a six-face depth atlas, the hearth's coals glow and light the room through the mouth of the firebox, and moonbeams slant in through the windows. Low sheets of mist drift between the trees.
+- **Reflections:** the scene is rendered a second time, mirrored at half resolution, for the puddles. While you're inside, that pass mirrors the room instead, for the mirror on the back wall.
+- **Glass:** the window panes are see-through, with grime, rain beading and running down the outside, and the warm haze of the room scattered in the dirt.
+- **Rain:** 18,200 instanced streaks in a single draw call, with 185 slower drips falling from the porch eave. The rain is depth-tested against the scene and lit by the lantern. Dust hangs in the air inside, caught by the lamp and the fire.
 - **Wind:** pine needles, grass and low plants sway.
 - **Image quality:** HDR render targets where the browser supports float colour buffers, and temporal accumulation with sub-pixel jitter for anti-aliasing. Resolution adapts automatically: it steps down if frames run slow and back up when there's headroom.
 - **Sound:** synthesised with the Web Audio API from filtered noise, low resonant tones and randomised, stereo-panned water drips. The rain dulls under the porch roof and inside the cabin, and footsteps change with the ground underfoot. There are no recordings.
@@ -60,13 +62,14 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `cabin-4k.png` | A 3840 × 2160 still render of the scene. |
 | `src/template.html` | Page shell: canvas, loading and error overlay, controls overlay, and the script load order. |
 | `src/geometry.js` | Seeded random numbers, vector and matrix helpers, material IDs and mesh builders (box, beam, tube and others). |
-| `src/cabin.js` | The cabin, its room and porch, and the front door. |
+| `src/cabin.js` | The cabin shell, its porch, windows and the front door. |
+| `src/interior.js` | The room inside: wall lining, rafters, loft, hearth, furniture and props, and the positions of the room's lights. |
 | `src/forest.js` | Terrain, trail and puddles, trees, fence and brush. |
 | `src/details.js` | Close-up dressing: leaves, creepers, grass, the downspout and dead saplings. |
-| `src/maps.js` | Procedural textures: foliage masks, and wood, stone and soil surface maps. |
-| `src/lighting.js` | GLSL shaders for surface shading, shadows, sky, mist and the final composite. |
-| `src/rain.js` | Rain and porch-drip shaders. |
-| `src/render.js` | The WebGL 2 renderer: render targets, shadow and reflection passes, temporal accumulation and rain. |
+| `src/maps.js` | Procedural textures: foliage masks, wood, stone and soil surface maps, and the room's prop atlas (the sketch, clock dial, mirror tarnish and pane grime). |
+| `src/lighting.js` | GLSL shaders for surface shading, shadows, room lights, window glass, sky, mist and the final composite. |
+| `src/rain.js` | Rain, porch-drip and room dust shaders. |
+| `src/render.js` | The WebGL 2 renderer: render targets, shadow passes (including the table lamp's), the puddle and mirror reflection pass, the glass pass, temporal accumulation and rain. |
 | `src/sound.js` | The synthesised ambience: zone-filtered rain, interior room tone and footsteps. |
 | `src/walk.js` | Where you can walk, what you bump into, the floor height and the swinging front door. |
 | `src/main.js` | Preset views, input, walking, pause, adaptive resolution and the frame loop. |

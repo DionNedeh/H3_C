@@ -67,3 +67,52 @@ void main(){
   float falloff=(1.-abs(coord.x))*smoothstep(0.,.37,coord.y)*(1.-smoothstep(.63,1.,coord.y));
   color=vec4(light*falloff,0.);
 }`;
+
+// Dust hanging in the still air of the room, lit by the lamp and the hearth.
+const dustVS=`#version 300 es
+precision highp float;
+uniform mat4 vp;
+uniform vec2 pixel;
+uniform float clock,fire,hearth;
+uniform vec3 eye;
+out vec2 coord;
+out vec3 light;
+uint hash(uint x){
+  x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;
+  return x;
+}
+float rn(uint i){return float(hash(i))*(1./4294967296.);}
+void main(){
+  uint i=uint(gl_InstanceID+1)*7u+977u;
+  vec3 r=vec3(rn(i),rn(i+1u),rn(i+2u));
+  float k=rn(i+3u);
+  const vec3 room=vec3(6.4,3.05,5.1),corner=vec3(-3.2,.86,-5.45);
+  vec3 drift=vec3(.25*sin(clock*.07+r.y*6.28),-clock*.011*(.4+r.z),.2*cos(clock*.05+r.x*6.28));
+  drift+=.06*vec3(sin(clock*.31+r.z*9.),.4*sin(clock*.23+r.x*7.),cos(clock*.27+r.y*8.));
+  vec3 p=corner+mod(r*room+drift,room);
+  float dist=distance(eye,p);
+  vec4 c=vp*vec4(p,1.);
+  if(c.w<.15||dist>8.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  int vi=gl_VertexID;
+  float x=(vi==0||vi==3||vi==5)?-1.:1.;
+  float y=(vi==0||vi==1||vi==3)?-1.:1.;
+  float size=clamp(.0022/(pixel.y*dist),.8,3.2);
+  gl_Position=c;
+  gl_Position.xy+=vec2(x,y)*pixel*size*c.w;
+  coord=vec2(x,y);
+  float lamp=1./(.15+pow(distance(p,${v3(tableLamp)}),2.));
+  float coals=hearth/(.5+pow(distance(p,${v3(hearthPos)}),2.));
+  light=(vec3(1.,.42,.13)*(lamp*fire*.8+coals*.7)+vec3(.02,.04,.05))*.011*(.25+.75*k*k)*smoothstep(.25,.9,dist);
+}`;
+const dustFS=`#version 300 es
+precision highp float;
+uniform sampler2D depthMap;
+uniform vec2 pixel;
+in vec2 coord;
+in vec3 light;
+out vec4 color;
+void main(){
+  float surface=texture(depthMap,gl_FragCoord.xy*pixel).r;
+  if(gl_FragCoord.z>surface)discard;
+  color=vec4(light*max(0.,1.-dot(coord,coord)),0.);
+}`;

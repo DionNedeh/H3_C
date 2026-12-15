@@ -83,7 +83,8 @@ function skip(n){for(let i=0;i<n;i++)rnd()}
 // Position, shading normal, surface coordinates, linear reflectance and material.
 const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       GLASS=7, WATER=8, MOSS=9, SHINGLE=10, BRASS=11, LEAF=12,
-      FIR=13, HERB=14, SPRIG=15, DISTANT=16, GRASS=17, CLOTH=18;
+      FIR=13, HERB=14, SPRIG=15, DISTANT=16, GRASS=17, CLOTH=18,
+      EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22;
 class Stream {
   constructor(){
     this.parts=[];this.count=0;this.offset=0;
@@ -112,6 +113,8 @@ class Stream {
   draw(gl){gl.bindVertexArray(this.vao);gl.drawArrays(gl.TRIANGLES,0,this.count)}
 }
 const solid=new Stream(),plants=new Stream(),woods=new Stream(),pond=new Stream(),terrain=new Stream();
+// Window panes, drawn after everything opaque with blending. They cast no shadows.
+const glass=new Stream();
 let batch=solid;
 // A movable prop: its own small stream, uploaded once and placed each frame by uModel.
 // Actors are not baked into the shadow maps.
@@ -224,6 +227,33 @@ function board(a,b,v,w,col,holes=[],m=WOOD){
     const piece=()=>block(lerp(a,b,(s+e)/2),mul(u,e-s),v,w,col,m);
     if(i)aside(start,piece);else piece();
   });
+}
+// A solid of revolution about the vertical line through o. profile is [[radius, height], ...]
+// from the bottom up; the surface runs once round in k steps.
+function lathe(o,profile,k,col,m=IRON){
+  for(let j=1;j<profile.length;j++){
+    const [r0,y0]=profile[j-1],[r1,y1]=profile[j],slope=[y1-y0,r0-r1];
+    for(let i=0;i<k;i++){
+      const ring=(r,y,a)=>[o[0]+r*cos(a),o[1]+y,o[2]+r*sin(a)];
+      const n=a=>norm([slope[0]*cos(a),slope[1],slope[0]*sin(a)]);
+      const a0=i/k*TAU,a1=(i+1)/k*TAU;
+      face(ring(r0,y0,a0),ring(r0,y0,a1),ring(r1,y1,a1),ring(r1,y1,a0),n((a0+a1)/2),col,m,1/k,1,i/k,j);
+    }
+  }
+}
+// A pleated drape hanging from top, a point on its rail. u runs along the rail and n into
+// the room. Its texture u is negative, which marks it as cloth that moves in the draught,
+// and v runs 0 at the rail to 1 at the hem.
+function curtain(top,u,n,w,h,folds,col){
+  const steps=folds*4,depth=.035;
+  const at2=(x,y)=>{const f=x/w*folds*TAU;return add(at(at(top,u,x),Y,-y),mul(n,depth*sin(f)*(.6+.4*y/h)))};
+  const normal=x=>{const f=x/w*folds*TAU;return norm(sub(n,mul(u,depth*folds*TAU/w*cos(f))))};
+  for(let i=0;i<steps;i++)for(let j=0;j<4;j++){
+    const x0=w*i/steps,x1=w*(i+1)/steps,y0=h*j/4,y1=h*(j+1)/4;
+    const c=[at2(x0,y0),at2(x1,y0),at2(x1,y1),at2(x0,y1)],k=[normal(x0),normal(x1),normal(x1),normal(x0)];
+    const st=[[x0-w-.01,y0/h],[x1-w-.01,y0/h],[x1-w-.01,y1/h],[x0-w-.01,y1/h]];
+    for(const q of [0,1,2,0,2,3])V(c[q],k[q],st[q][0],st[q][1],col,CLOTH);
+  }
 }
 </script>
 <script>
@@ -416,9 +446,12 @@ function sash(p,w,h,side,id){
     bar(0,-b-.0525,-.046,w+.21,.105,.1,tar);
     for(let d of [-1,1])bar(d*(a+.0525),0,-.046,.105,h,.1,tar);
   });
-  // Window-specific UV offsets encode dirt, curtain and silhouette patterns.
+  // The pane is real glass now, with the room behind it. Its UV offset says which window
+  // it is, and its color is the warm haze its grime picks up from the lamplit room.
   const light=[null,[2.66,.848,.204],[1.46,.394,.081],[.381,.092,.023],[1.483,.427,.125],[.09,.11,.14],[.07,.09,.115]][id];
-  face(pt(-a,-b,.015),pt(a,-b,.015),pt(a,b,.015),pt(-a,b,.015),n,light,lit?WINDOW:GLASS,1,1,id*2,0);
+  batch=glass;
+  face(pt(-a,-b,.015),pt(a,-b,.015),pt(a,b,.015),pt(-a,b,.015),n,lit?light:[0,0,0],GLASS_PANE,1,1,id*2,0);
+  batch=solid;
   for(let d of [-1,1]){
     bar(d*(a+.058),0,.058,.11,h+.23,.083,mul(trim,.87));
     bar(0,d*(b+.057),.058,w+.25,.115,.107,mul(trim,.89));
@@ -595,6 +628,244 @@ function logs(){
     tube(p,at(p,X,.006),r*.827,r*.799,mul(oak,rnd(.74,1.25)),WOOD,9,true);
   }
 }
+</script>
+<script>
+// interior.js
+'use strict';
+// The room inside the cabin: lined walls, rafters, a loft over the front, the stone hearth
+// and what was left on the table. Built last, from its own seed, so nothing outside changes.
+// Inside faces: x = ±3.28, front z = -0.31, back z = -5.57, floor y = 0.80.
+const tableLamp=[-.62,1.98,-2.95],hearthPos=[2.72,1.18,-3.56],coldSeam=[-2.3,.85,-5.45],loftLamp=[-.35,3.86,-.75];
+// The back-wall mirror: its center and the plane its glass lies in.
+const mirrorAt=[.25,2.15],mirrorZ=-5.547;
+// Where the viewer counts as inside, for the mirror and the dust.
+const inRoom=(x,z)=>z<-.31&&z>-5.57&&abs(x)<3.28;
+function interior(){
+  batch=solid;
+  const soot=tint(0x2a2521),plank=mul(tint(0x6b5040),.62),stone=[tint(0x6a574b),tint(0x554b40),tint(0x7b604f),tint(0x5d5852)];
+  // Rough boards over the inside of the walls, broken where windows and the door come through.
+  // a and b are the ends of the wall at floor level; n points into the room.
+  function sheathe(a,b,n,gaps){
+    const u=norm(sub(b,a)),len=hypot(...sub(b,a));
+    for(let y=.9;y<3.92;y+=.2){
+      let pieces=[[0,len]];
+      const joint=rnd(.2,.8)*len;
+      pieces=pieces.flatMap(([s,e])=>joint>s&&joint<e?[[s,joint],[joint,e]]:[[s,e]]);
+      for(const [g0,g1,y0,y1] of gaps)if(y+.1>y0&&y-.1<y1)
+        pieces=pieces.flatMap(([s,e])=>[[s,min(e,g0)],[max(s,g1),e]]).filter(([s,e])=>e-s>.03);
+      for(const [s,e] of pieces)
+        block(at(at(at(a,u,(s+e)/2),Y,y),n,.009),mul(u,e-s-.005),mul(Y,.196),mul(n,.018),mul(plank,rnd(.6,1.25)));
+    }
+  }
+  const gap=(id,a,u)=>{const o=windows[id],c=dot(sub(o.p,a),u);return [c-o.w/2,c+o.w/2,o.p[1]-o.h/2,o.p[1]+o.h/2]};
+  const R=3.28,F=-.31,B=-5.57;
+  let a=[-R,0,F],u=X;
+  sheathe(a,[R,0,F],[0,0,-1],[gap(1,a,u),gap(2,a,u),[R-.59,R+.59,0,3.14]]);
+  sheathe([R,0,B],[-R,0,B],Z,[]);
+  a=[R,0,F];u=[0,0,-1];
+  sheathe(a,[R,0,B],[-1,0,0],[gap(4,a,u),gap(5,a,u)]);
+  a=[-R,0,F];
+  sheathe(a,[-R,0,B],X,[gap(6,a,u)]);
+  // Corner posts, studs, wall plates and baseboards.
+  const frame=mul(oak,.42);
+  for(const x of [-3.215,3.215])for(const z of [-.375,-5.505])post(x,2.375,z,.13,3.15,.13,frame);
+  for(const x of [-1.02,1.02])post(x,2.375,-.373,.09,3.15,.09,frame);
+  for(const z of [-.78,-2.75,-5.25])post(3.217,2.375,z,.09,3.15,.09,frame);
+  for(const z of [-.95,-2.15,-3.85,-4.95])post(-3.217,2.375,z,.09,3.15,.09,frame);
+  for(const x of [-1.25,1.35,2.55])post(x,2.375,-5.507,.09,3.15,.09,frame);
+  box(0,3.95,-.375,6.56,.12,.13,frame);box(0,3.95,-5.505,6.56,.12,.13,frame);
+  for(const d of [-1,1]){
+    box(3.215*d,3.95,-2.94,.13,.12,5.26,frame);
+    box(1.87*d,.87,-.335,2.56,.14,.025,soot);
+  }
+  box(-3.1,.87,-5.545,.3,.14,.025,soot);box(.8,.87,-5.545,4.9,.14,.025,soot);
+  box(-3.255,.87,-2.94,.025,.14,5.2,soot);box(3.255,.87,-1.65,.025,.14,2.6,soot);
+  // Tie beams across the room, rafters under the roof boards, collar ties and the ridge.
+  for(const z of [-2.7,-4.5])beam([-R,4.03,z],[R,4.03,z],.18,.12,frame);
+  for(let i=0;i<10;i++){
+    const z=-.6-.52*i;
+    for(const d of [-1,1]){
+      if(d>0&&abs(z+3.565)<.5)continue; // trimmed round the chimney
+      beam([d*3.22,4.235,z],[d*.07,6.965,z],.15,.07,mul(frame,rnd(.8,1.2)));
+    }
+    if(i%2)beam([-1.5,5.7,z],[1.5,5.7,z],.12,.06,frame);
+  }
+  beam([0,6.96,F],[0,6.96,B],.2,.09,frame);
+  loft(frame);
+  hearth(soot,stone);
+  furnish(soot);
+}
+// A floor over the front of the room at y = 3.65, on joists, a header beam and two posts,
+// with a leaning ladder, crates, a bedroll and a small lantern by the attic window.
+function loft(frame){
+  beam([-3.28,3.49,-1.95],[3.28,3.49,-1.95],.22,.16,frame);
+  box(0,3.49,-.42,6.56,.16,.1,frame);
+  for(const x of [-1.7,1.7])post(x,2.09,-1.95,.14,2.58,.14,frame);
+  for(let i=0;i<11;i++)box(-3.1+.62*i,3.52,-1.18,.07,.16,1.44,frame);
+  for(let i=0;i<33;i++){
+    const x=-3.18+i*.199;
+    block([x,3.625,-1.165],[0,0,1.69+rnd(-.03,.03)],[.195,0,0],[0,.05,0],mul(oak,rnd(.3,.58)));
+  }
+  // The ladder leans on the loft's edge.
+  const lean=(x,y)=>[x,y,-2.75+(y-.8)*.28];
+  for(const x of [-2.55,-2.05])beam(lean(x,.8),lean(x,4.5),.07,.05,mul(oak,.55));
+  for(let y=1.1;y<4.4;y+=.3)beam(lean(-2.55,y),lean(-2.05,y),.04,.04,mul(oak,rnd(.45,.7)));
+  box(2.2,3.9,-.9,.6,.5,.55,mul(oak,.5));
+  box(2.75,3.825,-1.5,.45,.35,.4,mul(oak,.42));
+  box(2.33,4.2,-.95,.32,.1,.3,mul(oak,.38));
+  tube([-1.6,3.78,-1.05],[-.5,3.78,-1.12],.13,.13,tint(0x4a3a2e),CLOTH,9,true);
+  // The lantern by the attic window, turned low.
+  const l=loftLamp;
+  for(const [y,r,h] of [[-.2,.07,.03],[.07,.08,.02],[.09,.03,.05]])
+    tube(add(l,[0,y,0]),add(l,[0,y+h,0]),r,r*.8,steel,IRON,10,true);
+  for(let i=0;i<4;i++){const d=dir(i*TAU/4+.4);tube(at(add(l,[0,-.17,0]),d,.06),at(add(l,[0,.07,0]),d,.06),.006,.006,steel,IRON,4)}
+  lump(l,[.045,.075,.045],[5.5,2.3,.6],GLOW,9,6,0);
+}
+// The stone breast rises from the floor, round an open firebox facing the room, up through
+// the roof to meet the chimney outside at x = 2.595, z = -3.568.
+function hearth(soot,stone){
+  const cz=-3.565,face=2.25;
+  box(2.765,1.21,-4.05,1.03,.82,.2,soot,ROCK);
+  box(2.765,1.21,-3.08,1.03,.82,.2,soot,ROCK);
+  box(3.115,1.21,cz,.33,.82,.77,soot,ROCK);
+  box(2.765,1.70,cz,1.03,.16,1.17,mul(soot,1.4),ROCK);
+  box(2.765,2.365,cz,1.03,1.17,1.17,soot,ROCK);
+  box(2.6,4.125,cz,.7,2.35,.77,soot,ROCK);
+  box(2.0,.83,cz,.5,.06,1.04,tint(0x5d5852,.8),ROCK);
+  box(2.236,1.635,cz,.03,.05,.8,steel,IRON);
+  // Facing stones, set in courses: the room face first, then the two sides.
+  const course=(y0,y1,s0,s1,place,skip)=>{
+    for(let y=y0;y<y1-.05;y+=.152){
+      for(let s=s0;s<s1-.04;){
+        const w=min(s1-s,rnd(.17,.34)),mid=s+w/2;
+        if(!skip||!skip(mid,y))place(mid,y+.076,w-.014,mul(pick(stone),rnd(.5,1.05)));
+        s+=w;
+      }
+    }
+  };
+  course(.86,2.95,-4.15,-2.98,(z,y,w,c)=>box(face-.015,y,z,.05,.145,w,c,ROCK),(z,y)=>y<1.62&&abs(z-cz)<.39);
+  for(const [z,d] of [[-2.98,1],[-4.15,-1]])
+    course(.86,2.95,face,3.28,(x,y,w,c)=>box(x,y,z+d*.015,w,.145,.05,c,ROCK));
+  course(2.95,4.95,-3.95,-3.18,(z,y,w,c)=>box(face-.015,y,z,.05,.145,w,c,ROCK));
+  for(const [z,d] of [[-3.18,1],[-3.95,-1]])
+    course(2.95,4.4,face,2.95,(x,y,w,c)=>box(x,y,z+d*.015,w,.145,.05,c,ROCK));
+  // Mantel shelf.
+  box(2.12,1.86,cz,.3,.08,1.38,mul(oak,.6));
+  // Ash, charred logs and coals.
+  box(2.6,.875,cz,.62,.03,.7,tint(0x5f5a55,.9),ROCK);
+  const char=tint(0x221a15);
+  tube([2.38,.94,-3.86],[2.86,.97,-3.32],.055,.05,char,EMBER,7,true);
+  tube([2.4,.93,-3.27],[2.88,.96,-3.82],.05,.045,char,EMBER,7,true);
+  tube([2.8,.93,-3.9],[2.83,.94,-3.22],.06,.055,char,EMBER,7,true);
+  for(let i=0;i<14;i++)lump([rnd(2.36,2.9),.905,rnd(-3.86,-3.27)],[rnd(.025,.045),rnd(.015,.025),rnd(.025,.045)],char,EMBER,6,3,.2);
+  // An iron crane with its hook, and a blackened kettle over the coals.
+  wire([[2.33,.95,-3.9],[2.33,1.56,-3.9]],.012,tar);
+  wire([[2.33,1.52,-3.9],[2.62,1.52,-3.5],[2.62,1.38,-3.5],[2.665,1.35,-3.5]],.009,tar);
+  lathe([2.62,1.07,-3.5],[[0,0],[.08,0],[.11,.05],[.11,.12],[.07,.17],[.03,.18],[0,.19]],12,mul(tar,.8));
+  wire([[2.51,1.24,-3.5],[2.55,1.33,-3.5],[2.62,1.36,-3.5],[2.69,1.33,-3.5],[2.73,1.24,-3.5]],.005,tar);
+}
+function furnish(soot){
+  const bakelite=tint(0x1b1714),brass=tint(0xa0703e),dull=tint(0x6b5233);
+  // The plank table, the oil lamp, an enamel mug and an ink sketch.
+  for(let i=0;i<4;i++)block([-.35,1.535,-3.5025+.235*i],[1.4,0,0],[0,0,.233],[0,.05,0],mul(oak,rnd(.55,.85)));
+  for(const x of [-.98,.28])for(const z of [-3.55,-2.75])post(x,1.155,z,.07,.71,.07,mul(oak,.5));
+  for(const z of [-3.55,-2.75])box(-.35,1.455,z,1.26,.1,.04,mul(oak,.45));
+  for(const x of [-.98,.28])box(x,1.455,-3.15,.04,.1,.8,mul(oak,.45));
+  const L=[tableLamp[0],1.56,tableLamp[2]];
+  lathe(L,[[0,0],[.075,0],[.075,.012],[.035,.03],[.028,.09],[.065,.12],[.08,.17],[.065,.22],[.022,.245],[.024,.27],[0,.27]],12,brass,BRASS);
+  lathe(L,[[0,.27],[.034,.27],[.034,.3],[0,.3]],10,steel);
+  lathe(L,[[.028,.3],[.045,.36],[.05,.41],[.03,.5],[.028,.56],[0,.56]],12,[4.2,1.9,.5],GLOW);
+  lathe([-.18,1.56,-3.32],[[0,0],[.038,0],[.042,.01],[.042,.095],[.036,.095],[.036,.012],[0,.012]],12,tint(0xc9c1aa));
+  wire([[-.138,1.64,-3.32],[-.11,1.635,-3.32],[-.105,1.6,-3.32],[-.138,1.59,-3.32]],.006,tint(0xc9c1aa));
+  {
+    const c=[.05,1.5625,-3.06],r=[cos(.2),0,sin(.2)],f=[-sin(.2),0,cos(.2)];
+    const p=(x,z)=>at(at(c,r,x),f,z);
+    face(p(-.17,-.15),p(.17,-.15),p(.17,.15),p(-.17,.15),Y,tint(0xd9cfb8),PAPER,.5,.5,0,0);
+  }
+  // A plain stool beside it, its long side toward the hearth.
+  box(.62,1.235,-3.45,.38,.045,.28,mul(oak,.62));
+  for(const dx of [-1,1])for(const dz of [-1,1])
+    tube([.62+.14*dx,1.215,-3.45+.09*dz],[.62+.18*dx,.8,-3.45+.12*dz],.02,.018,mul(oak,.5),WOOD,6);
+  // A rag rug under the table.
+  face([-1.75,.803,-3.95],[.95,.803,-3.95],[.95,.803,-2.35],[-1.75,.803,-2.35],Y,tint(0x5e3a2a),CLOTH,2.7,0);
+  // The wall clock, on the stud left of the moonward window.
+  const cx=-3.11,cz=-3.85;
+  box(cx,2.75,cz,.12,.86,.34,mul(oak,.5));
+  box(cx+.005,3.21,cz,.15,.06,.38,mul(trim,.6));
+  {
+    const x=-3.0485,y=2.93,s=.13;
+    face([x,y+s,cz+s],[x,y+s,cz-s],[x,y-s,cz-s],[x,y-s,cz+s],X,tint(0xd6ccb2),PAPER,.5,.5,.5,0);
+    const hand=(angle,len,w)=>beam([x+.004,y,cz],[x+.004,y+cos(angle)*len,cz-sin(angle)*len],w,.004,tar,IRON);
+    hand(-1.05,.075,.012);hand(1.08,.105,.008);
+    beam([x+.006,y-.11,cz],[x+.006,y-.36,cz],.006,.004,dull,IRON);
+    lump([x+.012,y-.38,cz],[.008,.045,.045],dull,BRASS,10,4,0);
+  }
+  // The telephone, on the stud by the front corner. Its cord hangs in coils and stops,
+  // cut clean, a hand's width above the floor.
+  const tz=-2.15;
+  box(-3.16,2.05,tz,.025,.62,.26,mul(oak,.55));
+  box(-3.09,2.0,tz,.12,.3,.2,bakelite,IRON);
+  for(const d of [-1,1])lump([-3.06,2.2,tz+d*.055],[.035,.04,.035],dull,BRASS,10,5,0);
+  tube([-3.03,2.05,tz],[-2.97,2.08,tz],.022,.034,bakelite,IRON,9,true);
+  tube([-3.06,1.91,tz+.125],[-3.06,2.09,tz+.125],.02,.02,bakelite,IRON,8,true);
+  wire([[-3.13,2.1,tz+.1],[-3.06,2.1,tz+.135]],.005,steel);
+  tube([-3.09,1.98,tz-.1],[-3.09,1.98,tz-.15],.008,.008,steel,IRON,5);
+  const coil=[],top=[-3.07,1.84,tz+.03],end=[-3.0,.96,tz+.07];
+  for(let i=0;i<=264;i++){
+    const t=i/264,a=i/6*TAU,p=lerp(top,end,t);
+    p[0]+=.06*sin(t*PI);
+    coil.push([p[0]+.012*cos(a),p[1],p[2]+.012*sin(a)]);
+  }
+  wire(coil,.004,bakelite,IRON,4);
+  const copper=tint(0xa8643a);
+  for(let i=0;i<4;i++){const d=dir(i*1.7);tube(end,add(end,[d[0]*.012,-.022-.006*i,d[2]*.012]),.0016,.0012,copper,BRASS,4)}
+  // The tarnished mirror on the back wall.
+  {
+    const [mx,my]=mirrorAt,z=-5.525,w=.36,h=.46,t=.07;
+    box(mx,my+h-t/2,z,2*w,t,.055,mul(oak,.45));box(mx,my-h+t/2,z,2*w,t,.055,mul(oak,.45));
+    for(const d of [-1,1])box(mx+d*(w-t/2),my,z,t,2*h-2*t,.055,mul(oak,.45));
+    const p=(x,y)=>[mx+x,my+y,mirrorZ];
+    face(p(-w+t,h-t),p(w-t,h-t),p(w-t,-h+t),p(-w+t,-h+t),Z,[.4,.4,.4],MIRROR_SURF,.5,.5,0,.5);
+  }
+  // The sealed door at the back left: a heavy planked leaf, barred across from this side.
+  // Cold light leaks under it and down its hinge edge.
+  post(-2.9,1.875,-5.52,.1,2.15,.07,frame2());post(-1.7,1.875,-5.52,.1,2.15,.07,frame2());
+  box(-2.3,2.99,-5.52,1.3,.12,.07,frame2());
+  for(let i=0;i<5;i++)post(-2.732+i*.216,1.87,-5.53,.21,2.08,.045,mul(oak,rnd(.32,.5)));
+  for(const y of [1.2,2.5])box(-2.3,y,-5.497,1.0,.12,.03,mul(oak,.35));
+  beam([-2.75,1.28,-5.492],[-1.85,2.42,-5.492],.1,.025,mul(oak,.33));
+  for(const y of [1.15,2.55])box(-2.62,y,-5.48,.42,.04,.012,rust,IRON);
+  box(-2.3,1.65,-5.43,1.5,.14,.09,mul(oak,.5));
+  for(const x of [-3.0,-1.6])box(x,1.6,-5.45,.05,.18,.12,rust,IRON);
+  box(-1.88,1.95,-5.47,.05,.16,.012,rust,IRON);
+  lump([-1.88,1.86,-5.45],[.025,.032,.014],rust,IRON,8,4,0);
+  face([-2.84,.8,-5.549],[-1.76,.8,-5.549],[-1.76,.83,-5.549],[-2.84,.83,-5.549],Z,[.5,1.15,1.0],GLOW);
+  face([-2.852,.83,-5.548],[-2.842,.83,-5.548],[-2.842,2.88,-5.548],[-2.852,2.88,-5.548],Z,[.22,.5,.45],GLOW);
+  // Curtains, drawn back from the middle of the front and side windows.
+  for(const id of [1,2,4]){
+    const o=windows[id],side=o.side;
+    const u=side?[0,0,-1]:X,n=side?[-1,0,0]:[0,0,-1];
+    const inner=side?[3.28-.07,0,o.p[2]]:[o.p[0],0,-.31-.07];
+    const rail=o.p[1]+o.h/2+.14,drop=o.h+.2,span=o.w+.24,panel=span*.26;
+    const col=id===1?tint(0x6e5d4b):tint(0x8a6a4c);
+    const start=at(at(inner,u,-span/2),Y,rail);
+    tube(at(start,u,-.04),at(start,u,span+.04),.011,.011,steel,IRON,6,true);
+    curtain(start,u,n,panel,drop,4,col);
+    curtain(at(start,u,span-panel),u,n,panel,drop,4,mul(col,.92));
+  }
+  // Window 5 is half behind the chimney breast, so it was boarded over from inside.
+  for(let i=0;i<7;i++)box(3.235,1.42+i*.205,-4.39+rnd(-.03,.03),.03,.195,1.2,mul(oak,rnd(.3,.45)));
+  for(const z of [-4.75,-4.0])post(3.21,2.07,z,.03,1.5,.08,mul(oak,.38));
+  // A woodbox between the hearth and the side window.
+  box(2.9,1.05,-2.42,.6,.5,.04,mul(oak,.45));box(2.9,1.05,-2.83,.6,.5,.04,mul(oak,.45));
+  for(const x of [2.62,3.18])box(x,1.05,-2.625,.04,.5,.41,mul(oak,.4));
+  box(2.9,.83,-2.625,.56,.04,.41,mul(oak,.35));
+  for(let i=0;i<6;i++){
+    const y=.92+(i>>1)*.11,z=-2.75+(i&1)*.2+rnd(-.02,.02),r=rnd(.045,.06);
+    tube([2.66,y,z],[3.14,y+rnd(-.02,.02),z],r,r,mul(tint(0x372c24),rnd(.7,1.2)),BARK,7,true);
+  }
+}
+const frame2=()=>mul(oak,.4);
 </script>
 <script>
 // forest.js
@@ -1118,6 +1389,80 @@ function foliageMaps(gl){
   return tex;
 }
 
+// Four painted maps for the room, each a quarter of one texture: the ink sketch left on the
+// table, the clock dial, the mirror's lost silvering and the grime on the window panes.
+function propAtlas(gl){
+  const canvas=document.createElement('canvas'),s=1024,h=512;
+  canvas.width=canvas.height=s;
+  const ctx=canvas.getContext('2d');
+  const ink=(a,w=2)=>{ctx.strokeStyle='rgba(38,30,24,'+a+')';ctx.lineWidth=w};
+  const line=pts=>{ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke()};
+  aside(9013,()=>{
+    // Paper: the pond, a ring of trees, the cabin as a square, and a path that stops at a cross.
+    ctx.fillStyle='rgb(236,226,204)';ctx.fillRect(0,0,h,h);
+    for(let i=0;i<60;i++){
+      ctx.fillStyle='rgba(120,90,50,'+rnd(.02,.07)+')';
+      ctx.beginPath();ctx.arc(rnd(0,h),rnd(0,h),rnd(10,90),0,TAU);ctx.fill();
+    }
+    ink(.85,3);ctx.strokeRect(214,236,70,56);line([[214,236],[249,206],[284,236]]);
+    ink(.7,2);ctx.beginPath();ctx.ellipse(132,358,58,34,.3,0,TAU);ctx.stroke();
+    for(let i=0;i<5;i++){ink(.35,1);ctx.beginPath();ctx.ellipse(132,358,50-i*9,27-i*5,.3,0,TAU);ctx.stroke()}
+    for(let i=0;i<46;i++){
+      const a=rnd(0,TAU),r=rnd(150,232),x=256+cos(a)*r,y=262+sin(a)*r*.9;
+      ink(rnd(.5,.9),2);line([[x-9,y+12],[x,y-14],[x+9,y+12],[x-9,y+12]]);
+    }
+    ink(.75,2);ctx.setLineDash([9,7]);
+    line([[249,292],[262,330],[300,352],[318,398],[360,420],[388,452]]);ctx.setLineDash([]);
+    ink(.95,4);line([[376,440],[400,464]]);line([[400,440],[376,464]]);
+    ink(.6,2);ctx.beginPath();ctx.arc(388,452,22,0,TAU);ctx.stroke();
+    for(let i=0;i<7;i++){ink(.55,1.5);let x=60+i*7,y=60+rnd(-2,2);line([[x,y],[x+rnd(30,80),y+rnd(-2,2)]]);ctx.translate(0,14)}
+    ctx.setTransform(1,0,0,1,0,0);
+    // The dial: an aged face with a ring and twelve marks.
+    ctx.fillStyle='rgb(228,216,190)';ctx.fillRect(h,0,h,h);
+    ctx.fillStyle='rgba(110,80,40,.18)';ctx.beginPath();ctx.arc(h+256,256,250,0,TAU);ctx.fill();
+    ctx.fillStyle='rgb(232,222,198)';ctx.beginPath();ctx.arc(h+256,256,236,0,TAU);ctx.fill();
+    ink(.9,5);ctx.beginPath();ctx.arc(h+256,256,226,0,TAU);ctx.stroke();
+    for(let i=0;i<60;i++){
+      const a=i/60*TAU,big=i%5===0,r0=big?178:204;
+      ink(.9,big?9:2.5);line([[h+256+cos(a)*r0,256+sin(a)*r0],[h+256+cos(a)*220,256+sin(a)*220]]);
+    }
+    for(let i=0;i<30;i++){ctx.fillStyle='rgba(90,70,40,'+rnd(.03,.1)+')';ctx.beginPath();ctx.arc(h+rnd(0,h),rnd(0,h),rnd(8,40),0,TAU);ctx.fill()}
+    // Lost silvering in red, scratches in green. Corrosion creeps in from the edges.
+    ctx.fillStyle='rgb(0,0,0)';ctx.fillRect(0,h,h,h);
+    ctx.globalCompositeOperation='lighter';
+    for(let i=0;i<220;i++){
+      const edge=rnd()<.6,x=edge?(rnd()<.5?rnd(0,70):rnd(442,h)):rnd(0,h),y=h+(edge&&rnd()<.5?rnd(0,h):rnd()<.5?rnd(0,60):rnd(450,h));
+      ctx.fillStyle='rgba(255,0,0,'+rnd(.05,.2)+')';ctx.beginPath();ctx.arc(x,y,rnd(4,46),0,TAU);ctx.fill();
+    }
+    for(let i=0;i<70;i++){
+      ctx.strokeStyle='rgba(0,255,0,'+rnd(.15,.5)+')';ctx.lineWidth=rnd(.6,1.6);
+      const x=rnd(0,h),y=h+rnd(0,h),a=rnd(0,TAU),l=rnd(10,120);
+      line([[x,y],[x+cos(a)*l,y+sin(a)*l]]);
+    }
+    // Pane grime in green: soot that settles low, runs left by old rain, and fingermarks.
+    ctx.fillStyle='rgb(0,40,0)';ctx.fillRect(h,h,h,h);
+    for(let i=0;i<160;i++){
+      const x=h+rnd(0,h),y=h+rnd(0,h),w=rnd(2,9);
+      const g=ctx.createLinearGradient(0,y,0,y+rnd(40,260));
+      g.addColorStop(0,'rgba(0,255,0,'+rnd(.03,.12)+')');g.addColorStop(1,'rgba(0,255,0,0)');
+      ctx.fillStyle=g;ctx.fillRect(x,y,w,h);
+    }
+    const low=ctx.createLinearGradient(0,s,0,h);
+    low.addColorStop(0,'rgba(0,255,0,.0)');low.addColorStop(1,'rgba(0,255,0,.35)');
+    ctx.fillStyle=low;ctx.fillRect(h,h,h,h);
+    for(let i=0;i<9;i++){ctx.fillStyle='rgba(0,255,0,'+rnd(.05,.12)+')';ctx.beginPath();ctx.ellipse(h+rnd(60,450),h+rnd(150,420),rnd(9,16),rnd(12,22),rnd(0,3),0,TAU);ctx.fill()}
+    ctx.globalCompositeOperation='source-over';
+  });
+  const tex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  return tex;
+}
+
 const quadVS=`#version 300 es
 out vec2 uv;
 void main(){
@@ -1211,6 +1556,11 @@ void main(){
     float f=mat==13?.035:mat==16?.072:.046;
     P.xz+=vec2(1.,.36)*st.y*f*(sin(1.6*clock+P.x*.61+P.z*.27)+.33*sin(clock*3.6+P.z*1.61));
   }
+  if(mat==18&&st.x<0.){
+    // Curtains stir in the draught from the window frames, most at the hem.
+    float hang=st.y*st.y;
+    P+=normalize(Nw)*hang*(.011*sin(1.3*clock+st.x*7.+P.x*1.3+P.z)+.005*sin(3.1*clock+st.x*17.));
+  }
   gl_Position=vp*vec4(P,1.);
 }`;
 
@@ -1234,6 +1584,9 @@ void main(){
   if(mat==5)discard;
   if(mat>=13&&mat<=16)plant();
 }`;
+const v3=a=>'vec3('+a.map(x=>x.toFixed(3)).join(',')+')';
+// The room lamp's shadow cube: tangent of the half-angle of each face, and its depth range.
+const roomTan=1.08,roomNear=.05,roomFar=12;
 const air=`
 uniform vec3 eye,moon,bulb;
 uniform float clock,fire;
@@ -1265,6 +1618,7 @@ uniform mat3 rays;
 void main(){
   vec3 v=normalize(rays*vec3(uv*2.-1.,1.));
   v.y*=reflected==1?-1.:1.;
+  v.z*=reflected==2?-1.:1.;
   float h=max(.012,v.y);
   float dist=length(v-moon);
   vec2 q=vec2(v.x,v.z)/(h+.12)*1.113+clock*.00125;
@@ -1293,10 +1647,39 @@ float visibility(highp sampler2DShadow map,mat4 m,vec3 p,float bias,float spread
   return s*.2;
 }
 `;
+// The room's own lights. The table lamp casts shadows from a six-face depth atlas, three
+// tiles across and two down. The hearth shines only through the mouth of its firebox.
+const roomGLSL=`
+uniform highp sampler2DShadow roomShadow;
+uniform float hearth;
+const vec3 tableLamp=${v3(tableLamp)},hearthPos=${v3(hearthPos)},coldSeam=${v3(coldSeam)},loftLamp=${v3(loftLamp)};
+float lampVisibility(vec3 p){
+  vec3 r=p-tableLamp,a=abs(r);
+  float face;vec3 w;
+  if(a.x>=a.y&&a.x>=a.z){face=r.x>0.?0.:1.;w=vec3(sign(r.x),0.,0.);}
+  else if(a.y>=a.z){face=r.y>0.?2.:3.;w=vec3(0.,sign(r.y),0.);}
+  else{face=r.z>0.?4.:5.;w=vec3(0.,0.,sign(r.z));}
+  vec3 up=abs(w.y)>.5?vec3(0.,0.,1.):vec3(0.,1.,0.);
+  vec3 u=normalize(cross(up,w)),v=cross(w,u);
+  float d=dot(w,r);
+  vec2 s=vec2(dot(u,r),dot(v,r))/(d*${roomTan.toFixed(3)})*.5+.5;
+  float z=d*.995-.012;
+  float depth=((${roomFar.toFixed(3)}+${roomNear.toFixed(3)})-2.*${roomNear.toFixed(3)}*${roomFar.toFixed(3)}/z)/(${roomFar.toFixed(3)}-${roomNear.toFixed(3)})*.5+.5;
+  vec2 tile=vec2(mod(face,3.),floor(face/3.)),texel=vec2(1./1536.,1./1024.);
+  float sum=0.;
+  for(int i=0;i<4;i++){
+    vec2 o=vec2(i&1,i>>1)-.5;
+    vec2 q=clamp(s+o*1.5/512.,1./512.,1.-1./512.);
+    sum+=texture(roomShadow,vec3((tile+q)/vec2(3.,2.),depth));
+  }
+  return sum*.25;
+}
+`;
 const sceneFS=`#version 300 es
-`+vary+noiseGLSL+air+shadows+`
+`+vary+noiseGLSL+air+shadows+roomGLSL+`
 uniform sampler2DArray relief;
-uniform sampler2D mirrorMap;
+uniform sampler2D mirrorMap,props;
+uniform int mirrorMode;
 uniform vec2 pixel;
 out vec4 color;
 vec3 bump(vec3 n,float h){
@@ -1306,41 +1689,6 @@ vec3 bump(vec3 n,float h){
   vec3 grad=dFdx(h)*a+dFdy(h)*b;
   return normalize(n-grad*sign(det)/max(1e-7,abs(det)));
 }
-float oval(vec2 q,vec2 r){return length(q/r);}
-vec3 behindGlass(){
-  float id=floor(uv.x*.5+.01);
-  vec2 q=vec2(uv.x-2.*id,uv.y);
-  float stain=fb(q*6.34+id);
-  float grime=N(q*vec2(140.,29.))*.36+.64*fb(q*vec2(34.,8.)+57.);
-  float k=length((q-vec2(.52,.39))*vec2(.91,1.14));
-  float transmittance=.136+1.08*exp(-3.41*k*k);
-  float gap=abs(q.x-.5+sin(q.y*4.)*.047)-.14-.127*sin(q.y*2.215);
-  float pleat=q.x*84.+q.y*1.725+sin(q.x*27.+q.y*5.)*1.36+stain*.913;
-  if(id!=3.)transmittance*=mix(1.,.353+.134*sin(pleat)+.079*sin(pleat*2.12),smoothstep(.0,.047,gap));
-  if(id==1.){
-    // A still figure, barely resolved by the sooty glass.
-    vec2 w=q-vec2(.356,.607);
-    w.x+=w.y*.121;
-    float head=oval(w,vec2(.081,.094))+.09*stain;
-    float hair=oval(w+vec2(-.012,.055),vec2(.075,.138));
-    float shoulder=oval(w+vec2(.016,.264),vec2(.173,.147));
-    float body=oval(w+vec2(.014,.542),vec2(.163,.334));
-    float silhouette=smoothstep(.87,1.143,min(min(head,hair),min(shoulder,body))+.084*grime);
-    transmittance*=mix(.014,1.,silhouette);
-  }
-  if(id==3.)transmittance*=.21+.76*step(.51,q.x)*(.78+.22*sin(pleat));
-  float dust=clamp(.12+grime*.47+stain*.91,.11,1.29);
-  transmittance*=dust*smoothstep(.005,.16,min(1.-q.y,q.y)+.145*stain);
-  return C*transmittance*fire+vec3(.015,.024,.031)*grime;
-}
-// A pane seen from inside the room: the wet night beyond, dimmed by the same grime.
-vec3 nightPane(vec3 d){
-  float id=floor(uv.x*.5+.01);
-  vec2 q=vec2(uv.x-2.*id,uv.y);
-  float stain=fb(q*6.34+id);
-  float grime=N(q*vec2(140.,29.))*.36+.64*fb(q*vec2(34.,8.)+57.);
-  return mistColor(d)*(.32+.25*stain)*(1.-.55*grime)+vec3(.012,.016,.018)*grime;
-}
 vec3 poolLight(vec3 p,vec3 n,vec3 v,vec3 src,vec3 energy,float gloss,float spec){
   vec3 l=src-p;
   float r2=dot(l,l);
@@ -1349,8 +1697,27 @@ vec3 poolLight(vec3 p,vec3 n,vec3 v,vec3 src,vec3 energy,float gloss,float spec)
   float glint=pow(max(dot(n,normalize(l+v)),0.),gloss)*spec;
   return energy*(ndl+glint)/(r2+.33);
 }
+// Firelight leaves only through the opening on the room side, x = 2.25.
+float hearthMouth(vec3 p){
+  if(p.x>2.24)return step(abs(p.z+3.565),.385)*step(p.y,1.62)*step(p.x,2.95);
+  vec3 d=p-hearthPos;
+  float t=(2.25-hearthPos.x)/d.x;
+  vec2 q=hearthPos.yz+d.yz*t;
+  return smoothstep(.04,-.04,abs(q.y-1.24)-.38)*smoothstep(.06,-.06,abs(q.x+3.565)-.385);
+}
+vec3 roomLight(vec3 p,vec3 n,vec3 v,float gloss,float spec){
+  vec3 flame=vec3(1.,.42,.13);
+  vec3 c=poolLight(p,n,v,tableLamp,flame*fire*3.4*lampVisibility(p+n*.01),gloss,spec);
+  c+=poolLight(p,n,v,hearthPos,vec3(1.,.33,.08)*hearth*3.4*hearthMouth(p),gloss,spec*.6);
+  float seam=1.-smoothstep(.4,1.7,distance(p,coldSeam));
+  c+=poolLight(p,n,v,coldSeam,vec3(.25,.55,.62)*.16*seam,gloss,spec);
+  if(p.y>3.58&&p.z>-2.02)c+=poolLight(p,n,v,loftLamp,flame*fire*.55,gloss,spec);
+  return c;
+}
 void main(){
   if(reflected==1&&P.y<.002)discard;
+  // The room mirror's pass: everything behind the glass plane is the wall it hangs on.
+  if(reflected==2&&P.z<-5.53)discard;
   vec3 v=eye-P;
   float dist=length(v);v=normalize(v);
   vec3 n=normalize(Nw),albedo=C;
@@ -1360,9 +1727,6 @@ void main(){
   vec3 lit=vec3(0.);
   if(mat==5){
     color=vec4(C*fire,1.);return;
-  }
-  if(mat==6){
-    color=vec4(mist(dot(n,v)<0.?nightPane(-v):behindGlass(),P,-v,dist),1.);return;
   }
   if(mat==8){
     vec2 q=P.xz;
@@ -1377,9 +1741,21 @@ void main(){
     }
     float fresnel=.072+.773*pow(1.-abs(v.y),4.);
     vec2 reflUV=gl_FragCoord.xy*pixel+ripple*vec2(.025,.064);
-    vec3 mirror=texture(mirrorMap,reflUV).rgb;
+    // While the viewer is inside, the reflection target holds the room mirror's view,
+    // so the puddles fall back to the night sky.
+    vec3 mirror=mirrorMode==2?mistColor(reflect(-v,vec3(0.,1.,0.)))*.7:texture(mirrorMap,reflUV).rgb;
     color=vec4(mix(C*.24,mirror,fresnel),1.);
     return;
+  }
+  if(mat==20){
+    // Old silvering: a dim, slightly warm reflection where it holds, dark backing where
+    // it has gone. Seen from outside the room the mirror shows only its tarnish.
+    vec4 t=texture(props,uv);
+    float lost=clamp(t.r*1.7,0.,1.);
+    vec3 back=mirrorMode==2&&reflected==0?texture(mirrorMap,gl_FragCoord.xy*pixel).rgb:vec3(0.);
+    vec3 dull=vec3(.035,.031,.026)*roomLight(P,n,v,10.,0.);
+    vec3 c=back*vec3(.66,.62,.55)*(1.-lost)+dull*(.35+lost)+t.g*roomLight(P,n,v,60.,.6)*.03;
+    color=vec4(mist(c,P,-v,dist),1.);return;
   }
   if(mat>=13&&mat<=16){
     vec2 leaf=plant();
@@ -1420,6 +1796,16 @@ void main(){
       spec+=wet*.51;gloss+=wet*61.;
       albedo*=1.-.32*wet;
     }
+  } else if(mat==18){
+    albedo*=.72+.5*fb(uv*vec2(61.,19.)+P.xz*3.);
+    gloss=6.;spec=.012;
+    if(dot(n,v)<0.)n=-n;
+  } else if(mat==19){
+    albedo*=.45+1.1*texture(relief,vec3(uv*.37,1.)).r;
+    gloss=14.;spec=.04;
+  } else if(mat==21){
+    albedo*=texture(props,uv).rgb*1.15;
+    gloss=9.;spec=.03;
   } else if(mat==4||mat==11||mat==7){
     gloss=103.;spec=mat==11?2.4:1.119;
     albedo*=.51+fb(uv*11.);
@@ -1452,7 +1838,7 @@ void main(){
   if(wood||mat==1||mat==9){
     vec3 fill=normalize(vec3(-.71,.533,.327));
     float sheen=pow(max(0.,dot(n,normalize(fill+v))),38.);
-    lit+=ao*vec3(.338,.561,.694)*(.055*sheen+albedo*max(dot(n,fill),0.)*.296)*(.32+.95*fb(P.xy*1.076+P.z));
+    lit+=ao*vec3(.338,.561,.694)*(.055*sheen+albedo*max(dot(n,fill),0.)*.296)*(.32+.95*fb(P.xy*1.076+P.z))*(indoors(P)?.05:1.);
   }
   vec3 fireColor=vec3(1.,.369,.106)*fire;
   if(dist<42.){
@@ -1464,16 +1850,80 @@ void main(){
     warm+=poolLight(P,n,v,vec3(-2.21,2.,.32),fireColor*1.296*w,gloss,spec*1.71);
     warm+=poolLight(P,n,v,vec3(2.21,2.,.32),fireColor*.827*w,gloss,spec*1.71);
     warm+=poolLight(P,n,v,vec3(3.82,2.,-1.887),fireColor*.552*side,gloss,spec);
-    // A low ember glow keeps the room readable until the hearth and lamp arrive.
-    if(indoors(P))warm+=poolLight(P,n,v,vec3(-.62,1.98,-2.95),fireColor*.42,gloss,spec);
+    if(indoors(P)){
+      warm+=roomLight(P,n,v,gloss,spec);
+      // Cloth passes some of the light that falls on its far side.
+      if(mat==18)warm+=roomLight(P,-n,v,4.,0.)*.4;
+    }
     lit+=albedo*warm;
     if(wood&&P.z>1.51&&n.y>.01){
       float wet=pow(max(0.,dot(n,normalize(v+normalize(bulb-P)))),29.);
       lit+=fireColor*(.079*wet*lampShadow+.012*max(0.,n.y))*(1.-smoothstep(1.73,3.54,P.y+P.z*.145));
     }
-    lit+=albedo*vec3(.101,.047,.022)*overhang;
+    // Warm light bounced off the porch boards, or round the room from the fire.
+    lit+=albedo*(indoors(P)?vec3(.045,.022,.009)*(.45+.6*hearth):vec3(.101,.047,.022)*overhang);
+  }
+  if(mat==19){
+    float crack=smoothstep(.5,.78,fb(uv*vec2(7.,2.5)+vec2(0.,clock*.07))+.3*(N(uv*23.+clock*.9)-.5));
+    lit+=vec3(2.6,.62,.1)*hearth*crack*(.55+.45*N(P.xz*9.+clock*1.7));
   }
   color=vec4(mist(lit,P,-v,dist),1.);
+}`;
+
+// Window glass, drawn over the finished opaque scene with premultiplied blending. Seen from
+// outside it carries the lamplit haze its grime scatters; from inside, the wet night.
+const glassFS=`#version 300 es
+`+vary+noiseGLSL+air+`
+uniform sampler2D props;
+out vec4 color;
+float oval(vec2 q,vec2 r){return length(q/r);}
+void main(){
+  if(reflected==2&&P.z<-5.53)discard;
+  float id=floor(uv.x*.5+.01);
+  vec2 q=vec2(uv.x-2.*id,uv.y);
+  vec3 v=eye-P;
+  float dist=length(v);v=normalize(v);
+  vec3 n=normalize(Nw);
+  bool outside=dot(n,v)>0.;
+  float stain=fb(q*6.34+id);
+  float grime=texture(props,.5+.5*fract(q+id*.29)).g*.55+.45*fb(q*vec2(34.,8.)+57.+id);
+  // Rain on the outer face: beads and the trails they leave, running down in columns.
+  float wet=0.;
+  for(int i=0;i<2;i++){
+    float cols=26.+float(i)*15.,cx=floor(q.x*cols);
+    float r=hash(vec2(cx*1.7+float(i)*31.,id*7.));
+    float head=fract(r*5.3-clock*(.05+.16*r));
+    float x=fract(q.x*cols)-.5+.18*sin(q.y*19.+r*6.);
+    float d=q.y-head;
+    float trail=d>0.?exp(-d*6.)*.45:0.;
+    float bead=smoothstep(.16,.0,length(vec2(x,d*cols*.6)));
+    wet+=smoothstep(.22,.05,abs(x))*trail+bead;
+  }
+  wet=min(wet,1.)*(.6+.4*stain);
+  float alpha=clamp(.14+.4*grime+.22*stain+.18*wet,0.,.8);
+  float fresnel=.04+.5*pow(1.-abs(dot(n,v)),5.);
+  vec3 r=reflect(-v,outside?n:-n);
+  vec3 c;
+  if(outside){
+    // Grime lit from the room behind, and the night sky caught on the wet surface.
+    c=C*fire*(.5*grime+.12*wet)/max(alpha,.05)+mistColor(r)*(.12+.25*wet);
+    if(id==1.){
+      // A still figure stands just behind this pane, barely resolved by the sooty glass.
+      vec2 w=q-vec2(.356,.607);
+      w.x+=w.y*.121;
+      float head=oval(w,vec2(.081,.094))+.09*stain;
+      float hair=oval(w+vec2(-.012,.055),vec2(.075,.138));
+      float shoulder=oval(w+vec2(.016,.264),vec2(.173,.147));
+      float body=oval(w+vec2(.014,.542),vec2(.163,.334));
+      float shape=1.-smoothstep(.87,1.143,min(min(head,hair),min(shoulder,body))+.084*grime);
+      alpha=mix(alpha,.96,shape);
+      c=mix(c,vec3(.004,.003,.003),shape);
+    }
+  }else{
+    c=mistColor(-v)*(.22+.2*grime)+C*fire*.05*grime/max(alpha,.05);
+  }
+  c=mist(c,P,-v,dist);
+  color=vec4(c*alpha+mistColor(r)*fresnel*(outside?.6:.15),alpha);
 }`;
 
 const finishFS=`#version 300 es
@@ -1518,7 +1968,10 @@ vec3 airLight(vec3 dir,float dist,float seed){
     float l=texture(lunarShadow,uvw);
     float local=1.-smoothstep(13.,19.,distance(p.xz,vec2(0.,-1.)));
     float f=(.12+N(p.xz*.19+vec2(-clock*.054,p.y*.07)))*exp(-abs(p.y)*.26);
-    shafts+=l*local*(f+.158);
+    // Indoors the air is still and close: little haze, but moonbeams through the panes.
+    float inside=indoors(p)?1.:0.;
+    f*=1.-.7*inside;
+    shafts+=l*local*(f+.158)*(1.+1.4*inside);
     density+=f*local;
     p+=dir*(len/18.);
   }
@@ -1657,6 +2110,55 @@ void main(){
   float falloff=(1.-abs(coord.x))*smoothstep(0.,.37,coord.y)*(1.-smoothstep(.63,1.,coord.y));
   color=vec4(light*falloff,0.);
 }`;
+
+// Dust hanging in the still air of the room, lit by the lamp and the hearth.
+const dustVS=`#version 300 es
+precision highp float;
+uniform mat4 vp;
+uniform vec2 pixel;
+uniform float clock,fire,hearth;
+uniform vec3 eye;
+out vec2 coord;
+out vec3 light;
+uint hash(uint x){
+  x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;
+  return x;
+}
+float rn(uint i){return float(hash(i))*(1./4294967296.);}
+void main(){
+  uint i=uint(gl_InstanceID+1)*7u+977u;
+  vec3 r=vec3(rn(i),rn(i+1u),rn(i+2u));
+  float k=rn(i+3u);
+  const vec3 room=vec3(6.4,3.05,5.1),corner=vec3(-3.2,.86,-5.45);
+  vec3 drift=vec3(.25*sin(clock*.07+r.y*6.28),-clock*.011*(.4+r.z),.2*cos(clock*.05+r.x*6.28));
+  drift+=.06*vec3(sin(clock*.31+r.z*9.),.4*sin(clock*.23+r.x*7.),cos(clock*.27+r.y*8.));
+  vec3 p=corner+mod(r*room+drift,room);
+  float dist=distance(eye,p);
+  vec4 c=vp*vec4(p,1.);
+  if(c.w<.15||dist>8.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  int vi=gl_VertexID;
+  float x=(vi==0||vi==3||vi==5)?-1.:1.;
+  float y=(vi==0||vi==1||vi==3)?-1.:1.;
+  float size=clamp(.0022/(pixel.y*dist),.8,3.2);
+  gl_Position=c;
+  gl_Position.xy+=vec2(x,y)*pixel*size*c.w;
+  coord=vec2(x,y);
+  float lamp=1./(.15+pow(distance(p,${v3(tableLamp)}),2.));
+  float coals=hearth/(.5+pow(distance(p,${v3(hearthPos)}),2.));
+  light=(vec3(1.,.42,.13)*(lamp*fire*.8+coals*.7)+vec3(.02,.04,.05))*.011*(.25+.75*k*k)*smoothstep(.25,.9,dist);
+}`;
+const dustFS=`#version 300 es
+precision highp float;
+uniform sampler2D depthMap;
+uniform vec2 pixel;
+in vec2 coord;
+in vec3 light;
+out vec4 color;
+void main(){
+  float surface=texture(depthMap,gl_FragCoord.xy*pixel).r;
+  if(gl_FragCoord.z>surface)discard;
+  color=vec4(light*max(0.,1.-dot(coord,coord)),0.);
+}`;
 </script>
 <script>
 // render.js
@@ -1709,7 +2211,8 @@ function renderer(canvas){
   const useScene=program(meshVS,sceneFS),useDepth=program(meshVS,depthFS),useSky=program(quadVS,skyFS);
   const useFinish=program(quadVS,finishFS),useSurface=program(quadVS,surfaceFS);
   const useDisplay=program(quadVS,displayFS);
-  const useRain=program(rainVS,rainFS);
+  const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
+  const useGlass=program(meshVS,glassFS);
   const drawQuad=()=>{gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3)};
   function validate(){
     const state=gl.checkFramebufferStatus(fb);
@@ -1755,7 +2258,7 @@ function renderer(canvas){
   const array=new Uint8Array(256*256*4);
   for(let i=0;i<array.length;i++)array[i]=floor(rnd(0,256));
   gl.texImage2D(tex2,0,gl.RGBA8,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,array);
-  const leaves=foliageMaps(gl);
+  const leaves=foliageMaps(gl),props=propAtlas(gl);
   const relief=texture(arr,gl.LINEAR_MIPMAP_LINEAR,gl.REPEAT);
   gl.texStorage3D(arr,11,gl.RGBA8,1024,1024,4);
   const surfaces=gl.createFramebuffer();
@@ -1772,8 +2275,8 @@ function renderer(canvas){
   const porchVP=product(perspective(2.498,1,.107,12),view(lamp,at(lamp,[0,-1,.56],1)));
   const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
   const porch=target(1536,1536,true);
-  cabin();forest();creepers();understory();
-  for(let group of [terrain,solid,plants,woods,pond])group.upload(gl);
+  cabin();forest();creepers();understory();aside(70117,interior);
+  for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   const moving=Object.values(actors),ident=turnAbout([0,0,0],0);
   for(const a of moving)a.stream.upload(gl);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
@@ -1786,8 +2289,24 @@ function renderer(canvas){
     // Moving parts cast their shadows where they stand at load: the door at rest.
     for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
   }
-  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,lunarShadow:lunar.depth,porchShadow:porch.depth,lightVP,porchVP};
+  // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
+  // matching lampVisibility in the scene shader.
+  const room=target(1536,1024,true);
+  bind(room);gl.clear(gl.DEPTH_BUFFER_BIT);
+  [X,mul(X,-1),Y,mul(Y,-1),Z,mul(Z,-1)].forEach((w,face)=>{
+    const up=abs(w[1])>.5?Z:Y,u=norm(cross(up,w)),v=cross(w,u),L=tableLamp;
+    const A=(roomFar+roomNear)/(roomFar-roomNear),B=-2*roomFar*roomNear/(roomFar-roomNear);
+    const rows=[mul(u,1/roomTan),mul(v,1/roomTan),mul(w,A),w],shift=[0,0,B,0];
+    const vp=new Float32Array(16);
+    rows.forEach((r,i)=>{vp[i]=r[0];vp[4+i]=r[1];vp[8+i]=r[2];vp[12+i]=shift[i]-dot(r,L)});
+    gl.viewport(face%3*512,floor(face/3)*512,512,512);
+    useDepth({leaves,vp,clock:0,uModel:ident});solid.draw(gl);
+    for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
+  });
+  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
+  // Reflection in the plane of the back-wall mirror.
+  const back=[1,0,0,0,0,1,0,0,0,0,-1,0,0,0,2*mirrorZ,1];
   function halton(i,b){
     let value=0,f=1;
     for(;i>0;i=floor(i/b)){f/=b;value+=f*(i%b)}
@@ -1820,20 +2339,29 @@ function renderer(canvas){
     const vp=product(proj,view(eye,add(eye,forward)));
     const rays=[...mul(right,f*aspect),...mul(up,f),...at(at(forward,right,proj[8]*f*aspect),up,proj[9]*f)];
     const fire=.976+.029*sin(clock*5.16)+.017*sin(clock*21.83)+.027*noise(4.5,clock*11.3);
-    const all={...base,vp,eye,clock,fire,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color};
+    const hearth=.82+.1*sin(clock*1.3)+.06*sin(clock*3.7+1)+.05*noise(2.1,clock*2.3);
+    // One reflection target serves both mirrors: the puddles outside, or the room's
+    // mirror while the viewer is in the room.
+    const inside=inRoom(eye[0],eye[2]);
+    const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1};
     function world(buf,params){
       bind(buf);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);useSky(params);drawQuad();gl.enable(gl.DEPTH_TEST);
       useScene(params);
       solid.draw(gl);
-      if(!params.reflected)terrain.draw(gl);
+      if(params.reflected!==1)terrain.draw(gl);
       plants.draw(gl);woods.draw(gl);
-      if(!params.reflected)pond.draw(gl);
+      if(params.reflected!==1)pond.draw(gl);
       for(const a of moving)if(params.reflected?a.drawInMirror:a.drawInMain){
         useScene({...params,uModel:a.model});a.stream.draw(gl);
       }
+      gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+      useGlass(params);glass.draw(gl);
+      gl.depthMask(true);gl.disable(gl.BLEND);
     }
-    world(mirror,{...all,reflected:1,mirrorMap:randomMap,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]});
+    const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
+      :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
+    world(mirror,{...all,...reflection,mirrorMap:randomMap,mirrorMode:0});
     world(main,all);
     bind(null);gl.disable(gl.DEPTH_TEST);
     gl.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
@@ -1844,6 +2372,10 @@ function renderer(canvas){
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     useRain({...all,depthMap:main.depth});
     gl.drawArraysInstanced(gl.TRIANGLES,0,6,36400);
+    if(hypot(eye[0],eye[2]+2.94)<8){
+      useDust({...all,depthMap:main.depth});
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6,650);
+    }
     gl.disable(gl.BLEND);
     [prev,next]=[next,prev];previous=vp;sample++;
   }
@@ -2093,11 +2625,15 @@ const walkZones=[
 // Things in the way, as circles [x, z, radius] and boxes [x0, x1, z0, z1].
 const solidCircles=[
   [lamp[0],lamp[2],.16],[2.61,.907,.5],[3.71,2.0,.12],
-  [5.46,-2.19,.36],[6.106,1.34,.42],[5.87,2.574,.12],[6.435,4.308,.2]
+  [5.46,-2.19,.36],[6.106,1.34,.42],[5.87,2.574,.12],[6.435,4.308,.2],
+  // Inside: the stool and the two posts under the loft.
+  [.62,-3.45,.24],[-1.7,-1.95,.09],[1.7,-1.95,.09]
 ];
 const solidBoxes=[
   [-3.082,-1.334,-.2,.33],[1.332,3.08,-.2,.33],
-  [3.4,3.89,-2.679,-1.101],[3.4,3.89,-5.117,-3.663],[3.5,4.56,-3.66,-1.49]
+  [3.4,3.89,-2.679,-1.101],[3.4,3.89,-5.117,-3.663],[3.5,4.56,-3.66,-1.49],
+  // Inside: the hearth and its stone, the table, the ladder and the woodbox.
+  [1.72,3.3,-4.2,-2.93],[-1.08,.38,-3.65,-2.65],[-2.62,-1.98,-2.95,-1.9],[2.55,3.25,-2.9,-2.3]
 ];
 // Distance from point p to the segment a-b, in the ground plane.
 function segmentDistance(px,pz,ax,az,bx,bz){

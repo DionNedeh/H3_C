@@ -20,11 +20,15 @@ const walkZones=[
 // Things in the way, as circles [x, z, radius] and boxes [x0, x1, z0, z1].
 const solidCircles=[
   [lamp[0],lamp[2],.16],[2.61,.907,.5],[3.71,2.0,.12],
-  [5.46,-2.19,.36],[6.106,1.34,.42],[5.87,2.574,.12],[6.435,4.308,.2]
+  [5.46,-2.19,.36],[6.106,1.34,.42],[5.87,2.574,.12],[6.435,4.308,.2],
+  // Inside: the stool and the two posts under the loft.
+  [.62,-3.45,.24],[-1.7,-1.95,.09],[1.7,-1.95,.09]
 ];
 const solidBoxes=[
   [-3.082,-1.334,-.2,.33],[1.332,3.08,-.2,.33],
-  [3.4,3.89,-2.679,-1.101],[3.4,3.89,-5.117,-3.663],[3.5,4.56,-3.66,-1.49]
+  [3.4,3.89,-2.679,-1.101],[3.4,3.89,-5.117,-3.663],[3.5,4.56,-3.66,-1.49],
+  // Inside: the hearth and its stone, the table, the ladder and the woodbox.
+  [1.72,3.3,-4.2,-2.93],[-1.08,.38,-3.65,-2.65],[-2.62,-1.98,-2.95,-1.9],[2.55,3.25,-2.9,-2.3]
 ];
 // Distance from point p to the segment a-b, in the ground plane.
 function segmentDistance(px,pz,ax,az,bx,bz){

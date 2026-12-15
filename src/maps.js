@@ -72,6 +72,80 @@ function foliageMaps(gl){
   return tex;
 }
 
+// Four painted maps for the room, each a quarter of one texture: the ink sketch left on the
+// table, the clock dial, the mirror's lost silvering and the grime on the window panes.
+function propAtlas(gl){
+  const canvas=document.createElement('canvas'),s=1024,h=512;
+  canvas.width=canvas.height=s;
+  const ctx=canvas.getContext('2d');
+  const ink=(a,w=2)=>{ctx.strokeStyle='rgba(38,30,24,'+a+')';ctx.lineWidth=w};
+  const line=pts=>{ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke()};
+  aside(9013,()=>{
+    // Paper: the pond, a ring of trees, the cabin as a square, and a path that stops at a cross.
+    ctx.fillStyle='rgb(236,226,204)';ctx.fillRect(0,0,h,h);
+    for(let i=0;i<60;i++){
+      ctx.fillStyle='rgba(120,90,50,'+rnd(.02,.07)+')';
+      ctx.beginPath();ctx.arc(rnd(0,h),rnd(0,h),rnd(10,90),0,TAU);ctx.fill();
+    }
+    ink(.85,3);ctx.strokeRect(214,236,70,56);line([[214,236],[249,206],[284,236]]);
+    ink(.7,2);ctx.beginPath();ctx.ellipse(132,358,58,34,.3,0,TAU);ctx.stroke();
+    for(let i=0;i<5;i++){ink(.35,1);ctx.beginPath();ctx.ellipse(132,358,50-i*9,27-i*5,.3,0,TAU);ctx.stroke()}
+    for(let i=0;i<46;i++){
+      const a=rnd(0,TAU),r=rnd(150,232),x=256+cos(a)*r,y=262+sin(a)*r*.9;
+      ink(rnd(.5,.9),2);line([[x-9,y+12],[x,y-14],[x+9,y+12],[x-9,y+12]]);
+    }
+    ink(.75,2);ctx.setLineDash([9,7]);
+    line([[249,292],[262,330],[300,352],[318,398],[360,420],[388,452]]);ctx.setLineDash([]);
+    ink(.95,4);line([[376,440],[400,464]]);line([[400,440],[376,464]]);
+    ink(.6,2);ctx.beginPath();ctx.arc(388,452,22,0,TAU);ctx.stroke();
+    for(let i=0;i<7;i++){ink(.55,1.5);let x=60+i*7,y=60+rnd(-2,2);line([[x,y],[x+rnd(30,80),y+rnd(-2,2)]]);ctx.translate(0,14)}
+    ctx.setTransform(1,0,0,1,0,0);
+    // The dial: an aged face with a ring and twelve marks.
+    ctx.fillStyle='rgb(228,216,190)';ctx.fillRect(h,0,h,h);
+    ctx.fillStyle='rgba(110,80,40,.18)';ctx.beginPath();ctx.arc(h+256,256,250,0,TAU);ctx.fill();
+    ctx.fillStyle='rgb(232,222,198)';ctx.beginPath();ctx.arc(h+256,256,236,0,TAU);ctx.fill();
+    ink(.9,5);ctx.beginPath();ctx.arc(h+256,256,226,0,TAU);ctx.stroke();
+    for(let i=0;i<60;i++){
+      const a=i/60*TAU,big=i%5===0,r0=big?178:204;
+      ink(.9,big?9:2.5);line([[h+256+cos(a)*r0,256+sin(a)*r0],[h+256+cos(a)*220,256+sin(a)*220]]);
+    }
+    for(let i=0;i<30;i++){ctx.fillStyle='rgba(90,70,40,'+rnd(.03,.1)+')';ctx.beginPath();ctx.arc(h+rnd(0,h),rnd(0,h),rnd(8,40),0,TAU);ctx.fill()}
+    // Lost silvering in red, scratches in green. Corrosion creeps in from the edges.
+    ctx.fillStyle='rgb(0,0,0)';ctx.fillRect(0,h,h,h);
+    ctx.globalCompositeOperation='lighter';
+    for(let i=0;i<220;i++){
+      const edge=rnd()<.6,x=edge?(rnd()<.5?rnd(0,70):rnd(442,h)):rnd(0,h),y=h+(edge&&rnd()<.5?rnd(0,h):rnd()<.5?rnd(0,60):rnd(450,h));
+      ctx.fillStyle='rgba(255,0,0,'+rnd(.05,.2)+')';ctx.beginPath();ctx.arc(x,y,rnd(4,46),0,TAU);ctx.fill();
+    }
+    for(let i=0;i<70;i++){
+      ctx.strokeStyle='rgba(0,255,0,'+rnd(.15,.5)+')';ctx.lineWidth=rnd(.6,1.6);
+      const x=rnd(0,h),y=h+rnd(0,h),a=rnd(0,TAU),l=rnd(10,120);
+      line([[x,y],[x+cos(a)*l,y+sin(a)*l]]);
+    }
+    // Pane grime in green: soot that settles low, runs left by old rain, and fingermarks.
+    ctx.fillStyle='rgb(0,40,0)';ctx.fillRect(h,h,h,h);
+    for(let i=0;i<160;i++){
+      const x=h+rnd(0,h),y=h+rnd(0,h),w=rnd(2,9);
+      const g=ctx.createLinearGradient(0,y,0,y+rnd(40,260));
+      g.addColorStop(0,'rgba(0,255,0,'+rnd(.03,.12)+')');g.addColorStop(1,'rgba(0,255,0,0)');
+      ctx.fillStyle=g;ctx.fillRect(x,y,w,h);
+    }
+    const low=ctx.createLinearGradient(0,s,0,h);
+    low.addColorStop(0,'rgba(0,255,0,.0)');low.addColorStop(1,'rgba(0,255,0,.35)');
+    ctx.fillStyle=low;ctx.fillRect(h,h,h,h);
+    for(let i=0;i<9;i++){ctx.fillStyle='rgba(0,255,0,'+rnd(.05,.12)+')';ctx.beginPath();ctx.ellipse(h+rnd(60,450),h+rnd(150,420),rnd(9,16),rnd(12,22),rnd(0,3),0,TAU);ctx.fill()}
+    ctx.globalCompositeOperation='source-over';
+  });
+  const tex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  return tex;
+}
+
 const quadVS=`#version 300 es
 out vec2 uv;
 void main(){
