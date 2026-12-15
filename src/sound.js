@@ -330,13 +330,14 @@ function ambience(){
   function update(state,dt){
     const {x,z,yaw}=state;
     zones=acousticZones(x,z);
-    surface=state.surface||surfaceAt(x,z);
+    // Phase 7: on the far side the steps are far-sound.js's ('far'), by its ground cover.
+    surface=state.far?'far':state.surface||surfaceAt(x,z);
     // A step lands on each falling zero-crossing of the head bob, sin(walk * 9.84),
     // so there is one step per bob. A jump in walk (a preset view) plays nothing.
     const beat=floor((state.walk*9.84-PI)/TAU);
     if(lastBeat!==null&&beat!==lastBeat&&abs(beat-lastBeat)<=2&&state.walking){
       foot=-foot;
-      trigger('step',foot*.12,.85+Math.random()*.3);
+      trigger(surface==='far'&&voices.farStep?'farStep':'step',foot*.12,.85+Math.random()*.3);
     }
     lastBeat=beat;
     // Rare phantom creak after stopping on the floorboards, once dread runs high.
@@ -359,7 +360,8 @@ function ambience(){
     glide(room.gain,inside*(1-away),.35);
     const dx=HEARTH[0]-x,dz=HEARTH[1]-z,dist=hypot(dx,dz)||1;
     glide(hearthPan.pan,clamp((dx*cos(yaw)+dz*sin(yaw))/dist,-1,1)*.85,.08);
-    glide(hearth.gain,clamp(1.6/(.6+dist))*(1-.75*away),.3);
+    // Phase 7: from the far side the hearth is heard only through the doorway (far-sound.js).
+    glide(hearth.gain,clamp(1.6/(.6+dist))*(1-away),.3);
     // Sounds from the room are muffled by its walls until the viewer is inside;
     // sounds from outside dull with the rain.
     glide(indoorFilter.frequency,exp(mix(Math.log(700),Math.log(16000),inside)),.3);
