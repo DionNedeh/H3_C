@@ -44,40 +44,85 @@ h1 i{display:block;font-weight:400;color:#e6c69d}
 #opening{opacity:0;left:6vw;bottom:8vh;width:88vw;font-size:clamp(14px,1.1vw,19px);letter-spacing:.06em}
 .arrive #opening{animation:title 8s both}
 /* Give messages priority without using up the remaining time on the opening tip. */
-#hint:not([hidden]) ~ #opening,#prompt:not([hidden]) ~ #opening{visibility:hidden;animation-play-state:paused}
+#hint:not([hidden]) ~ #opening,#prompt:not([hidden]) ~ #opening,#pauseMenu[open] ~ #opening{visibility:hidden;animation-play-state:paused}
 @keyframes title{0%,100%{opacity:0}16%,68%{opacity:1}}
 .clean #opening,.clean #prompt,.clean #mark,.clean #hint,.clean #touchControls{display:none}
 @media(prefers-reduced-motion:reduce){.arrive #opening{animation-timing-function:steps(1,end)}}
 #prompt,#hint{left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;text-align:center;font-size:clamp(14px,1.1vw,19px);letter-spacing:.07em}
-#prompt{top:59%;background:linear-gradient(90deg,transparent,#130e10d9 22% 78%,transparent);padding:.25em 2.2em}#hint{bottom:10%;font-style:italic}
+#prompt{top:59%;border:0;line-height:1.6;background:linear-gradient(90deg,transparent,#130e10d9 22% 78%,transparent);padding:.25em 2.2em}#hint{bottom:10%;font-style:italic}
 kbd{display:inline-block;border:1px solid #dbbc97a6;border-radius:3px;padding:0 .45em;background:#110c0ac9;color:#f3dcb7;font:inherit;margin-right:.55em}
 #mark{width:12px;height:12px;filter:drop-shadow(0 0 4px #000)}
 #mark:before{content:'';display:block;width:8px;height:8px;transform:rotate(45deg);border:1px solid #f4d8ab;background:#54141fb0;box-shadow:0 0 9px #ff9d57}
 #mark.edge:before{border-width:2px 2px 0 0;background:none;box-shadow:none}
 #touchControls,#opening .touch{display:none}
 @media(pointer:coarse){
-  kbd{font-size:0}kbd:before{content:'Tap';font-size:14px;padding:0 6px}
+  #prompt{pointer-events:auto;touch-action:manipulation;min-height:44px}
   #touchControls,#opening .touch{display:block}
   #opening .keyboard{display:none}
-  #opening,#hint{bottom:calc(132px + env(safe-area-inset-bottom));text-align:center}
-  #stride,#audioSwitch{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));border:1px solid #e9c48f94;background:#10081280;touch-action:none;user-select:none;-webkit-user-select:none}
+  #opening,#hint{bottom:calc(132px + env(safe-area-inset-bottom));text-align:center;text-wrap:balance}
+  #stride,#touchActions{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));user-select:none;-webkit-user-select:none}
+  #stride,#touchActions button{border:1px solid #e9c48f94;background:#100812ad;touch-action:none}
   #stride{left:calc(22px + env(safe-area-inset-left));width:96px;height:96px;border-radius:50%;display:grid;place-items:center}
   #stride:before{content:'';position:absolute;inset:8px;border:1px dashed #d5ab7766;border-radius:50%}
   #stride i{width:32px;height:32px;background:#d8b58399;border:1px solid #edd6ad;border-radius:50%;box-shadow:0 1px 6px #0d0708}
-  #audioSwitch{right:calc(22px + env(safe-area-inset-right));padding:0 14px;height:44px;color:#f3dec3;font:15px Georgia,serif}
+  #touchActions{right:calc(22px + env(safe-area-inset-right));display:grid;gap:8px}
+  #touchActions button{min-width:96px;min-height:44px;color:#f3dec3;font:15px Georgia,serif}
+  #pauseGame:before{content:'';display:inline-block;width:3px;height:.68em;border-inline:2px solid;margin-right:.5em}
 }
-@media(max-height:450px) and (pointer:coarse){#hint,#opening{top:7vh;bottom:auto}}
+@media(max-height:540px) and (pointer:coarse){#hint,#opening{top:max(7vh,env(safe-area-inset-top));bottom:auto}}
+#pauseMenu[open] ~ :is(#touchControls,#prompt,#hint,#mark){visibility:hidden}
+#pauseMenu{width:min(90vw,360px);max-height:calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:26px 22px;background:linear-gradient(145deg,#23141b,#0d0b0f);border:1px solid #ac8056;outline:1px solid #c39d645e;outline-offset:-6px;color:#f4e8d2;text-align:center;overscroll-behavior:contain;color-scheme:dark}
+#pauseMenu::backdrop{background:#07050ab8}
+#pauseMenu h2{display:flex;align-items:center;gap:.55em;margin:0;color:#efc28f;font:italic 32px Georgia,serif}
+#pauseMenu h2:before,#pauseMenu h2:after{content:'';flex:1;border-top:1px solid #bb905880}
+#pauseMenu p{margin:.85em 0;text-wrap:balance}
+#pauseMenu button,#pauseMenu select{width:100%;min-height:46px;padding:6px;border:1px solid #966f50;background:#170e13;color:inherit;font:16px Georgia,serif;touch-action:manipulation}
+#pauseMenu select{margin-bottom:10px}
+#pauseMenu #resumeGame{background:#e6c69d;color:#210f14;border-color:#f6dfbd;font-weight:bold}
+#pauseMenu button:focus-visible,#pauseMenu select:focus-visible,#touchActions button:focus-visible{outline:2px solid #fff0cf;outline-offset:2px}
+#screenActions{display:flex;gap:10px;margin-top:10px}
+#pauseMenu small{display:block;margin-top:.6em;color:#dfcbb6}
+@media(max-height:450px){
+  #pauseMenu{width:min(90vw,480px);padding:12px 18px}
+  #pauseMenu h2{font-size:24px}
+  #pauseMenu p{margin:.35em 0}
+}
 </style>
 </head>
 <body>
 <canvas id="night" tabindex="-1" aria-label="The cabin at night. Click to look around with the mouse and press Escape to let go. Use WASD to walk, press E or click to reach for what is in front of you, and press H for controls."></canvas>
+<dialog id="pauseMenu" aria-labelledby="pausedTitle" aria-describedby="gestures">
+  <h2 id="pausedTitle">Paused</h2>
+  <p id="gestures">Drag the circle to walk. Swipe to look. Pinch to zoom. Tap an object or its prompt to interact.</p>
+  <select id="viewChoice" aria-label="Choose a view" hidden>
+    <option value="">Keep current view</option>
+    <optgroup label="Restart the cabin sequence">
+      <option value="1">Cabin approach</option><option value="2">Front porch</option>
+      <option value="3">Forest trail</option><option value="4">By the hearth</option>
+    </optgroup>
+    <optgroup label="The far side">
+      <option value="5">The Spire</option><option value="6">The ruin</option>
+      <option value="7">Black Mere</option><option value="8">Hollow Village</option>
+      <option value="9">Ravine bridge</option>
+    </optgroup>
+  </select>
+  <button id="resumeGame" autofocus>Resume</button>
+  <div id="screenActions">
+    <button id="fullScreenSwitch" hidden>Fullscreen</button>
+    <button id="hideControls" aria-describedby="restoreTip">Hide controls</button>
+  </div>
+  <small id="restoreTip">Tap the scene to restore hidden controls.</small>
+</dialog>
 <div id="touchControls" hidden>
   <div id="stride" aria-hidden="true"><i></i></div>
-  <button id="audioSwitch" aria-pressed="false">Sound off</button>
+  <div id="touchActions">
+    <button id="pauseGame" aria-haspopup="dialog" aria-controls="pauseMenu">Pause</button>
+    <button id="audioSwitch" aria-pressed="false">Sound off</button>
+  </div>
 </div>
 <div id="mark" hidden></div>
-<div id="prompt" hidden><kbd>E</kbd><span></span></div>
-<div id="hint" hidden></div>
+<button id="prompt" hidden><kbd id="reachKey">E</kbd><span></span></button>
+<div id="hint" role="status" hidden></div>
 <div id="opening"><span class="keyboard">Click to look &nbsp; · &nbsp; WASD to walk &nbsp; · &nbsp; M for sound &nbsp; · &nbsp; H for controls</span><span class="touch">Drag the circle to walk · Swipe to look · Tap to interact</span></div>
 <div id="help" hidden>Click to look &nbsp;·&nbsp; Esc to let go &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Shift to hurry &nbsp;·&nbsp; Wheel to zoom<br><span id="viewKeys" hidden>1 – 9 Views &nbsp;·&nbsp; </span>E or click Inspect &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; I Hide interface &nbsp;·&nbsp; H Hide controls</div>
 <main id="threshold">
@@ -3746,12 +3791,12 @@ if(old<peakAt&&age>=peakAt)play('rupture',mirrorPoint);if(old<guideAt&&age>=guid
 if(region===1&&dt){if(ritual.echo<0&&ritual.distance>=12&&z<-30)ritual.echo=0;if(ritual.echo>=0)ritual.echo+=dt;}
 sc.eyes=sealed()?ritual.age:-1;sc.eclipse=smooth(1,7,ritual.echo);const flash=(t,d)=>smooth(0,.05,t)*(1-smooth(.075,d,t));sc.scar=reduced||paused?0:sealed()?flash(ritual.age-peakAt,.34):region===1?.42*flash(ritual.echo,.27):0;if(sealed()){sc.lampDim=max(sc.lampDim,.68*smooth(2,12,ritual.age)*(1-smooth(peakAt,guideAt,ritual.age)));if(canLift()&&!barredSwing.want)sc.coldPulse=max(sc.coldPulse,.52+.3*sin(ritual.age*3));}}
 const mirrorPoint=[...mirrorAt,mirrorZ],barPoint=[-2.3,1.9,-5.43];const promptBox=document.getElementById('prompt'),hint=document.getElementById('hint'),mark=document.getElementById('mark');const actions={door:'Push door',handset:'Lift receiver',sketch:'Study sketch',journal:'Examine journal'};function guidance({eye,forward,fov,aspect},barredMoved){const held=look&&look.t<look.hold;const target=held?null:reachFor(eye,forward);const guide=sealed()&&canLift();let action=held?'Look away':target==='barred'?(barredSwing.want?'Close door':'Lift the bar'):actions[target];let msg='';if(guide){const stuck=barredSwing.want&&!barredMoved&&barredSwing.angle<BARRED_OPEN;if(stuck){msg='Step back to let the door swing';action=null}
-else if(barredSwing.want){msg=far.door>.6?'Cross to the far side':'The bar is lifting';}else if(!action)msg='Find the barred door';}else if(sealed()&&touchables.door(eye,forward)<=REACH)msg='The door has sealed shut';if(!msg&&!action&&t<viewNoticeUntil)msg='The far side  ·  Views 1 – 9 unlocked';if(paused)msg='Paused  ·  P to resume';const hidden=!entered||!help.hidden;const hidePrompt=hidden||!action||paused,hideHint=hidden||!msg;if(promptBox.hidden!==hidePrompt)promptBox.hidden=hidePrompt;if(action&&promptBox.lastElementChild.textContent!==action)promptBox.lastElementChild.textContent=action;if(hint.hidden!==hideHint)hint.hidden=hideHint;if(hint.textContent!==msg)hint.textContent=msg;const hideMark=hidden||paused||!guide||held||target==='barred';if(mark.hidden!==hideMark)mark.hidden=hideMark;if(!mark.hidden){const delta=sub(barPoint,eye),right=norm(cross(forward,Y)),up=cross(right,forward);const depth=max(.01,dot(forward,delta))*Math.tan(fov*.5);let u=dot(delta,right)/(depth*aspect),v=-dot(delta,up)/depth;if(dot(forward,delta)<0){u=u<0?-2:2;v=0}
+else if(barredSwing.want){msg=far.door>.6?'Cross to the far side':'The bar is lifting';}else if(!action)msg='Find the barred door';}else if(sealed()&&touchables.door(eye,forward)<=REACH)msg='The door has sealed shut';if(!msg&&!action&&t<viewNoticeUntil)msg=touchInput.matches?'Views unlocked  ·  Tap Pause to choose':'The far side  ·  Views 1 – 9 unlocked';if(paused)msg=touchInput.matches?'':'Paused  ·  P to resume';const hidden=!entered||!help.hidden;const hidePrompt=hidden||!action||paused,hideHint=hidden||!msg;if(promptBox.hidden!==hidePrompt)promptBox.hidden=hidePrompt;if(action&&promptBox.lastElementChild.textContent!==action)promptBox.lastElementChild.textContent=action;if(hint.hidden!==hideHint)hint.hidden=hideHint;if(hint.textContent!==msg)hint.textContent=msg;const hideMark=hidden||paused||!guide||held||target==='barred';if(mark.hidden!==hideMark)mark.hidden=hideMark;if(!mark.hidden){const delta=sub(barPoint,eye),right=norm(cross(forward,Y)),up=cross(right,forward);const depth=max(.01,dot(forward,delta))*Math.tan(fov*.5);let u=dot(delta,right)/(depth*aspect),v=-dot(delta,up)/depth;if(dot(forward,delta)<0){u=u<0?-2:2;v=0}
 const bound=max(1,abs(u)/.88,abs(v)/.74);mark.style.left=(50+50*u/bound)+'%';mark.style.top=(50+50*v/bound)+'%';mark.style.transform='translate(-50%,-50%) rotate('+(bound>1?atan2(v,u*aspect):0)+'rad)';mark.classList.toggle('edge',bound>1);}}
 </script>
 <script>
 // main.js
-'use strict';const canvas=document.getElementById('night'),options=new URLSearchParams(location.search);const help=document.getElementById('help');const viewKeys=document.getElementById('viewKeys');let viewsUnlocked=false,viewNoticeUntil=0;const cameras=[{eye:[5.247,1.306,13.862],focus:[-.427,3.51,-.71],fov:.879},{eye:[.437,1.58,7.92],focus:[-.19,2.143,-.61],fov:.827},{eye:[1.043,1.142,10.98],focus:[-.515,2.631,-.414],fov:.956},{eye:[1.38,2.22,-4.1],focus:[-1.14,1.82,-.99],fov:.956},{eye:[-2.05,1.5,-8.6],focus:[1.1,13.5,-38],fov:1.19,region:1},{eye:[6.2,1.46,-23.5],focus:[-2.2,2.05,-5.8],fov:.74,region:1},{eye:[-100.3,1.55,-77.6],focus:[-82,-1.45,-124],fov:.9,region:1},{eye:[64.5,1.5,-75.8],focus:[84,7.45,-98],fov:.9,region:1},{eye:[-1.2,1.5,-202.3],focus:[3,-3.29,-212],fov:.9,region:1}];const draw=renderer(canvas);const director=dreadDirector();const keys=new Set(),touches=new Map();const still=options.has('still');const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;const forceNoFlash=reducedMotion||options.has('noflash');let reduced=true,entered=false,paused=true;let sound=null,audible=false,cam,x,z,yaw,pitch,fov,eyeHeight,walk=0;let region=0,feet=0;let t=0,changed=true,cut=true,subframe=0,prevTime=performance.now();let scale=1,qualityCounter=0,interval=0;let look=null;function lookAt(at,narrow,hold){look={at,narrow,hold,t:0,w:look?look.w:0}}
+'use strict';const canvas=document.getElementById('night'),options=new URLSearchParams(location.search);const help=document.getElementById('help');const viewKeys=document.getElementById('viewKeys');const touchInput=matchMedia('(pointer:coarse)');const pauseMenu=document.getElementById('pauseMenu'),viewChoice=document.getElementById('viewChoice');const fullScreenSwitch=document.getElementById('fullScreenSwitch');let viewsUnlocked=false,viewNoticeUntil=0;const cameras=[{eye:[5.247,1.306,13.862],focus:[-.427,3.51,-.71],fov:.879},{eye:[.437,1.58,7.92],focus:[-.19,2.143,-.61],fov:.827},{eye:[1.043,1.142,10.98],focus:[-.515,2.631,-.414],fov:.956},{eye:[1.38,2.22,-4.1],focus:[-1.14,1.82,-.99],fov:.956},{eye:[-2.05,1.5,-8.6],focus:[1.1,13.5,-38],fov:1.19,region:1},{eye:[6.2,1.46,-23.5],focus:[-2.2,2.05,-5.8],fov:.74,region:1},{eye:[-100.3,1.55,-77.6],focus:[-82,-1.45,-124],fov:.9,region:1},{eye:[64.5,1.5,-75.8],focus:[84,7.45,-98],fov:.9,region:1},{eye:[-1.2,1.5,-202.3],focus:[3,-3.29,-212],fov:.9,region:1}];const draw=renderer(canvas);const director=dreadDirector();const keys=new Set(),touches=new Map();const still=options.has('still');const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;const forceNoFlash=reducedMotion||options.has('noflash');let reduced=true,entered=false,paused=true;let sound=null,audible=false,cam,x,z,yaw,pitch,fov,eyeHeight,walk=0;let region=0,feet=0;let t=0,changed=true,cut=true,subframe=0,prevTime=performance.now();let scale=1,qualityCounter=0,interval=0;let look=null;function lookAt(at,narrow,hold){look={at,narrow,hold,t:0,w:look?look.w:0}}
 function letGo(steering=false){if(!look)return;if(steering&&!look.free&&shown){const d=shown.forward;yaw=atan2(d[0],-d[2]);pitch=Math.asin(clamp(d[1],-1,1));look.free=true;}
 look.hold=min(look.hold,look.t);}
 let coldTried=-1;function selectView(i){if(!viewsUnlocked||!cameras[i])return;resetPointer();viewNoticeUntil=0;placeCamera(cameras[i]);}
@@ -3778,23 +3823,30 @@ let press=null,locked=false;let motionX=0,motionY=0,freshLock=true;const stride=
 function moveStride(e){if(e.pointerId!==finger)return;const rect=stride.getBoundingClientRect();const a=e.clientX-rect.left-rect.width*.5,b=e.clientY-rect.top-rect.height*.5;const r=hypot(a,b),amount=clamp((r-5)/34)/max(1,r);stickX=a*amount;stickY=-b*amount;stride.lastElementChild.style.transform='translate('+stickX*31+'px,'+(-stickY*31)+'px)';}
 function captureDrag(target,id){if(document.pointerLockElement)return false;try{target.setPointerCapture(id);return true}
 catch(err){if(err.name==='InvalidStateError'||err.name==='NotFoundError')return false;throw err;}}
-stride.addEventListener('pointerdown',e=>{if(!entered||finger!==null||!captureDrag(stride,e.pointerId))return;finger=e.pointerId;moveStride(e);});stride.addEventListener('pointermove',moveStride);for(const event of['pointerup','pointercancel','lostpointercapture'])
+stride.addEventListener('pointerdown',e=>{if(!entered||paused||finger!==null||!captureDrag(stride,e.pointerId))return;finger=e.pointerId;moveStride(e);});stride.addEventListener('pointermove',moveStride);for(const event of['pointerup','pointercancel','lostpointercapture'])
 stride.addEventListener(event,e=>{if(finger===e.pointerId)releaseStride()});function resetPointer(){press=null;touches.clear();releaseStride();motionX=motionY=0;freshLock=true;}
 function queueMotion(dx,dy){if(!Number.isFinite(dx)||!Number.isFinite(dy)||(!dx&&!dy))return;const limit=innerHeight*(freshLock?.045:.16)/fov;freshLock=false;if(dx*dx+dy*dy>limit*limit)return;motionX+=dx;motionY+=dy;}
 function applyMotion(){if(!motionX&&!motionY)return;const scale=min(1,.235*innerHeight/(fov*hypot(motionX,motionY)));pan(motionX*scale,motionY*scale);motionX=motionY=0;}
 const canLock=!still&&typeof canvas.requestPointerLock==='function';function capture(){try{const pending=canvas.requestPointerLock();if(pending&&pending.catch)pending.catch(()=>{})}catch(err){}}
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===canvas;resetPointer();changed=true;});document.addEventListener('mousemove',e=>{if(locked&&!document.hidden&&document.pointerLockElement===canvas)queueMotion(e.movementX,e.movementY);});canvas.addEventListener('pointerdown',e=>{if(!entered)return;if(e.pointerType==='mouse'&&canLock){if(locked){if(e.button===0&&shown)reach([shown.eye,shown.forward]);return}
 capture();}
-if(!captureDrag(canvas,e.pointerId))return;touches.set(e.pointerId,[e.clientX,e.clientY]);press=touches.size===1&&e.button===0&&!(e.pointerType==='mouse'&&canLock)?{id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp,far:0}:null;});canvas.addEventListener('pointerup',e=>{if(press&&press.id===e.pointerId&&press.far<7&&e.timeStamp-press.at<450&&shown&&!still)
-reach(rayThrough(e.clientX,e.clientY));press=null;});canvas.addEventListener('pointermove',e=>{if(locked)return;if(press&&press.id===e.pointerId)press.far=max(press.far,hypot(e.clientX-press.x,e.clientY-press.y));if(!touches.has(e.pointerId))return;if(press&&press.far<7)return;const next=[e.clientX,e.clientY],old=touches.get(e.pointerId);if(touches.size===1){const dx=next[0]-old[0],dy=next[1]-old[1];if(e.pointerType==='mouse')queueMotion(dx,dy);else pan(dx,dy);}
+if(!captureDrag(canvas,e.pointerId))return;touches.set(e.pointerId,[e.clientX,e.clientY]);press=touches.size===1&&e.button===0&&!(e.pointerType==='mouse'&&canLock)?{id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp,far:0}:null;});canvas.addEventListener('pointerup',e=>{if(press&&press.id===e.pointerId&&press.far<7&&e.timeStamp-press.at<450&&shown&&!still){if(touchInput.matches&&document.body.classList.contains('clean'))document.body.classList.remove('clean');else reach(rayThrough(e.clientX,e.clientY));}
+press=null;});canvas.addEventListener('pointermove',e=>{if(locked)return;if(press&&press.id===e.pointerId)press.far=max(press.far,hypot(e.clientX-press.x,e.clientY-press.y));if(!touches.has(e.pointerId))return;if(press&&press.far<7)return;const next=[e.clientX,e.clientY],old=touches.get(e.pointerId);if(touches.size===1){const dx=next[0]-old[0],dy=next[1]-old[1];if(e.pointerType==='mouse')queueMotion(dx,dy);else pan(dx,dy);}
 else{const other=Array.from(touches.entries()).find(([id])=>id!==e.pointerId)[1];const gap=p=>hypot(p[0]-other[0],p[1]-other[1]);zoom((gap(old)+6)/(gap(next)+6));}
-touches.set(e.pointerId,next);});for(let evt of['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,e=>touches.delete(e.pointerId));canvas.addEventListener('pointercancel',()=>{press=null});canvas.addEventListener('wheel',e=>{if(!entered)return;e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.035:.001),-.29,.29)));},{passive:false});function syncAudio(){if(sound)sound.setAudible(audible&&!document.hidden);}
+touches.set(e.pointerId,next);});for(let evt of['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,e=>touches.delete(e.pointerId));canvas.addEventListener('pointercancel',()=>{press=null});canvas.addEventListener('wheel',e=>{if(!entered)return;e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.035:.001),-.29,.29)));},{passive:false});function syncAudio(){if(sound)sound.setAudible(audible&&!document.hidden&&!pauseMenu.open);}
 function toggleAudio(){if(!entered||!window.AudioContext)return;if(!sound){sound=ambience();for(const hook of far.onSound)hook(sound);}
 audible=!audible;syncAudio();audioSwitch.textContent=audible?'Sound on':'Sound off';audioSwitch.setAttribute('aria-pressed',String(audible));}
-audioSwitch.addEventListener('click',toggleAudio);const listener=walking=>({x,z,yaw,walk,walking,dread:director.dread,visits:director.interiorVisits,events:region===0?director.events:[],watchingClock:director.watchingClock,rockerSwing:director.rockerSwing,seamNear:director.seamNear,slit:director.scene.seamB[3]>0,hush:director.hush,far:region===1,door:far.door});window.addEventListener('keydown',e=>{if(!entered||e.ctrlKey||e.altKey||e.metaKey)return;const key=e.key.toLowerCase();if(key.startsWith('arrow'))e.preventDefault();if(e.repeat)return;keys.add(key);if(key>='1'&&key<='9'&&key.length===1)selectView(+key-1);if(key==='e'&&shown&&!still)reach([shown.eye,shown.forward]);if(key==='h'||key==='i'){document.body.classList.remove('arrive');if(key==='h'){document.body.classList.remove('clean');help.hidden=!help.hidden}
+audioSwitch.addEventListener('click',toggleAudio);function toggleFullscreen(){if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else if(document.fullscreenEnabled)document.documentElement.requestFullscreen().catch(()=>{});}
+function fullscreenLabel(){fullScreenSwitch.hidden=!document.fullscreenEnabled;fullScreenSwitch.textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';}
+document.addEventListener('fullscreenchange',fullscreenLabel);fullScreenSwitch.addEventListener('click',toggleFullscreen);function setPaused(value){if(!entered)return;keys.clear();resetPointer();paused=value;changed=cut=true;if(paused&&touchInput.matches){help.hidden=true;viewChoice.hidden=!viewsUnlocked;viewChoice.value='';fullscreenLabel();pauseMenu.showModal();}else if(pauseMenu.open)pauseMenu.close();syncAudio();}
+document.getElementById('pauseGame').addEventListener('click',()=>setPaused(true));function resumeGame(){if(viewChoice.value)selectView(Number(viewChoice.value)-1);setPaused(false);}
+document.getElementById('resumeGame').addEventListener('click',resumeGame);pauseMenu.addEventListener('cancel',e=>{e.preventDefault();setPaused(false)});document.getElementById('hideControls').addEventListener('click',()=>{document.body.classList.remove('arrive');document.body.classList.add('clean');resumeGame();});promptBox.addEventListener('click',()=>{if(shown)reach([shown.eye,shown.forward])});const keyboardLabel=canvas.getAttribute('aria-label');function inputLabels(){const touch=touchInput.matches;if(touch)help.hidden=true;canvas.setAttribute('aria-label',touch?'The cabin at night. Swipe to look, drag the circle to walk, tap to interact. Tap Pause for controls.':keyboardLabel);document.getElementById('reachKey').textContent=touch?'Tap':'E';promptBox.tabIndex=touch?0:-1;if(entered&&paused)setPaused(true);}
+inputLabels();touchInput.addEventListener('change',inputLabels);const listener=walking=>({x,z,yaw,walk,walking,dread:director.dread,visits:director.interiorVisits,events:region===0?director.events:[],watchingClock:director.watchingClock,rockerSwing:director.rockerSwing,seamNear:director.seamNear,slit:director.scene.seamB[3]>0,hush:director.hush,far:region===1,door:far.door});window.addEventListener('keydown',e=>{if(!entered||e.ctrlKey||e.altKey||e.metaKey)return;const key=e.key.toLowerCase();if(pauseMenu.open){if(!e.repeat&&e.target!==viewChoice&&(key==='p'||key==='h'))setPaused(false);return;}
+if(key.startsWith('arrow'))e.preventDefault();if(e.repeat)return;keys.add(key);if(key>='1'&&key<='9'&&key.length===1)selectView(+key-1);if(key==='e'&&shown&&!still)reach([shown.eye,shown.forward]);if(key==='h'&&touchInput.matches){setPaused(true);return}
+if(key==='h'||key==='i'){document.body.classList.remove('arrive');if(key==='h'){document.body.classList.remove('clean');help.hidden=!help.hidden}
 else{help.hidden=true;releaseStride();document.body.classList.toggle('clean')}}
-if(key==='p'){paused=!paused;changed=cut=true}
-if(key==='m')toggleAudio();if(key==='f'){if(document.fullscreenElement)document.exitFullscreen();else if(document.fullscreenEnabled)document.documentElement.requestFullscreen().catch(()=>{});}});window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>{keys.clear();resetPointer()});window.addEventListener('focus',resetPointer);window.addEventListener('resize',()=>{resetPointer();cut=changed=true});document.addEventListener('visibilitychange',()=>{keys.clear();resetPointer();syncAudio();prevTime=performance.now();cut=changed=true;});canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();showError('Graphics interrupted. Restoring the forest…');});canvas.addEventListener('webglcontextrestored',()=>location.reload());function frame(now){const delta=max(.0001,(now-prevTime)/1000),dt=min(.071,delta);prevTime=now;applyMotion();const forward=stickY+Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));const side=stickX+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));const walking=side!==0||forward!==0;if(walking&&!paused){letGo();const speed=dt*(keys.has('shift')?2.75:1.67)/max(1,hypot(side,forward));step(side*speed,forward*speed);}
+if(key==='p')setPaused(!paused);if(key==='m')toggleAudio();if(key==='f')toggleFullscreen();});window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));window.addEventListener('blur',()=>{keys.clear();resetPointer()});window.addEventListener('focus',resetPointer);window.addEventListener('resize',()=>{resetPointer();cut=changed=true});document.addEventListener('visibilitychange',()=>{keys.clear();resetPointer();syncAudio();prevTime=performance.now();cut=changed=true;});canvas.addEventListener('webglcontextlost',event=>{event.preventDefault();showError('Graphics interrupted. Restoring the forest…');});canvas.addEventListener('webglcontextrestored',()=>location.reload());function frame(now){const delta=max(.0001,(now-prevTime)/1000),dt=min(.071,delta);prevTime=now;if(pauseMenu.open){requestAnimationFrame(frame);return}
+applyMotion();const forward=stickY+Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));const side=stickX+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));const walking=side!==0||forward!==0;if(walking&&!paused){letGo();const speed=dt*(keys.has('shift')?2.75:1.67)/max(1,hypot(side,forward));step(side*speed,forward*speed);}
 if(!paused&&region===0&&swingDoorToward(x,z,dt))changed=true;const barredMoved=!paused&&moveBarred(x,z,dt,region===0,stage=>{if(stage==='lift'||stage==='drop')play('latch',coldSeam);else play('hinge',[barredHinge[0]+.5,1.6,barredHinge[2]]);});if(barredMoved)changed=true;if(!paused){t+=dt;if(delta<.25){qualityCounter++;interval+=delta}
 if(qualityCounter>=84){const avg=interval/qualityCounter;if(avg>.045)scale=max(.605,scale*.857);if(avg<.021)scale=min(1,scale*1.05);qualityCounter=0;interval=0;}}
 const aspect=innerWidth/innerHeight;const eye=[x,eyeHeight+(walking&&!paused?.018*sin(walk*9.84):0),z];let forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)],sight=fov;if(look){look.t+=dt;const goal=look.t<look.hold?1:0;look.w+=(goal-look.w)*(1-exp(-dt*4.5));if(!goal&&look.w<.002)look=null;else{const w=look.w*look.w*(3-2*look.w);if(!look.free)forwardDir=norm(lerp(forwardDir,norm(sub(look.at,eye)),w));sight=fov*(1-look.narrow*w);}
