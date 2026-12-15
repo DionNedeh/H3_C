@@ -81,7 +81,8 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `src/maps.js` | Procedural textures: foliage masks, wood, stone and soil surface maps, and the room's prop atlas (the sketch, clock dial, mirror tarnish and pane grime). |
 | `src/far.js` | The far side's engine: the heightfield and its ground cover, the registry later phases build with (`farArea`, `farKit`, `farPlace`, `farLight`, `farFloor`, colliders and rooms), tiled and instanced drawing with levels of detail, the far moon's shadow map, lamps, and walking. |
 | `src/far-ruin.js` | The far side's country: the ruin, its steps and yard, the meadow, the dead woods, rocks, brush and grass, and the paths and lamps to every site. |
-| `src/far-spire.js`, `far-mere.js`, `far-village.js`, `far-wood.js`, `far-rail.js`, `far-sound.js`, `far-director.js` | Empty until their phases of `PLAN-FAR-SIDE.md` fill them. |
+| `src/far-village.js` | The Hollow Village: seven lit, empty houses (two you can go into and upstairs, furnished), the chapel with its pews, altar, bell tower and spire, the green and its well, the cobbled lanes, the churchyard and lych-gate, and the yards behind the houses. |
+| `src/far-spire.js`, `far-mere.js`, `far-wood.js`, `far-rail.js`, `far-sound.js`, `far-director.js` | Empty until their phases of `PLAN-FAR-SIDE.md` fill them. |
 | `src/anomalies.js` | The dread director: which part of the clearing you're in, how often you've gone in and come back out, what the camera can see, and what waits in the windows. |
 | `src/lighting.js` | GLSL shaders for surface shading, shadows, room lights, window glass, sky, mist and the final composite. |
 | `src/rain.js` | Rain, porch-drip and room dust shaders. |
