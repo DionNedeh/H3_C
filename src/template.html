@@ -9,17 +9,18 @@
 body {margin:0;background:#060c10;color:#adb8b9;font:14px/1.6 system-ui;overflow:hidden}
 canvas {width:100vw;height:100dvh;display:block;touch-action:none;cursor:pointer}
 #status {position:absolute;inset:0;display:grid;align-content:center;justify-content:center;white-space:pre-wrap;background:#060c10;overflow:auto;padding:6vmin}
-#help {position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);padding:18px 25px;background:#071011d9;text-align:center;letter-spacing:.05em;color:#ede2d0;width:max-content;max-width:92vw;pointer-events:none}
+#help {position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);padding:18px 25px;background:linear-gradient(110deg,#190f13ee,#0d0b0fec);border:1px solid #805f45;outline:1px solid #c39d645e;outline-offset:-5px;font:15px/1.8 Georgia,serif;text-align:center;letter-spacing:.05em;color:#ede2d0;width:max-content;max-width:92vw;pointer-events:none}
+#help:before{content:'The Walls Grew Eyes';display:block;font-size:12px;text-transform:uppercase;letter-spacing:.24em;color:#d6ad7e;margin-bottom:.4em}
 [hidden]{display:none!important}
 #opening,#prompt,#hint,#mark{position:fixed;pointer-events:none;color:#f3e6ce;text-shadow:0 1px 5px #000,0 0 12px #000;font-family:Georgia,serif}
 #opening{opacity:0;left:6vw;bottom:10vh;font-size:clamp(24px,3.5vw,64px);line-height:1.1;letter-spacing:.015em}
 #opening small{display:flex;align-items:center;gap:1em;margin-bottom:1em;font:normal clamp(10px,.86vw,14px) Georgia,serif;text-transform:uppercase;color:#e1b795;letter-spacing:.52em}
-#opening small:before{content:'';width:3.5em;height:1px;background:#b65146}
+#opening small:before{content:'';width:3.5em;height:5px;background:linear-gradient(90deg,#b27d56,#9e3f44);clip-path:polygon(0 50%,10% 0,19% 42%,100% 42%,100% 58%,19% 58%,10% 100%)}
 #opening span{display:block;font:normal clamp(12px,1vw,16px) Georgia,serif;letter-spacing:.08em;color:#eadbc3;margin-top:1.2em}
 .arrive #opening{animation:title 8s both}
 @keyframes title{0%,100%{opacity:0}16%,68%{opacity:1}}
 #prompt,#hint{left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;text-align:center;font-size:clamp(14px,1.1vw,19px);letter-spacing:.07em}
-#prompt{top:59%}#hint{bottom:10%;font-style:italic}
+#prompt{top:59%;background:linear-gradient(90deg,transparent,#130e10d9 22% 78%,transparent);padding:.25em 2.2em}#hint{bottom:10%;font-style:italic}
 kbd{display:inline-block;border:1px solid #dbbc97a6;border-radius:3px;padding:0 .45em;background:#110c0ac9;color:#f3dcb7;font:inherit;margin-right:.55em}
 #mark{width:12px;height:12px;filter:drop-shadow(0 0 4px #000)}
 #mark:before{content:'';display:block;width:8px;height:8px;transform:rotate(45deg);border:1px solid #f4d8ab;background:#54141fb0;box-shadow:0 0 9px #ff9d57}
@@ -34,7 +35,7 @@ kbd{display:inline-block;border:1px solid #dbbc97a6;border-radius:3px;padding:0 
 <div id="prompt" hidden><kbd>E</kbd><span></span></div>
 <div id="hint" hidden></div>
 <div id="status" role="status">The Walls Grew Eyes · Voelori<br>Building the forest…</div>
-<div id="help" hidden>Click to look &nbsp;·&nbsp; Esc to let go &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Wheel to zoom<br>1 – 9 Views &nbsp;·&nbsp; E or click Inspect &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; H Hide</div>
+<div id="help" hidden>Click to look &nbsp;·&nbsp; Esc to let go &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Wheel to zoom<br><span id="viewKeys" hidden>1 – 9 Views &nbsp;·&nbsp; </span>E or click Inspect &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; H Hide</div>
 <script>
 const statusBox=document.getElementById('status');
 window.addEventListener('error', e=>{
@@ -59,6 +60,7 @@ window.addEventListener('error', e=>{
 <script src="lighting.js"></script>
 <script src="rain.js"></script>
 <script src="voelori.js"></script>
+<script src="victorian.js"></script>
 <script src="bats.js"></script>
 <script src="render.js"></script>
 <script src="sound.js"></script>

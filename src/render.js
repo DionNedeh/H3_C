@@ -132,6 +132,7 @@ function renderer(canvas){
   // off the mug and the seam in the side clearing.
   aside(40433,floorNails);aside(40501,mugVapor);aside(40613,seamRift);
   aside(74119,cabinTokens);
+  aside(1897,victorianCabin);
   // Everything behind the barred door (far.js), each area from a seed of its own.
   aside(farSeed('far side'),farBuild);
   const eyes=wallEyes(gl,program),bats=batFlock(gl,program);

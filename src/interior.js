@@ -180,8 +180,8 @@ function furnish(soot){
   for(const dx of [-1,1])for(const dz of [-1,1])
     tube([.62+.14*dx,1.215,-3.45+.09*dz],[.62+.18*dx,.8,-3.45+.12*dz],.02,.018,mul(oak,.5),WOOD,6);
   batch=solid;
-  // A rag rug under the table.
-  face([-1.75,.803,-3.95],[.95,.803,-3.95],[.95,.803,-2.35],[-1.75,.803,-2.35],Y,tint(0x5e3a2a),CLOTH,2.7,0);
+  // The runner has a woven border, just above the tallest floorboard.
+  face([-1.75,.805,-3.95],[.95,.805,-3.95],[.95,.805,-2.35],[-1.75,.805,-2.35],Y,tint(0x702134),BROCADE);
   // The wall clock, on the stud left of the moonward window.
   // The hands and the pendulum each hang in their own stream, so the clock can run and stop.
   const cx=-3.11,cz=-3.85;
@@ -254,7 +254,7 @@ function furnish(soot){
     const u=side?[0,0,-1]:X,n=side?[-1,0,0]:[0,0,-1];
     const inner=side?[3.28-.07,0,o.p[2]]:[o.p[0],0,-.31-.07];
     const rail=o.p[1]+o.h/2+.14,drop=o.h+.2,span=o.w+.24,panel=span*.26;
-    const col=id===1?tint(0x6e5d4b):tint(0x8a6a4c);
+    const col=id===1?tint(0x6b2032):tint(0x83243a);
     const start=at(at(inner,u,-span/2),Y,rail);
     tube(at(start,u,-.04),at(start,u,span+.04),.011,.011,steel,IRON,6,true);
     curtain(start,u,n,panel,drop,4,col);

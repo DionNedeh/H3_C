@@ -1,6 +1,9 @@
 'use strict';
 const canvas=document.getElementById('night'),options=new URLSearchParams(location.search);
 const help=document.getElementById('help');
+const viewKeys=document.getElementById('viewKeys');
+// Unlock once per page, independently of the ritual a preset can restart.
+let viewsUnlocked=false,viewNoticeUntil=0;
 const cameras=[
   {eye:[5.247,1.306,13.862], focus:[-.427,3.51,-.71],fov:.879},
   {eye:[.437,1.58,7.92], focus:[-.19,2.143,-.61],fov:.827},
@@ -41,11 +44,27 @@ let scale=1,qualityCounter=0,interval=0;
 // back. w is how far it has turned (0..1); it holds for hold seconds, then lets go.
 let look=null;
 function lookAt(at,narrow,hold){look={at,narrow,hold,t:0,w:look?look.w:0}}
-function letGo(){if(look)look.hold=min(look.hold,look.t)}
+function letGo(steering=false){
+  if(!look)return;
+  // Manual steering takes over at the last displayed angle. Otherwise
+  // the fading close-up keeps pulling against the mouse until it lets go.
+  if(steering&&!look.free&&shown){
+    const d=shown.forward;
+    yaw=atan2(d[0],-d[2]);pitch=Math.asin(clamp(d[1],-1,1));
+    look.free=true;
+  }
+  look.hold=min(look.hold,look.t);
+}
 // The barred door's cold light swells when it is tried: seconds since, or -1.
 let coldTried=-1;
 function selectView(i){
-  cam=cameras[i]||cameras[0];
+  if(!viewsUnlocked||!cameras[i])return;
+  resetPointer();
+  viewNoticeUntil=0;
+  placeCamera(cameras[i]);
+}
+function placeCamera(viewpoint){
+  cam=viewpoint;
   region=far.region=cam.region||0;
   x=cam.eye[0];z=cam.eye[2];eyeHeight=cam.eye[1];
   // The far side's views stand on its ground, with the barred door left open behind.
@@ -60,10 +79,11 @@ function selectView(i){
   if(!still)enterCabin();
 }
 function pan(dx,dy){
-  letGo();
+  if(!dx&&!dy)return;
+  letGo(true);
   // Turn all the way round; look up and down short of straight.
   yaw=(yaw+dx*fov/innerHeight)%TAU;
-  pitch=clamp(pitch-dy*fov/innerHeight,-1.25,1.25);
+  pitch=clamp(pitch-dy*fov/innerHeight,-1.555,1.555);
   changed=true;
 }
 function zoom(f){letGo();fov=clamp(fov*f,.338,1.233);changed=true}
@@ -73,7 +93,12 @@ function step(side,forward){
   // Through the open doorway the viewer passes from one side to the other. There is no
   // jump: the doorway's two sides meet in the plane of the wall.
   if(far.door>.6&&a>=PORTAL.x0&&a<=PORTAL.x1){
-    if(region===0&&z>PORTAL.z&&b<=PORTAL.z){region=far.region=1;ritual.crossed=true}
+    if(region===0&&z>PORTAL.z&&b<=PORTAL.z){
+      region=far.region=1;ritual.crossed=true;
+      if(!viewsUnlocked){
+        viewsUnlocked=true;viewKeys.hidden=false;viewNoticeUntil=t+4.5;
+      }
+    }
     else if(region===1&&z<=PORTAL.z&&b>PORTAL.z)region=far.region=0;
   }
   const dist=hypot(x-a,z-b);
@@ -84,7 +109,7 @@ function step(side,forward){
   eyeHeight=mix(eyeHeight,1.42+feet,clamp(2.8*dist));
   changed=true;
 }
-selectView(Number(options.get('view'))-1);
+placeCamera(cameras[0]);
 
 // Things in the cabin that answer when the viewer reaches for them, with E, a click while
 // the mouse is captured, or a tap that doesn't drag. The prompt uses the same ray.
@@ -118,7 +143,13 @@ const touchables={
     p=>p[0]>=-2.86&&p[0]<=-1.74&&p[1]>=.8&&p[1]<=2.96),
   // The sketch on the table, from above.
   sketch:(o,d)=>d[1]>=0?Infinity:landing(o,d,rayPlane(o,d,sketchAt,Y),
-    p=>hypot(p[0]-sketchAt[0],p[2]-sketchAt[2])<.24)
+    p=>hypot(p[0]-sketchAt[0],p[2]-sketchAt[2])<.24),
+  journal(o,d){
+    const t=rayPlane(o,d,journalAt,Y);
+    if(d[1]>=0||t>REACH||raySphere(o,d,tableLamp,.092)<t)return Infinity;
+    const offset=sub(at(o,d,t),journalAt);
+    return abs(dot(offset,journalRight))<.134&&abs(dot(offset,journalDown))<.16?t:Infinity;
+  }
 };
 // The nearest thing within reach along a ray, or null. All of them are in the room.
 function reachFor(o,d){
@@ -152,6 +183,7 @@ function touch(name){
   }
   // Lean over the sketch and stay there until the viewer moves or reaches again.
   if(name==='sketch')lookAt(sketchAt,.5,Infinity);
+  if(name==='journal')lookAt(journalAt,.62,Infinity);
 }
 // What was drawn last, so a click or the cursor can be traced into the scene.
 let shown=null;
@@ -173,18 +205,36 @@ function reach(ray){
 // the click that captures it only captures it. Touch and pens drag to look and tap to
 // reach, and so does a mouse wherever the page cannot capture it.
 let press=null,locked=false;
+let motionX=0,motionY=0,freshLock=true;
+function resetPointer(){
+  press=null;touches.clear();
+  motionX=motionY=0;freshLock=true;
+}
+// Discard isolated cursor warps, including a recenter on capture. Integrate
+// small samples once per frame, bounding the turn as a vector (in radians).
+function queueMotion(dx,dy){
+  if(!Number.isFinite(dx)||!Number.isFinite(dy)||(!dx&&!dy))return;
+  const limit=innerHeight*(freshLock?.045:.16)/fov;
+  freshLock=false;
+  if(dx*dx+dy*dy>limit*limit)return;
+  motionX+=dx;motionY+=dy;
+}
+function applyMotion(){
+  if(!motionX&&!motionY)return;
+  const scale=min(1,.235*innerHeight/(fov*hypot(motionX,motionY)));
+  pan(motionX*scale,motionY*scale);
+  motionX=motionY=0;
+}
 const canLock=!still&&typeof canvas.requestPointerLock==='function';
 function capture(){
   try{const pending=canvas.requestPointerLock();if(pending&&pending.catch)pending.catch(()=>{})}catch(err){}
 }
 document.addEventListener('pointerlockchange',()=>{
   locked=document.pointerLockElement===canvas;
-  touches.clear();changed=true;
+  resetPointer();changed=true;
 });
 document.addEventListener('mousemove',e=>{
-  if(!locked)return;
-  // Some systems send one wild jump as the mouse is captured; take each move with a cap.
-  pan(clamp(e.movementX,-160,160),clamp(e.movementY,-160,160));
+  if(locked&&!document.hidden&&document.pointerLockElement===canvas)queueMotion(e.movementX,e.movementY);
 });
 canvas.addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse'&&canLock){
@@ -207,7 +257,11 @@ canvas.addEventListener('pointermove',e=>{
   if(!touches.has(e.pointerId))return;
   if(press&&press.far<7)return;
   const next=[e.clientX,e.clientY],old=touches.get(e.pointerId);
-  if(touches.size===1)pan(next[0]-old[0],next[1]-old[1]);
+  if(touches.size===1){
+    const dx=next[0]-old[0],dy=next[1]-old[1];
+    if(e.pointerType==='mouse')queueMotion(dx,dy);
+    else pan(dx,dy);
+  }
   else{
     const other=Array.from(touches.entries()).find(([id])=>id!==e.pointerId)[1];
     const gap=p=>hypot(p[0]-other[0],p[1]-other[1]);
@@ -252,10 +306,11 @@ window.addEventListener('keydown',e=>{
   }
 });
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
-window.addEventListener('blur',()=>{keys.clear();touches.clear()});
-window.addEventListener('resize',()=>{cut=changed=true});
+window.addEventListener('blur',()=>{keys.clear();resetPointer()});
+window.addEventListener('focus',resetPointer);
+window.addEventListener('resize',()=>{resetPointer();cut=changed=true});
 document.addEventListener('visibilitychange',()=>{
-  syncAudio();prevTime=performance.now();cut=changed=true;
+  resetPointer();syncAudio();prevTime=performance.now();cut=changed=true;
 });
 canvas.addEventListener('webglcontextlost',event=>{
   event.preventDefault();statusBox.hidden=false;statusBox.textContent='Graphics interrupted. Restoring the forest…';
@@ -265,6 +320,7 @@ canvas.addEventListener('webglcontextrestored',()=>location.reload());
 function frame(now){
   const delta=max(.0001,(now-prevTime)/1000),dt=min(.071,delta);
   prevTime=now;
+  applyMotion();
   let forward=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
   let side=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
   const walking=side!==0||forward!==0;
@@ -303,7 +359,7 @@ function frame(now){
     if(!goal&&look.w<.002)look=null;
     else{
       const w=look.w*look.w*(3-2*look.w);
-      forwardDir=norm(lerp(forwardDir,norm(sub(look.at,eye)),w));
+      if(!look.free)forwardDir=norm(lerp(forwardDir,norm(sub(look.at,eye)),w));
       sight=fov*(1-look.narrow*w);
     }
     changed=true;
@@ -340,7 +396,7 @@ function frame(now){
       for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0,director.scene);
     }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed),director.scene);
     subframe++;changed=false;cut=false;
-    if(!statusBox.hidden&&!still&&!options.has('view'))document.body.classList.add('arrive');
+    if(!statusBox.hidden&&!still)document.body.classList.add('arrive');
     statusBox.hidden=true;
   }
   if(!still)requestAnimationFrame(frame);

@@ -2151,6 +2151,13 @@ function villageChapelInside(o){
   const ax=xi-.42,ay=F0+.3;
   box(ax,ay+.47,0,.7,.94,1.9,mul(oak,.8),WOOD);
   box(ax-.36,ay+.55,0,.02,.8,1.92,tint(0x5a1a1e),CLOTH);
+  aside(1898,()=>{
+    const p=(z,h)=>[ax-.372,ay+h,z];
+    face(p(-.95,.94),p(.95,.94),p(.95,.15),p(-.95,.15),[-1,0,0],tint(0x732035),BROCADE);
+    box(ax-.385,ay+.61,0,.025,.104,.167,agedGold,BRASS);
+    makersMark([ax-.4,ay+.61,0],Z,mul(Y,-1),.141);
+    chalice([ax-.14,ay+.962,.32]);
+  });
   box(ax-.365,ay+.88,0,.02,.12,1.92,tint(0x8a6a2a),CLOTH);
   for(const z of [-.5,0,.5])box(ax-.37,ay+.55,z,.02,.7,.08,tint(0x8a6a2a),CLOTH);
   box(ax,ay+.955,0,.76,.012,2.0,tint(0xcfc8b8),CLOTH);
