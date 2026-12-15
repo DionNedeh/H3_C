@@ -6,7 +6,7 @@ Follow the bats up the rain-soaked trail. Someone is watching from the left wind
 
 One eye opens. Then another. When the room goes quiet, follow the cold light to the barred door. Beyond it, the rain has stopped and the cabin has burned to the ground. Paths lead to a broken spire in a ring of standing stones, a black lake with a boathouse, an empty village with every window lit, a birch wood above a ravine, and a railway halt where no train comes.
 
-**Flashing imagery** — There are two brief red and monochrome effects. [Play without flashes](index.html?noflash) or add `?noflash` to the page address. The system reduced-motion preference also disables both effects and starts the scene paused. Press **P** to begin.
+**Flashing imagery warning** — The opening screen waits for you to choose **Enter without flashes** or **Enter with flashes**. Two brief red and monochrome flashes occur with flashes on. Lanterns and firelight flicker in both modes. The system reduced-motion preference and [`?noflash`](index.html?noflash) keep both red flashes off. The sound cues and door timing stay the same.
 
 Everything in the scene is generated in code when the page loads: the geometry, textures, foliage, rain and the ambient sound. There are no 3D models, image textures, audio files or libraries. The whole thing ships as one self-contained `index.html`.
 
@@ -25,15 +25,17 @@ If WebGL 2 isn't available, the page says so instead of showing the scene.
 | Click the scene | Capture the mouse; then move it to look around |
 | `Esc` | Let the mouse go |
 | Drag (one finger, or the mouse if it can't be captured) | Look around |
+| Drag the circle on a touchscreen | Walk, using a second finger to look around |
 | `W` `A` `S` `D` or arrow keys | Walk |
 | `Shift` (while walking) | Walk faster |
 | Mouse wheel or pinch | Zoom |
 | `E`, a click while the mouse is captured, or a tap without dragging | Reach for what's in front of you (the middle of the screen) |
 | `1` to `9` | Jump to a preset view after crossing to the far side |
-| `M` | Sound on / off |
+| `M` or the touchscreen sound button | Sound on / off |
 | `P` | Pause / resume |
 | `F` | Fullscreen |
 | `H` | Show / hide the controls overlay |
+| `I` | Hide / restore the interface during play |
 
 The first mouse click captures the pointer. After that, aim at an object and press **E** or click when its prompt appears. On a touchscreen, tap the object. Try the front door, the severed telephone, the sketch and the leather journal on the table. Move, look away, zoom or reach again to end a closer look. Turning the mouse takes over from the direction you are looking.
 
@@ -41,7 +43,9 @@ The front door opens as you approach. Once inside, you can move freely while the
 
 Once you cross, you can return through the ruin and leave by the front door. The clearing continues down the right side of the cabin. The woods past the fence stay out of reach.
 
-Sound starts off. Press **M** to hear the rain, wingbeats and the pulse inside the walls.
+Sound starts off. Press **M** to hear the rain, wingbeats and the pulse inside the walls. On a touchscreen, drag the circle at the lower left farther from its centre to walk faster. Lift your finger to stop.
+
+For a clean recording, press **I** after entering. This hides the opening tips, interaction prompts, direction marker, touch controls and messages. Press **I** again to restore guidance, or **H** to bring up the controls. The warning always appears before interactive play.
 
 ### Preset views
 
@@ -51,7 +55,7 @@ Walk through the back doorway to unlock **1–9**. The keys appear in **H** when
 | --- | --- |
 | `1`, `2`, `3` | Outside the cabin, on the trail and by the porch |
 | `4` | Inside, by the hearth |
-| `5` | The far side, at the foot of the ruin's back steps: the frost meadow and the path south with its lamps |
+| `5` | The broken crown of the Spire above the stone ring, seen from the ruin's back steps |
 | `6` | Out in the meadow, looking back at the ruin and the lit doorway in its back wall |
 | `7` | The end of the boathouse jetty on the Black Mere: the island's dead tree against the moon, both mirrored in the water |
 | `8` | The Hollow Village, on the entry lane: the green, its well and market cross, and the chapel tower |
@@ -66,7 +70,7 @@ Add these to the end of the page address:
 | Option | Effect |
 | --- | --- |
 | `?noflash` | Skip both red flashes and keep the door timing and cues. |
-| `?still` | Render one high-quality still frame instead of animating. Several jittered samples are averaged, with a slight depth of field. |
+| `?still` | Render a still of the opening view with no interface or flashing effects. Several jittered samples are averaged, with a slight depth of field. |
 | `?still&samples=24` | Sets the number of samples for a still (1–32, default 12). |
 
 Options can be combined, for example `index.html?still&samples=4`. Still mode renders the opening view at the window's size in CSS pixels and ignores the display's pixel ratio.
@@ -76,6 +80,7 @@ Options can be combined, for example `index.html?still&samples=4`. Still mode re
 - Voelori’s [liquid eye](https://github.com/DionNedeh/voelori.online/blob/main/client/public/assets/hero-eye-700.webp) inspired the fluted irises, drops and brass charms. The wall eyes grow in waves, blink, follow the player and appear in the mirror. The same shape is drawn in ink on the sketch and worked into the door bar, lamps and standing stones.
 - A flock circles the roof. Some bats sleep through your approach. Others drop from beams and lamp arms and take flight. Watch the moon and its reflection after you pass the first standing stones.
 - Iron scrollwork, thorny roses and a spired roof frame the porch. Inside, wine sits in a gilt chalice beside a leather journal. Three small enamel marks share the same dripping spiral. One is in the cabin and two are beyond the door.
+- Look for a note in the fold of the surveyor's sketch, clocks stopped at the same minute, and a crack through the bell high in the Spire. The ice along the Mere and ravine holds branching fractures and small pockets of air.
 
 - **The cabin:** rubble footing and piers, open-riser porch steps with handrails, timber cladding and split gable boards, boarded and curtained windows, a split-cedar shake roof with an exposed truss, a chimney, a rusted downspout and a porch lantern.
 - **The room:** board-lined walls on studs, tie beams and rafters under the roof, a loft over the front with a ladder, and a stone hearth whose stack rises into the chimney. On the table are an oil lamp, an enamel mug and an ink sketch of the clearing. There's a wall clock, a wall telephone with its cord cut, a tarnished mirror, curtains that stir in the draught, a woodbox, and a barred door at the back with cold light under it, which opens onto the far side.
@@ -109,6 +114,7 @@ Options can be combined, for example `index.html?still&samples=4`. Still mode re
 | `src/victorian.js` | Iron tracery, roses, chalices, journal, clock dial, damask and enamel inlays. |
 | `src/bats.js` | Instanced bat mesh, flight paths and roosts. |
 | `tests/ritual.mjs` | Headless logic checks for the door sequence, movement, inputs and flash settings. |
+| `tests/geometry.mjs` | Standalone page consistency, shared mesh geometry, doorway visibility and bounds for tilted scenery. |
 | `PLAN-FAR-SIDE.md` | The plan for the far side, in phases. |
 | `src/template.html` | Page shell: canvas, loading and error overlay, controls overlay, and the script load order. |
 | `src/geometry.js` | Seeded random numbers, vector and matrix helpers, material IDs and mesh builders (box, beam, tube and others). |
@@ -142,11 +148,12 @@ Edit the files in `src/`, then rebuild `index.html` from the repository root:
 ```sh
 node src/assemble.mjs
 node tests/ritual.mjs
+node tests/geometry.mjs
 ```
 
 This requires Node.js; it has been run with v22 and v24, on Windows as well. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone. On the way in it drops comments and indentation from the scripts and from the shaders inside them; names and strings are left alone, and the script prints the built size. There is no longer a size cap (`PLAN-FAR-SIDE.md`, section 10), but everything stays procedural.
 
-The test runs the gameplay scripts in Node with rendering stubbed out. It checks simulated mouse movement, close-up release, preset restrictions, the 160-eye sequence, pause, interaction rays, crossing in both directions and flash timing. Visual and performance checks need a WebGL 2 browser.
+The gameplay test runs the scripts in Node with rendering stubbed out. It checks the warning, simulated touch and mouse movement, interface visibility, close-up release, preset restrictions, the 160-eye sequence, pause, interaction rays, crossing in both directions and flash timing. The geometry test checks the built page against its sources and exercises the shared mesh and visibility code on small samples. Visual and performance checks need a WebGL 2 browser.
 
 The wall eyes use one indexed draw per visible room pass, including the mirror. The bats share a mesh and one instanced draw in the main view when in range. The two exposures use the existing display shader after temporal accumulation, so they need no extra render target.
 

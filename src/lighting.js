@@ -271,7 +271,12 @@ vec3 farSky(vec3 v){
   vec2 g=vec2(atan(v.x,-v.z)*180.,asin(clamp(v.y,-1.,1.))*180.);
   vec2 cell=floor(g),f=fract(g)-.5;
   float r=hash(cell);
-  float star=step(.988,r)*smoothstep(.09,.0,length(f-(vec2(hash(cell+7.1),hash(cell+3.3))-.5)*.6));
+  // Integrate the small stars over the pixel footprint, so a slow pan
+  // does not switch subpixel pinpoints on and off.
+  float spread=clamp(fwidth(g.y)*.45,.025,.38);
+  float radius=.053+.038*hash(cell+12.);
+  float gap=length(f-(vec2(hash(cell+7.1),hash(cell+3.3))-.5)*.6);
+  float star=step(.988,r)*(1.-smoothstep(0.,radius+spread,gap))*min(1.,.012/(radius*radius+spread*spread));
   c+=vec3(.75,.82,1.)*star*(.25+2.2*pow(hash(cell+1.7),6.))*smoothstep(.02,.25,h);
   float sheen=fb1(vec2(g.x*.004+clock*.0006,h*3.))*smoothstep(.1,.45,h)*(1.-smoothstep(.55,.95,h));
   c+=vec3(.05,.12,.11)*sheen*sheen*smoothstep(-.2,.6,-v.z);
@@ -279,10 +284,19 @@ vec3 farSky(vec3 v){
   c+=vec3(.2,.23,.29)*(.25*exp(-dist*2.6)+.6*exp(-dist*10.)+1.1*exp(-dist*30.));
   vec3 q=normalize(cross(farMoon,vec3(0.,1.,0.))),w=cross(q,farMoon);
   vec2 disc=vec2(dot(v,q),dot(v,w))/.042;
-  float face=1.-smoothstep(.97,1.,length(disc));
+  float edge=clamp(fwidth(length(disc)),.012,.12);
+  float face=m>0.?1.-smoothstep(1.-edge,1.+edge,length(disc)):0.;
   if(face>0.){
     float maria=fb(disc*2.3+4.)*.6+fb(disc*7.)*.4;
-    c=mix(c,vec3(1.2,1.28,1.36)*(.62+.5*maria)*(1.-.25*dot(disc,disc)),face);
+    // Oblique silver light on shallow impacts around the rim. Keep the
+    // centre clear for the slow change after the second exposure.
+    vec2 pits=disc*6.5;
+    vec4 cellNoise=nt(floor(pits)+36.);
+    vec2 bowl=fract(pits)-.5+(cellNoise.rg-.5)*.34;
+    float rim=length(bowl)-.05-.24*cellNoise.b;
+    float relief=(1.-smoothstep(0.,.07,abs(rim)))*(.32+bowl.y)-.24*(1.-smoothstep(-.1,.0,rim));
+    float lunar=.54+.62*maria+relief*cellNoise.a*(1.-smoothstep(.02,.06,edge));
+    c=mix(c,vec3(1.2,1.28,1.36)*lunar*(1.-.25*dot(disc,disc)),face);
     // A slow change in the moon after the second exposure. Visible in the Mere too.
     if(eclipse>0.){
       float r2=length(disc),a=atan(disc.y,disc.x);
@@ -368,6 +382,33 @@ vec3 bumpGrad(vec3 n,vec2 st,vec4 data,float strength){
   if(gl2>6.25)grad*=2.5*inversesqrt(gl2);
   return normalize(n-grad);
 }
+// Sawn timber, local coordinates in metres from the centre of growth.
+// Fade the annual lines together at grazing angles or long distances.
+vec3 endWood(vec2 st,vec3 base){
+  vec4 cut=texture(relief,vec3(st*2.,0.));
+  float r=length(st*vec2(1.,1.08));
+  float phase=r*470.+cut.r*1.85+cut.b*8.;
+  float detail=1.-smoothstep(.006,.016,fwidth(r));
+  float ring=smoothstep(.27,.98,cos(phase));
+  return base*(.77+.55*cut.r+detail*(.075-.31*ring));
+}
+// Patchy tarnish dulls the highlight as well as the pigment. Use world
+// scale on ironwork so small turned parts don't carry metre-wide rust.
+void metalFinish(inout vec3 base,inout float gloss,inout float spec,inout vec3 tint){
+  float patina=fb(uv*11.);
+  base*=.51+patina;
+  if(mat==11){
+    float oxide=smoothstep(.53,.78,patina);
+    base=mix(base,vec3(.048,.095,.071),oxide*.74);
+    gloss=mix(124.,27.,oxide);spec=2.4*(1.-.79*oxide);
+    tint=mix(vec3(1.14,.88,.48),vec3(1.),oxide);
+  }else if(mat==4){
+    float scale=fb1((P.xy+P.z*vec2(.49,.84))*8.);
+    float rust=smoothstep(.58,.78,scale*.67+patina*.33);
+    base=mix(base,vec3(.107,.032,.013)*(.56+.65*patina),rust*.69);
+    gloss=mix(94.,14.,rust);spec=1.08-.97*rust;
+  }else{gloss=103.;spec=1.119;}
+}
 `;
 // The room's own lights. The table lamp casts shadows from a six-face depth atlas, three
 // tiles across and two down. The hearth shines only through the mouth of its firebox.
@@ -404,7 +445,7 @@ float hearthMouth(vec3 p){
   vec3 d=p-hearthPos;
   float t=(2.25-hearthPos.x)/d.x;
   vec2 q=hearthPos.yz+d.yz*t;
-  return smoothstep(.04,-.04,abs(q.y-1.24)-.38)*smoothstep(.06,-.06,abs(q.x+3.565)-.385);
+  return (1.-smoothstep(-.04,.04,abs(q.y-1.24)-.38))*(1.-smoothstep(-.06,.06,abs(q.x+3.565)-.385));
 }
 `;
 
@@ -412,8 +453,9 @@ float hearthMouth(vec3 p){
 // zero discard statements so the GPU keeps full hardware Early-Z with the depth prepass.
 function buildFrontSceneFS(cutout){
   return `#version 300 es
-`+(cutout?vary:varyBase)+noiseGLSL+air+shadows+bumpGLSL+roomGLSL+`
+`+(cutout?vary:varyBase)+noiseGLSL+air+shadows+`
 uniform sampler2DArray relief;
+`+bumpGLSL+roomGLSL+`
 uniform sampler2D mirrorMap,props;
 uniform int mirrorMode;
 uniform vec2 pixel;
@@ -485,7 +527,7 @@ void main(){
     vec3 wn=normalize(vec3(ripple.x*.22,1.,ripple.y*.22));
     float fresnel=.072+.773*pow(1.-max(abs(v.y),0.),4.);
     vec2 reflUV=clamp(gl_FragCoord.xy*pixel+ripple*vec2(.025,.064),pixel,1.-pixel);
-    vec3 mirror=mirrorMode==2?mistColor(reflect(-v,wn))*.7:texture(mirrorMap,reflUV).rgb;
+    vec3 mirror=mirrorMode==1?texture(mirrorMap,reflUV).rgb:mistColor(reflect(-v,wn))*.7;
     float glint=pow(max(0.,dot(wn,normalize(moon+v))),160.)*.14;
     color=vec4(mix(C*.24,mirror,fresnel)+vec3(.5,.78,.95)*glint,1.);
     return;
@@ -552,6 +594,8 @@ void main(){
       float damp=1.-smoothstep(.25,1.05,reach);
       albedo*=1.-.38*damp;spec+=.24*damp;gloss+=28.*damp;
     }
+  }else if(mat==31){
+    albedo=endWood(uv,albedo);gloss=20.;spec=.074;
   }else if(mat==36||(mat==18&&uv.x<0.)){
     vec2 tiles=mat==36?uv*vec2(7.,4.):uv*vec2(3.3,5.);
     vec2 sampleAt=vec2(.003,.503)+.494*fract(tiles);
@@ -575,7 +619,7 @@ void main(){
     gloss=14.;spec=.04;
   }else if(mat==21){
     vec3 paper=texture(props,uv).rgb;
-    if(uv.x>.5&&distance(uv,vec2(.75,.25))>.121)paper=vec3(.31,.19,.112);
+    if(uv.x>.5&&distance(uv,vec2(.75,.25))>.228)paper=vec3(.31,.19,.112);
     albedo*=paper*paper*1.05;
     gloss=9.;spec=.03;
   }else if(mat==37){
@@ -588,15 +632,7 @@ void main(){
     gloss=148.;spec=3.1;
     specTint=vec3(1.18,.44,.48);
   }else if(mat==4||mat==11||mat==7){
-    gloss=103.;spec=mat==11?2.4:1.119;
-    float patina=fb(uv*11.);
-    albedo*=.51+patina;
-    if(mat==11){
-      float oxide=smoothstep(.53,.78,patina);
-      albedo=mix(albedo,vec3(.048,.095,.071),oxide*.74);
-      gloss=mix(124.,27.,oxide);spec*=1.-.79*oxide;
-      specTint=mix(vec3(1.14,.88,.48),vec3(1.),oxide);
-    }
+    metalFinish(albedo,gloss,spec,specTint);
   }
   bool inR=indoors(P);
   float front=smoothstep(-.21,.2,P.z);
@@ -629,7 +665,7 @@ void main(){
     lit+=cool*specTint*shine*spec*.51;
   }
   if(!vegetation)lit+=ambient*specTint*spec*max(.0,n.y)*(.025+edge*.15);
-  if(wood||mat==1||mat==9){
+  if(wood||mat==1||mat==9||mat==31){
     vec3 fill=normalize(vec3(-.71,.533,.327));
     float sheen=pow(max(0.,dot(n,normalize(fill+v))),38.);
     lit+=ao*vec3(.338,.561,.694)*(.055*sheen+albedo*max(dot(n,fill),0.)*.296)*(.32+.95*fb1(P.xy*1.076+P.z))*(inR?.05:1.);
@@ -767,6 +803,10 @@ void main(){
     albedo=mix(albedo,vec3(.036,.031,.027)*(.8+.4*fine),k.a);
     spec+=.1*k.a;gloss=mix(gloss,36.,k.a);
   }
+  // Break up the soft path mask with the same aggregate that casts the
+  // tiny relief shadows. Snow packs in the hollows between stones first.
+  albedo*=.72+.56*data.r;
+  frost=clamp(frost*(1.+.46*(.5-data.r)+.24*(fine-.5)),0.,1.);
   float pressed=farPrinted(P.xz);
   frost*=1.-pressed;albedo*=1.-.3*pressed;
   if(frost>.001){
@@ -776,7 +816,7 @@ void main(){
   }
   spec*=1.-.85*k.g;
   bool roomed=farIndoors(P);
-  vec3 ambient=vec3(.03,.04,.064)*(.55+.45*n.y)*(roomed?.12:1.);
+  vec3 ambient=vec3(.047,.061,.092)*(.55+.45*n.y)*(roomed?.12:1.);
   float ndl=dot(n,farMoon);
   vec3 lit=albedo*ambient;
   if(ndl>0.){
@@ -797,8 +837,9 @@ void main(){
 // Dedicated far-side mesh shader (region 1 meshes & kits).
 function buildFarMeshFS(cutout){
   return `#version 300 es
-`+(cutout?vary:varyBase)+noiseGLSL+air+bumpGLSL+farLightGLSL+`
+`+(cutout?vary:varyBase)+noiseGLSL+air+`
 uniform sampler2DArray relief;
+`+bumpGLSL+farLightGLSL+`
 uniform sampler2D mirrorMap,props;
 uniform int mirrorMode;
 uniform vec2 pixel;
@@ -838,11 +879,13 @@ vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,vec3 s
     albedo=mix(albedo,mix(vec3(.26,.29,.34),vec3(.4,.44,.5),snow)*(.85+.15*fb1(P.xz*21.)),clamp(frost*.6+snow*.4,0.,1.));
     gloss=mix(gloss,70.,frost);spec=mix(spec,.3,frost*.7);
   }
-  vec3 ambient=vec3(.03,.04,.064)*(.55+.45*n.y)*(roomed?.12:1.);
+  // Blue skylight and a low return off the snow keep the detail in the
+  // unlit faces of the tower, station and streets under the moon.
+  vec3 ambient=vec3(.047,.061,.092)*(.65+.35*n.y)*(roomed?.12:1.);
   float ndl=dot(n,farMoon);
   vec3 lit=albedo*ambient;
   if(vegetation||ndl>0.){
-    float lunar=visibility(farShadow,farShadowVP,P+Nw*.05,.00004,.00014);
+    float lunar=visibility(farShadow,farShadowVP,P+normalize(Nw)*.05,.00004,.00014);
     float hemi=vegetation?(.3+.6*abs(ndl)):ndl;
     vec3 moonlight=vec3(.5,.58,.76)*lunar;
     lit+=albedo*moonlight*hemi;
@@ -923,6 +966,8 @@ void main(){
       }
     }
     if(mat==3||mat==10||mat==9){gloss=53.;spec=.15+smoothstep(.22,.68,data.b)*.431;}
+  }else if(mat==31){
+    albedo=endWood(uv,albedo);gloss=20.;spec=.074;
   }else if(mat==36){
     vec2 tiles=uv*vec2(7.,4.);
     vec2 sampleAt=vec2(.003,.503)+.494*fract(tiles);
@@ -945,7 +990,7 @@ void main(){
     gloss=14.;spec=.04;
   }else if(mat==21){
     vec3 paper=texture(props,uv).rgb;
-    if(uv.x>.5&&distance(uv,vec2(.75,.25))>.121)paper=vec3(.31,.19,.112);
+    if(uv.x>.5&&distance(uv,vec2(.75,.25))>.228)paper=vec3(.31,.19,.112);
     albedo*=paper*paper*1.05;
     gloss=9.;spec=.03;
   }else if(mat==37){
@@ -959,15 +1004,7 @@ void main(){
     gloss=148.;spec=3.1;
     specTint=vec3(1.18,.44,.48);
   }else if(mat==4||mat==11||mat==7){
-    gloss=103.;spec=mat==11?2.4:1.119;
-    float patina=fb(uv*11.);
-    albedo*=.51+patina;
-    if(mat==11){
-      float oxide=smoothstep(.53,.78,patina);
-      albedo=mix(albedo,vec3(.048,.095,.071),oxide*.74);
-      gloss=mix(124.,27.,oxide);spec*=1.-.79*oxide;
-      specTint=mix(vec3(1.14,.88,.48),vec3(1.),oxide);
-    }
+    metalFinish(albedo,gloss,spec,specTint);
   }else if(mat==35){
     float up=uv.x,ar=uv.y;
     vec2 lq=vec2(ar*4.6,up*19.),lf=fract(lq);
@@ -998,8 +1035,22 @@ void main(){
     albedo*=(.55+.9*data.r)*(1.-.7*crack)*(.7+.6*fb1(uv*vec2(1.3,4.)));
     gloss=34.;spec=.11*(1.-crack);
   }else if(mat==28){
-    n=bump(n,fb1(P.xz*3.3+P.y)*.006);
-    gloss=190.;spec=1.6;
+    // Frozen sheets share continuous markings across the ice polygons.
+    // White veins on top, cloudy bubbles beneath and long flutes in falls.
+    vec2 plane=P.xz+P.y*vec2(.37,.81);
+    float flow=fb1(vec2((P.x-P.z*.73)*8.,P.y*.68));
+    float grain=fb1(plane*3.3);
+    vec2 st=plane*.173+vec2(.12*grain,.08*fb1(plane*.93));
+    vec2 cell=fract(st);
+    vec2 ice=textureGrad(props,.504+.492*cell,.492*dFdx(st),.492*dFdy(st)).rb;
+    vec2 border=min(cell,1.-cell);
+    float sheet=smoothstep(.39,.86,abs(n.y));
+    ice*=sheet*smoothstep(0.,.065,min(border.x,border.y))*(1.-smoothstep(8.,28.,dist));
+    float white=clamp(ice.x*.92+ice.y*.49,0.,1.);
+    float ridges=mix(flow,grain,sheet);
+    n=bump(n,ridges*.005+ice.x*.0006);
+    albedo=mix(albedo*(.72+.47*ridges),vec3(.54,.67,.74),white);
+    gloss=mix(190.,48.,white);spec=1.46-.98*white;
   }else if(mat==29){
     float run=fb1(vec2((P.x+P.z)*5.3,P.y*.6));
     float k=abs(fb(uv*4.1+P.y)-.5),crack=1.-smoothstep(.0,.012,k);
@@ -1079,7 +1130,11 @@ void main(){
     float grime=fb(P.xy*7.+P.z*3.),alpha=clamp(.24+.5*grime,0.,.86);
     vec3 r=reflect(-v,dot(n,v)>0.?n:-n);
     float fresnel=.04+.5*pow(1.-abs(dot(n,v)),5.);
-    vec3 c=farMist(C*(.45+.9*grime)/max(alpha,.05),P,-v,dist);
+    // Feathered rime on the old panes, with a clear pool over the light.
+    vec2 pane=vec2(P.x+P.z,P.y);
+    float frost=fb1(pane*vec2(25.,8.)+grime);
+    float fern=smoothstep(.59,.83,grime*.61+frost*.39);
+    vec3 c=farMist(C*(.69+1.16*grime)/max(alpha,.05)+vec3(.15,.2,.26)*fern,P,-v,dist);
     color=vec4(c*alpha+farMistColor(r)*fresnel*.5,alpha);return;
   }
   if(reflected==2&&P.z<-5.53)discard;
@@ -1100,8 +1155,8 @@ void main(){
     float x=fract(q.x*cols)-.5+.18*sin(q.y*19.+r*6.);
     float d=q.y-head;
     float trail=d>0.?exp(-d*6.)*.45:0.;
-    float bead=smoothstep(.16,.0,length(vec2(x,d*cols*.6)));
-    wet+=smoothstep(.22,.05,abs(x))*trail+bead;
+    float bead=1.-smoothstep(0.,.16,length(vec2(x,d*cols*.6)));
+    wet+=(1.-smoothstep(.05,.22,abs(x)))*trail+bead;
   }
   wet=min(wet,1.)*(.6+.4*stain);
   float alpha=clamp(.14+.4*grime+.22*stain+.18*wet,0.,.8);
@@ -1128,7 +1183,7 @@ void main(){
     if(glimpse>0.)c*=1.-.22*glimpse*beyond(id,bent,n)*(.55+.45*stain);
     if(ring.w>0.){
       float d=distance(P,ring.xyz);
-      float o=ring.w*(smoothstep(.016,0.,abs(d-.058))*.8+smoothstep(.06,0.,d)*.25)*(.7+.3*stain);
+      float o=ring.w*((1.-smoothstep(0.,.016,abs(d-.058)))*.8+(1.-smoothstep(0.,.06,d))*.25)*(.7+.3*stain);
       c=mix(c,mistColor(-v)*.6+C*fire*.1,o*.6);
       alpha=min(.97,alpha+.3*o);
     }
@@ -1351,7 +1406,6 @@ uniform sampler2D frame,depthMap,history,halfDepth,aoVolBlur;
 uniform float dread;
 uniform vec4 seamA,seamB,lampScreen;
 uniform vec3 depthK;
-uniform float depthScale;
 `+noiseGLSL+air+unpackHalfZGLSL(floatDepth)+`
 uniform vec4 farAirPos[12],farAirColor[12];
 uniform int farAirCount;
@@ -1470,19 +1524,23 @@ void main(){
     }
   }
   c*=1.022-(.28+.06*dread*(.5+.5*sin(clock*.9)))*dot(ndc,ndc);
-  c=film(max(c-.0032,vec3(0.))*.926);
+  // Let dark materials keep a little reflected colour above the black
+  // floor. The threshold is continuous across the portal.
+  c=film(max(c-.0021,vec3(0.))*.926);
   c=mix(vec3(dot(c,vec3(.22,.643,.137))),c,.826);
   c=pow(max(c,vec3(0.)),vec3(.45455));
   vec4 clip=previous*vec4(eye+p,1.);
   vec2 lastUV=clip.xy/clip.w*.5+.5;
   vec4 prior=texture(history,settle<0.?uv:lastUV);
-  float err=abs(clip.w*depthScale-prior.a);
-  float rate=(1.-smoothstep(.00053,.0021,err))*settle;
+  // One logarithmic depth scale on both sides of the door. The history
+  // threshold follows distance and accommodates an 8-bit alpha channel.
+  float err=abs(log2(1.+max(0.,clip.w))*.1-prior.a);
+  float rate=(1.-smoothstep(.0021,.006,err))*settle;
   float motion=smoothstep(.003,.054,length(lastUV-uv));
   rate*=1.-.74*motion*smoothstep(.06,.28,length(prior.rgb-c));
   if(any(greaterThan(abs(lastUV-.5),vec2(.5)))||clip.w<0.)rate=0.;
   if(settle<0.)rate=-settle;
-  frag=vec4(mix(c,prior.rgb,rate),min(z*depthScale,1.));
+  frag=vec4(mix(c,prior.rgb,rate),log2(1.+z)*.1);
 }`;
 }
 const displayFS=`#version 300 es

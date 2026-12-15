@@ -58,7 +58,7 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22, SHADOW_FIG=23,
       SEAM_RIFT=24, VAPOR=25,
       // The far side's own surfaces (PLAN-FAR-SIDE.md 6.3).
-      CHAR=26, LAMP=27, ICE=28, PLASTER=29, SLATE=30,
+      CHAR=26, LAMP=27, ICE=28, PLASTER=29, SLATE=30, END_GRAIN=31,
       BROCADE=36, ENAMEL=37, GARNET=38;
 let closedDepth=0;
 class Stream {
@@ -329,8 +329,11 @@ function block(p,u,v,w,col,m=WOOD){
   face(A,B,C,D,mul(norm(w),-1),col,m,x,y,s+1,t);
   face(D,C,G,H,norm(v),col,m,x,z,s,t+3);
   face(A,B,F,E,mul(norm(v),-1),col,m,x,z,s,t+2);
-  face(A,D,H,E,mul(norm(u),-1),mul(col,.83),m,y,z,s,t+.7);
-  face(B,C,G,F,norm(u),mul(col,.83),m,y,z,s,t+.2);
+  // Both sawn ends share the same pith, usually off-centre on a plank.
+  const end=m===WOOD?END_GRAIN:m;
+  const U=m===WOOD?(s-4)*.035-y*.5:s,T=m===WOOD?(t-4)*.035-z*.5:t;
+  face(A,D,H,E,mul(norm(u),-1),mul(col,.83),end,y,z,U,m===WOOD?T:T+.7);
+  face(B,C,G,F,norm(u),mul(col,.83),end,y,z,U,m===WOOD?T:T+.2);
   closedDepth--;
 }
 function box(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m)}
@@ -348,21 +351,28 @@ function tube(a,b,ra,rb,col,mat=BARK,K=7,caps=false,angle=0){
   const delta=(ra-rb)/max(.0001,l),s=rnd(0,9),t=rnd(0,9);
   const isClosed=caps;
   if(isClosed)closedDepth++;
-  let p,q,n;
+  const end=mat===WOOD||mat===BARK?END_GRAIN:mat;
+  let p,q,n,px,py;
   for(let i=0;i<=K;i++){
-    let f=i*TAU/K+angle,r=add(mul(x,cos(f)),mul(y,sin(f)));
+    let f=i*TAU/K+angle,rx=cos(f),ry=sin(f),r=add(mul(x,rx),mul(y,ry));
     let a1=at(a,r,ra),b1=at(b,r,rb),n1=norm(at(r,d,delta));
     if(i){
-      let v=t+ra*TAU*i/K,w=t+ra*TAU*(i-1)/K;
-      V(p,n,s,w,col,mat);V(q,n,s+l,w,col,mat);V(b1,n1,s+l,v,col,mat);
-      V(p,n,s,w,col,mat);V(b1,n1,s+l,v,col,mat);V(a1,n1,s,v,col,mat);
+      const circumference=(ra||rb)*TAU;
+      let v=t+circumference*i/K,w=t+circumference*(i-1)/K;
+      if(rb){V(p,n,s,w,col,mat);V(q,n,s+l,w,col,mat);V(b1,n1,s+l,v,col,mat)}
+      if(ra){V(p,n,s,w,col,mat);V(b1,n1,s+l,v,col,mat);V(a1,n1,s,v,col,mat)}
       if(caps){
-        let back=mul(d,-1);
-        V(a,back,.5,.5,col,mat);V(p,back,0,0,col,mat);V(a1,back,0,1,col,mat);
-        V(b,d,.5,.5,col,mat);V(b1,d,0,1,col,mat);V(q,d,0,0,col,mat);
+        // Continuous planar UVs across the cap, in metres like the sides.
+        const back=mul(d,-1),u0=end===END_GRAIN?0:s,v0=end===END_GRAIN?0:t;
+        if(ra){
+          V(a,back,u0,v0,col,end);V(p,back,u0+ra*px,v0+ra*py,col,end);V(a1,back,u0+ra*rx,v0+ra*ry,col,end);
+        }
+        if(rb){
+          V(b,d,u0,v0,col,end);V(b1,d,u0+rb*rx,v0+rb*ry,col,end);V(q,d,u0+rb*px,v0+rb*py,col,end);
+        }
       }
     }
-    p=a1;q=b1;n=n1;
+    p=a1;q=b1;n=n1;px=rx;py=ry;
   }
   if(isClosed)closedDepth--;
 }
@@ -381,7 +391,10 @@ function lump(p,r,col,mat=ROCK,k=9,bands=6,jag=.08){
     }
     if(last)for(let i=0;i<k;i++){
       const l=(i+1)%k;
-      for(let tri of [[last[i],row[i],last[l]],[last[l],row[i],row[l]]]){
+      // At either pole a whole ring collapses to a point. Keep the fan
+      // triangle only, preserving the same random sequence for every prop.
+      for(let side=j===1?1:0;side<(j===bands?1:2);side++){
+        let tri=side?[last[l],row[i],row[l]]:[last[i],row[i],last[l]];
         let normal=norm(cross(sub(tri[1][0],tri[0][0]),sub(tri[2][0],tri[0][0])));
         if(dot(normal,tri[1][1])<0){normal=mul(normal,-1);tri=[tri[0],tri[2],tri[1]]}
         for(const [q,n] of tri) V(q,norm(lerp(n,normal,min(.94,jag*4))),q[0]+q[1]*.3,q[2]+q[1]*.75,col,mat);
@@ -435,8 +448,8 @@ function lathe(o,profile,k,col,m=IRON){
       const a0=i/k*TAU,a1=(i+1)/k*TAU,u0=i/k,u1=(i+1)/k;
       const p0=ring(r0,y0,a0),p1=ring(r0,y0,a1),p2=ring(r1,y1,a1),p3=ring(r1,y1,a0);
       const n0=n(a0),n1=n(a1);
-      V(p0,n0,u0,j,col,m);V(p2,n1,u1,j+1,col,m);V(p1,n1,u1,j,col,m);
-      V(p0,n0,u0,j,col,m);V(p3,n0,u0,j+1,col,m);V(p2,n1,u1,j+1,col,m);
+      if(r0){V(p0,n0,u0,j,col,m);V(p2,n1,u1,j+1,col,m);V(p1,n1,u1,j,col,m)}
+      if(r1){V(p0,n0,u0,j,col,m);V(p3,n0,u0,j+1,col,m);V(p2,n1,u1,j+1,col,m)}
     }
   }
   closedDepth--;

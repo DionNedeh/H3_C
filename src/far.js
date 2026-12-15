@@ -90,7 +90,21 @@ function farPlace(kit,x,z,{y,turn=0,scale=1,lean=[0,0]}={}){
     r[0][0]*sx,r[0][1]*sy,r[0][2]*sz,x,
     r[1][0]*sx,r[1][1]*sy,r[1][2]*sz,y,
     r[2][0]*sx,r[2][1]*sy,r[2][2]*sz,z]);
-  kit.places.push({x,y,z,rows,size:max(sx,sy,sz)});
+  kit.places.push({x,y,z,rows});
+}
+// Transform a local box through the instance's actual tilt and scale once
+// at build time. A leaning crown can exceed the trunk's horizontal reach.
+function includePlacement(cell,{lo,hi},rows){
+  for(let i=0;i<3;i++){
+    let low=rows[i*4+3],high=low;
+    for(let j=0;j<3;j++){
+      const k=rows[i*4+j];
+      low+=k*(k<0?hi[j]:lo[j]);
+      high+=k*(k<0?lo[j]:hi[j]);
+    }
+    cell.lo[i]=min(cell.lo[i],low);
+    cell.hi[i]=max(cell.hi[i],high);
+  }
 }
 // A steady lamp. The 12 nearest to the eye light the scene; gain may change later.
 function farLight(p,color,radius=10){
@@ -272,10 +286,12 @@ function farBuild(){
       lod.stream=batch=new BoundStream();
       aside(farSeed('kit'+kit.index),()=>lod.build(i));
     });
-    // The kit's reach from its own origin, for the cells' boxes.
-    const {lo,hi}=kit.lods[0].stream;
-    kit.reach=max(hypot(lo[0],lo[2]),hypot(hi[0],hi[2]),hypot(lo[0],hi[2]),hypot(hi[0],lo[2]));
-    kit.low=lo[1];kit.high=hi[1];
+    // Include silhouettes of the distant meshes as well as the near one.
+    const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+    for(const {stream} of kit.lods)for(let a=0;a<3;a++){
+      lo[a]=min(lo[a],stream.lo[a]);hi[a]=max(hi[a],stream.hi[a]);
+    }
+    kit.bounds={lo,hi};
   }
   batch=saved;
   // Colliders and floors sorted into 8 m cells for quick lookup.
@@ -409,7 +425,9 @@ function farFrustum(m){
 function farThroughDoor(eye){
   const c=[[PORTAL.x0,PORTAL.y0],[PORTAL.x1,PORTAL.y0],[PORTAL.x1,PORTAL.y1],[PORTAL.x0,PORTAL.y1]].map(([x,y])=>[x,y,PORTAL.z]);
   const s=eye[2]>PORTAL.z?-1:1;
-  const mid=[(PORTAL.x0+PORTAL.x1)/2,(PORTAL.y0+PORTAL.y1)/2,PORTAL.z+s];
+  // A test point a metre beyond the sill can be OUTSIDE the projected
+  // opening at oblique angles. Its actual centre stays inside every edge.
+  const mid=[(PORTAL.x0+PORTAL.x1)/2,(PORTAL.y0+PORTAL.y1)/2,PORTAL.z];
   const planes=[[0,0,s,-s*PORTAL.z]];
   for(let i=0;i<4;i++){
     let n=cross(sub(c[i],eye),sub(c[(i+1)%4],eye));
@@ -425,7 +443,7 @@ function farThroughDoor(eye){
 function farThroughWater(eye,[x0,x1,z0,z1],y){
   const e=[eye[0],2*y-eye[1],eye[2]];
   if(e[1]>y-.02)return [];
-  const c=[[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]],mid=[(x0+x1)/2,y+.01,(z0+z1)/2];
+  const c=[[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]],mid=[(x0+x1)/2,y,(z0+z1)/2];
   const planes=[[0,1,0,-(y-.05)]];
   for(let i=0;i<4;i++){
     let n=cross(sub(c[i],e),sub(c[(i+1)%4],e));
@@ -572,7 +590,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   const cells=[...far.tiles.cells.values()],glassCells=[...far.glassTiles.cells.values()];
   for(const c of [...cells,...glassCells])c.stream.upload(gl);
   // Kits: each level of detail shares the kit's instance buffer. The copies are sorted by
-  // 32 m cell along a Z-order curve, so every square block of cells is one run of the
+  // 16 m cell along a Z-order curve, so every square block of cells is one run of the
   // buffer, and a quadtree over the cells finds the largest blocks that lie wholly in view
   // at one level of detail: each such block is one draw, and runs that meet are joined.
   // Every copy still shows at the level its own cell's distance picks, as cell by cell.
@@ -591,9 +609,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       const cell={key,first:k,count:list.length,lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity],kids:null};
       for(const pl of list){
         data.set(pl.rows,k*12);k++;
-        const r=kit.reach*pl.size;
-        cell.lo=[min(cell.lo[0],pl.x-r),min(cell.lo[1],pl.y+min(0,kit.low*pl.size)-r*.2),min(cell.lo[2],pl.z-r)];
-        cell.hi=[max(cell.hi[0],pl.x+r),max(cell.hi[1],pl.y+kit.high*pl.size+.2),max(cell.hi[2],pl.z+r)];
+        includePlacement(cell,kit.bounds,pl.rows);
       }
       nodes.push(cell);
     }
@@ -710,6 +726,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     if(!shadowMap){const size=min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE));shadowMap=target(size,size,true)}
     shadowAt=center;
     shadowVP=product(ortho(66,50,1,900),view(at(center,farMoon,420),center));
+    // Keep the shadow texel grid fixed in world space when the map recentres.
+    for(const i of [12,13])shadowVP[i]=Math.round(shadowVP[i]*shadowMap.w*.5)*2/shadowMap.w;
     gl.bindFramebuffer(gl.FRAMEBUFFER,shadowMap.buffer);gl.viewport(0,0,shadowMap.w,shadowMap.h);
     // Without the depth test nothing is written to the map, and the frame before left it off.
     gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -727,7 +745,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   const airPos=new Float32Array(48),airColor=new Float32Array(48);
   const roomLo=new Float32Array(12).fill(1e5),roomHi=new Float32Array(12).fill(1e5);
   const bounds=[FIELD.x0,FIELD.z0,1/FIELD.size,1/FIELD.size];
-  function uniforms(eye,forward,fallbackShadow,planes,mirrorPlanes){
+  const unlit={farMoon,farAirCount:0,'farAirPos[0]':airPos,'farAirColor[0]':airColor};
+  function uniforms(eye,forward,planes,mirrorPlanes){
     const inAny=(lo,hi)=>!planes||!farOutside(planes,lo,hi)||(mirrorPlanes&&!farOutside(mirrorPlanes,lo,hi));
     const lights=[];
     for(let i=0;i<far.lights.length;i++){
@@ -765,7 +784,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     roomLo.fill(1e5);roomHi.fill(1e5);
     for(let i=0;i<rooms.length;i++){roomLo.set(rooms[i][1].lo,i*3);roomHi.set(rooms[i][1].hi,i*3)}
     return {farMoon,farCover:coverMap,farBounds:bounds,farHeight:heightMap,
-      farShadow:shadowMap?shadowMap.depth:fallbackShadow,farShadowVP:shadowVP||ident,
+      farShadow:shadowMap.depth,farShadowVP:shadowVP,
       farLightCount:lights.length,farRoomCount:rooms.length,farAirCount:airCount,
       'farLightPos[0]':lightPos,'farLightColor[0]':lightColor,
       'farAirPos[0]':airPos,'farAirColor[0]':airColor,
@@ -885,5 +904,5 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     bake(center);
     return true;
   }
-  return {uniforms,plan,drawOpaque,drawGlass,follow};
+  return {uniforms,unlit,plan,drawOpaque,drawGlass,follow};
 }

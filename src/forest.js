@@ -26,11 +26,15 @@ function land(){
   let xs=[],zs=[];
   for(let x=-63;x<=63;) {xs.push(x);x+=abs(x)<8?.094:abs(x)<14?.26:1.25}
   for(let z=-66;z<=46;) {zs.push(z);z+=(z>-2&&z<15)?.097:z>-9?.34:1.21}
-  let row;
+  // Keep a temporary copy of the sampled heights while dressing the trail.
+  // A second ground() lookup misses the coarse triangles on the outer banks.
+  const heights=new Float32Array(xs.length*zs.length);
+  let row,index=0;
   for(let z of zs){
     let line=[];
     for(let x of xs){
       let y=ground(x,z),n=norm([ground(x-.058,z)-ground(x+.058,z),.116,ground(x,z-.058)-ground(x,z+.058)]);
+      heights[index++]=y;
       let k=smooth(1.1,2.68,road(x,z));
       let c=lerp(tint(0x665342),tint(0x424126),k);
       line.push([[x,y,z],n,mul(c,(.89+.22*noise(x*2,z*2))*mix(.46,1,smooth(-.015,.113,y)))]);
@@ -42,6 +46,21 @@ function land(){
   }
   batch=pond;
   face([-12,0,-5],[-12,0,19],[13,0,19],[13,0,-5],Y,tint(0x21201a),WATER);
+  function cell(grid,q){
+    let lo=0,hi=grid.length-1;
+    while(hi-lo>1){
+      const m=(lo+hi)>>1;
+      if(grid[m]>q)hi=m;else lo=m;
+    }
+    return lo;
+  }
+  return (x,z)=>{
+    const i=cell(xs,x),j=cell(zs,z),stride=xs.length,k=i+stride*j;
+    const u=(x-xs[i])/(xs[i+1]-xs[i]),v=(z-zs[j])/(zs[j+1]-zs[j]);
+    const a=heights[k+1],b=heights[k+stride];
+    return u+v<=1 ? heights[k]*(1-u-v)+a*u+b*v
+                  : heights[k+stride+1]*(u+v-1)+a*(1-v)+b*(1-u);
+  };
 }
 function card(a,b,span,col,m,normal,skew=1){
   const u=mul(span,.5),v=mul(u,skew);
@@ -178,6 +197,32 @@ function treeLine(){
 
 // Where each fence post stands, and the last rail ends, for walking and for the fence behind the viewer.
 const fencePosts=[],fenceTail={};
+function railPost(a,b,side,index){
+  const col=mul(oak,rnd(.41,.707)),roll=rnd(-.25,.25);
+  beam(a,b,.135,.156,col,WOOD,X,roll);
+  // A rain-shedding bevel, and a band of iron at a few of the old joints.
+  // Work in the actual tilted, twisted frame of the split post.
+  aside(4516+index*19+side,()=>{
+    const axis=norm(sub(b,a)),z=norm(cross(axis,X)),x=cross(z,axis);
+    const along=at(mul(x,cos(roll)),z,-sin(roll)),across=cross(axis,along);
+    const p=(dx,dz,h)=>at(at(at(b,along,dx),across,dz),axis,h);
+    const pitch=rnd(-.04,.04);
+    const corners=[[-1,-1],[1,-1],[1,1],[-1,1]];
+    const base=corners.map(([i,j])=>p(i*.0675,j*.078,-.002));
+    const end=corners.map(([i,j])=>p(i*.046,j*.055,.063+i*pitch));
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4;
+      const n=norm(cross(sub(base[j],base[i]),sub(end[i],base[i])));
+      face(base[i],end[i],end[j],base[j],n,mul(col,.82),WOOD,.067,.15);
+    }
+    face(...end,norm(at(axis,along,-pitch/.046)),mul(col,.62),WOOD,.092,.11);
+    if((index+side)%3===0){
+      beam(lerp(a,b,.921),lerp(a,b,.964),.147,.168,rust,IRON,X,roll);
+      const q=at(lerp(a,b,.943),along,-side*.07);
+      tube(q,at(q,along,-side*.013),.017,.012,steel,IRON,6,true);
+    }
+  });
+}
 function splitRail(){
   batch=solid;
   fencePosts.length=0;
@@ -186,7 +231,7 @@ function splitRail(){
     for(let i=0;i<6;i++){
       let z=3.489+i*1.724, x=trail(z)+d*(2.744+.18*i)+rnd(-.225,.225);
       let a=[x,ground(x,z)-.22,z],b=add(a,[rnd(-.21,.185),rnd(1.058,1.45),rnd(-.164,.164)]);
-      beam(a,b,.135,.156,mul(oak,rnd(.41,.707)),WOOD,X,rnd(-.25,.25));
+      railPost(a,b,d,i);
       for(let j=0;j<2;j++){
         let u=lerp(a,b,j?.821:.504);u[0]-=d*.091;
         if(i>0){
@@ -201,7 +246,24 @@ function splitRail(){
     fenceTail[d]=last;
   }
 }
-function brush(){
+// A curled beech leaf. Its stem and two tips tuck into the rendered soil,
+// while the crease catches a fine glint of light on the way up the trail.
+function fallenLeaf(x,z,r,d,surface){
+  const col=mul(pick([tint(0x885528),tint(0x8b642e),tint(0x4b301d),tint(0x5d472c)]),rnd(.62,1.114));
+  const side=cross(Y,d);
+  function contact(u,v,h){
+    const p=at(at([x,0,z],d,u*r),side,v*r);
+    p[1]=surface(p[0],p[2])+.003+r*h;
+    return p;
+  }
+  const a=contact(0,0,0),b=contact(1.68,0,.045),mid=contact(.81,0,.23);
+  for(const k of [-1,1]){
+    const tip=contact(.81,.48*k,0),n=norm(at(Y,side,k*.47));
+    V(a,n,0,0,mul(col,.51),LEAF);V(mid,n,.5,.6,col,LEAF);V(tip,n,.5,1,col,LEAF);
+    V(mid,n,.5,.6,col,LEAF);V(b,n,1,0,mul(col,.73),LEAF);V(tip,n,.5,1,col,LEAF);
+  }
+}
+function brush(surface){
   seed=5977;
   // Soil litter and dry beech leaves.
   batch=solid;
@@ -212,14 +274,7 @@ function brush(){
     const n=dir(rnd(0,TAU));
     if(i%4===0){
       lump([x,h,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
-    }else{
-      let a=[x,h+.024,z],b=at(a,n,r*1.68),axis=cross(Y,n);
-      let col=mul(pick([tint(0x885528),tint(0x8b642e),tint(0x4b301d),tint(0x5d472c)]),rnd(.62,1.114));
-      let w=mul(axis,.48*r),mid=at(lerp(a,b,.5),Y,.37*r);
-      for(let k of [-1,1]){
-        V(a,Y,0,0,col,LEAF);V(b,Y,1,0,col,LEAF);V(at(mid,w,k),norm(at(Y,axis,k*.516)),.5,1,col,LEAF);
-      }
-    }
+    }else fallenLeaf(x,z,r,n,surface);
   }
   for(let i=0;i<269;i++){
     let z=rnd(-6.16,11.827),x=trail(max(3,z))+pick([-1,1])*rnd(2.127,10);
@@ -242,6 +297,7 @@ function brush(){
       }
     }else for(let j=0;j<7;j++){
       let a=rnd(0,TAU),p=at(base,dir(a),rnd(0,.165));
+      p[1]=surface(p[0],p[2])-.018;
       let L=size*rnd(.421,1.231),u=dir(a+1.571),v=norm(dir(a,1.226)),q=at(p,dir(a,rnd(.784,2.317)),L*.604),w=rnd(.004,.024);
       V(at(p,u,-w),v,0,0,mul(col,.221),GRASS);V(at(p,u,w),v,1,0,mul(col,.26),GRASS);V(q,Y,.5,1,col,GRASS);
     }
@@ -289,7 +345,7 @@ function rearFence(){
     for(let i=6;i<11;i++){
       let z=3.489+i*1.724, x=trail(z)+d*(2.744+.18*min(i,7))+rnd(-.225,.225);
       let a=[x,ground(x,z)-.22,z],b=add(a,[rnd(-.21,.185),rnd(1.058,1.45),rnd(-.164,.164)]);
-      beam(a,b,.135,.156,mul(oak,rnd(.41,.707)),WOOD,X,rnd(-.25,.25));
+      railPost(a,b,d,i);
       for(let j=0;j<2;j++){
         let u=lerp(a,b,j?.821:.504);u[0]-=d*.091;
         if(i!==8||!j||d>0)beam(lerp(last[j],u,-.086),lerp(last[j],u,1.084),rnd(.108,.143),.069,mul(oak,rnd(.393,.617)),WOOD,Y,rnd(-.146,.103));
@@ -300,7 +356,7 @@ function rearFence(){
   }
 }
 // Ground cover behind the trail head: litter, moss rocks, grass and sprigs, thinner than in front.
-function rearBrush(){
+function rearBrush(surface){
   seed=62417;
   batch=solid;
   for(let i=0;i<1600;i++){
@@ -309,12 +365,7 @@ function rearBrush(){
     let h=ground(x,z);if(h<0)continue;
     const n=dir(rnd(0,TAU));
     if(i%4===0)lump([x,h,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
-    else{
-      let a=[x,h+.024,z],b=at(a,n,r*1.68),axis=cross(Y,n);
-      let col=mul(pick([tint(0x885528),tint(0x8b642e),tint(0x4b301d),tint(0x5d472c)]),rnd(.62,1.114));
-      let w=mul(axis,.48*r),mid=at(lerp(a,b,.5),Y,.37*r);
-      for(let k of [-1,1]){V(a,Y,0,0,col,LEAF);V(b,Y,1,0,col,LEAF);V(at(mid,w,k),norm(at(Y,axis,k*.516)),.5,1,col,LEAF)}
-    }
+    else fallenLeaf(x,z,r,n,surface);
   }
   for(let i=0;i<130;i++){
     let z=rnd(13.3,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
@@ -331,6 +382,7 @@ function rearBrush(){
     let base=[x,h-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
     for(let j=0;j<7;j++){
       let a=rnd(0,TAU),p=at(base,dir(a),rnd(0,.165));
+      p[1]=surface(p[0],p[2])-.018;
       let L=size*rnd(.421,1.231),u=dir(a+1.571),v=norm(dir(a,1.226)),q=at(p,dir(a,rnd(.784,2.317)),L*.604),w=rnd(.004,.024);
       V(at(p,u,-w),v,0,0,mul(col,.221),GRASS);V(at(p,u,w),v,1,0,mul(col,.26),GRASS);V(q,Y,.5,1,col,GRASS);
     }
@@ -344,4 +396,8 @@ function rearBrush(){
     }
   }
 }
-function forest(){land();treeLine();splitRail();brush();aside(seed,()=>{rearForest();rearFence();rearBrush()})}
+function forest(){
+  const surface=land();
+  treeLine();splitRail();brush(surface);
+  aside(seed,()=>{rearForest();rearFence();rearBrush(surface)});
+}

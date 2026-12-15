@@ -67,7 +67,7 @@ function guidance({eye,forward,fov,aspect},barredMoved){
   }else if(sealed()&&touchables.door(eye,forward)<=REACH)msg='The door has sealed shut';
   if(!msg&&!action&&t<viewNoticeUntil)msg='The far side  ·  Views 1 – 9 unlocked';
   if(paused)msg='Paused  ·  P to resume';
-  const hidden=still||!help.hidden;
+  const hidden=!entered||!help.hidden;
   const hidePrompt=hidden||!action||paused,hideHint=hidden||!msg;
   if(promptBox.hidden!==hidePrompt)promptBox.hidden=hidePrompt;
   if(action&&promptBox.lastElementChild.textContent!==action)promptBox.lastElementChild.textContent=action;

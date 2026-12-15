@@ -124,19 +124,31 @@ void main(){
   // vitreous black pupil. The highlight stays fixed as the iris tracks.
   vec2 g=q-gaze;
   float a=atan(g.y,g.x),d=length(g);
-  float fiber=.5+.5*sin(a*83.+sin(a*25.)*3.+d*24.);
+  // Filter the finest iris fibres as the eye shrinks on screen. Use
+  // local footprint rather than the discontinuous angle at the seam.
+  float footprint=max(length(dFdx(g)),length(dFdy(g)));
+  float fine=1.-smoothstep(.018,.048,footprint);
+  float fiber=.5+.5*fine*sin(a*83.+sin(a*25.)*3.+d*24.);
   float flute=.5+.5*cos(a*25.+.42*sin(7.*a+seed));
   float pupil=.19+.021*sin(clock*1.9+seed)+.041*flute;
   float iris=d-.011*flute;
   vec3 white=vec3(.52,.34,.24)*(.32+.65*h)*smoothstep(.015,.19,-seam);
   white*=.68+.32*smoothstep(-.08,.12,-y);
-  white.gb*=1.-.79*band(sin(47.*y+sin(x*28.+seed)+x*8.),.14);
+  float vessels=sin(47.*y+sin(x*28.+seed)+x*8.);
+  float stem=band(vessels,.14);
+  float twig=band(vessels+.57*sin(34.*x+8.*y),.088);
+  white.gb*=1.-fine*max(.79*stem,.58*twig)*smoothstep(.36,.68,d);
   vec3 lens=mix(vec3(.017,.32,.36),vec3(.31,.019,.19),smoothstep(.18,.35,iris));
   lens*=.3+fiber*.83+flute*.43;
   lens+=vec3(.56,.044,.018)*band(d-.36,.028);
   lens+=vec3(.28,.74,.71)*band(d-pupil,.017);
   lens*=smoothstep(pupil-.016,pupil+.003,d)*(1.-smoothstep(.36,.407,d));
   vec3 ball=mix(lens,white,smoothstep(.411,.43,d));
+  // The upper lid shades the globe. A slim wet edge catches the light
+  // under it, and the lower tear meniscus reflects the table lamp.
+  ball*=.5+.5*smoothstep(.015,.24,lid-y);
+  ball+=vec3(.13,.22,.23)*band(y-.61*lid+.09*x,.016)*smoothstep(.07,.31,lid)*fine;
+  ball+=vec3(.54,.28,.14)*band(y+lid-.068,.012)*band(x-.18,.6)*fine;
   ball+=vec3(1.55,1.41,1.14)*band(length(g-vec2(-.104,.109)),.045);
   ball+=vec3(.52,.43,.4)*band(length(g-vec2(-.155,.062)),.016);
   c=mix(c,ball,1.-smoothstep(-.055,-.026,seam));

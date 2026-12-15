@@ -2,45 +2,112 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>The Walls Grew Eyes · Voelori</title>
 <style>
 * {box-sizing:border-box}
 body {margin:0;background:#060c10;color:#adb8b9;font:14px/1.6 system-ui;overflow:hidden}
 canvas {width:100vw;height:100dvh;display:block;touch-action:none;cursor:pointer}
-#status {position:absolute;inset:0;display:grid;align-content:center;justify-content:center;white-space:pre-wrap;background:#060c10;overflow:auto;padding:6vmin}
+#threshold{position:fixed;inset:0;display:flex;align-items:safe center;overflow:auto;padding:6vh 6vw;color:#f4e8d2;background:linear-gradient(90deg,#09070bfc,#100c10eb 19%,#0c0a10be 33%,#09090d1a 62%),linear-gradient(0deg,#06040887,transparent 40%);font-family:Georgia,serif}
+#threshold section{width:min(35vw,490px);min-width:305px;text-shadow:0 2px 10px #070407}
+.imprint{display:flex;gap:1em;align-items:center;color:#e5bb86;font-size:clamp(12px,1vw,16px);letter-spacing:.46em;text-transform:uppercase}
+.imprint svg{width:4em;overflow:visible}
+h1{font-size:clamp(55px,5.9vw,99px);font-weight:400;letter-spacing:-.04em;line-height:.98;margin:.38em 0 .5em}
+h1 i{display:block;font-weight:400;color:#e6c69d}
+#warning{border-top:1px solid #c9a57675;position:relative;padding-top:1.6em}
+#warning:before{content:"";position:absolute;top:-4px;left:1px;width:7px;height:7px;background:#bf875b;transform:rotate(45deg)}
+#warning h2{font:normal clamp(13px,1.02vw,16px) Georgia,serif;text-transform:uppercase;letter-spacing:.135em;margin:0;color:#efc28f}
+#warning p,#status{font:clamp(14px,1.05vw,17px)/1.55 system-ui;margin:.65em 0 1.55em;max-width:37ch;color:#e6dcd1}
+#status{white-space:pre-wrap;overflow-wrap:anywhere}
+#choices{display:flex;gap:.66em;flex-wrap:wrap}
+#choices button{flex:1 0 max-content;min-height:48px;border:1px solid #c69d6d;padding:.76em .7em;background:#230f16e6;color:#f9e7cb;font:clamp(15px,1.14vw,19px) Georgia,serif;cursor:pointer;white-space:normal}
+@media(max-width:460px){#choices{flex-direction:column}#choices button{flex-basis:auto}}
+#choices button:hover,#choices button:focus-visible{background:#f0d7b4;color:#250912;outline:1px solid #351b1b;outline-offset:-5px}
+#choices button:focus-visible{box-shadow:0 0 0 2px #140d0d,0 0 0 4px #f4d3a6}
+@media(max-width:880px),(max-aspect-ratio:1/1){
+  #threshold{align-items:safe end;background:linear-gradient(0deg,#090709 4%,#09070aeb 37%,#0a070c66 79%,transparent)}
+  #threshold section{width:100%;min-width:0;max-width:425px}
+  h1{font-size:clamp(44px,10vw,64px)}
+}
+@media(max-height:520px){
+  #threshold{padding-block:18px;background:linear-gradient(90deg,#09070bfa,#09070ad9 46%,#09070a55)}
+  #threshold section{width:min(100%,440px);min-width:0}
+  h1{font-size:clamp(30px,5.3vw,44px);white-space:normal}
+  h1 i{display:inline}
+  #warning{padding-top:.85em}
+  #warning p{margin-bottom:.9em}
+}
 #help {position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);padding:18px 25px;background:linear-gradient(110deg,#190f13ee,#0d0b0fec);border:1px solid #805f45;outline:1px solid #c39d645e;outline-offset:-5px;font:15px/1.8 Georgia,serif;text-align:center;letter-spacing:.05em;color:#ede2d0;width:max-content;max-width:92vw;pointer-events:none}
 #help:before{content:'The Walls Grew Eyes';display:block;font-size:12px;text-transform:uppercase;letter-spacing:.24em;color:#d6ad7e;margin-bottom:.4em}
 [hidden]{display:none!important}
 #opening,#prompt,#hint,#mark{position:fixed;pointer-events:none;color:#f3e6ce;text-shadow:0 1px 5px #000,0 0 12px #000;font-family:Georgia,serif}
-#opening{opacity:0;left:6vw;bottom:10vh;font-size:clamp(24px,3.5vw,64px);line-height:1.1;letter-spacing:.015em}
-#opening small{display:flex;align-items:center;gap:1em;margin-bottom:1em;font:normal clamp(10px,.86vw,14px) Georgia,serif;text-transform:uppercase;color:#e1b795;letter-spacing:.52em}
-#opening small:before{content:'';width:3.5em;height:5px;background:linear-gradient(90deg,#b27d56,#9e3f44);clip-path:polygon(0 50%,10% 0,19% 42%,100% 42%,100% 58%,19% 58%,10% 100%)}
-#opening span{display:block;font:normal clamp(12px,1vw,16px) Georgia,serif;letter-spacing:.08em;color:#eadbc3;margin-top:1.2em}
+#opening{opacity:0;left:6vw;bottom:8vh;width:88vw;font-size:clamp(14px,1.1vw,19px);letter-spacing:.06em}
 .arrive #opening{animation:title 8s both}
 @keyframes title{0%,100%{opacity:0}16%,68%{opacity:1}}
+.clean #opening,.clean #prompt,.clean #mark,.clean #hint,.clean #touchControls{display:none}
+@media(prefers-reduced-motion:reduce){.arrive #opening{animation-timing-function:steps(1,end)}}
 #prompt,#hint{left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;text-align:center;font-size:clamp(14px,1.1vw,19px);letter-spacing:.07em}
 #prompt{top:59%;background:linear-gradient(90deg,transparent,#130e10d9 22% 78%,transparent);padding:.25em 2.2em}#hint{bottom:10%;font-style:italic}
 kbd{display:inline-block;border:1px solid #dbbc97a6;border-radius:3px;padding:0 .45em;background:#110c0ac9;color:#f3dcb7;font:inherit;margin-right:.55em}
 #mark{width:12px;height:12px;filter:drop-shadow(0 0 4px #000)}
 #mark:before{content:'';display:block;width:8px;height:8px;transform:rotate(45deg);border:1px solid #f4d8ab;background:#54141fb0;box-shadow:0 0 9px #ff9d57}
 #mark.edge:before{border-width:2px 2px 0 0;background:none;box-shadow:none}
-@media(pointer:coarse){kbd{font-size:0}kbd:before{content:'Tap';font-size:14px;padding:0 6px}}
+#touchControls,#opening .touch{display:none}
+@media(pointer:coarse){
+  kbd{font-size:0}kbd:before{content:'Tap';font-size:14px;padding:0 6px}
+  #touchControls,#opening .touch{display:block}
+  #opening .keyboard{display:none}
+  #opening,#hint{bottom:calc(132px + env(safe-area-inset-bottom));text-align:center}
+  #stride,#audioSwitch{position:fixed;bottom:calc(18px + env(safe-area-inset-bottom));border:1px solid #e9c48f94;background:#10081280;touch-action:none;user-select:none;-webkit-user-select:none}
+  #stride{left:calc(22px + env(safe-area-inset-left));width:96px;height:96px;border-radius:50%;display:grid;place-items:center}
+  #stride:before{content:'';position:absolute;inset:8px;border:1px dashed #d5ab7766;border-radius:50%}
+  #stride i{width:32px;height:32px;background:#d8b58399;border:1px solid #edd6ad;border-radius:50%;box-shadow:0 1px 6px #0d0708}
+  #audioSwitch{right:calc(22px + env(safe-area-inset-right));padding:0 14px;height:44px;color:#f3dec3;font:15px Georgia,serif}
+}
+@media(max-height:450px) and (pointer:coarse){#hint,#opening{top:7vh;bottom:auto}}
 </style>
 </head>
 <body>
-<canvas id="night" aria-label="The cabin at night. Click to look around with the mouse and press Escape to let go. Use WASD to walk, press E or click to reach for what is in front of you, and press H for controls."></canvas>
-<div id="opening"><small>Voelori</small>The Walls Grew Eyes<span>WASD to walk &nbsp; · &nbsp; M for sound &nbsp; · &nbsp; H for controls</span></div>
+<canvas id="night" tabindex="-1" aria-label="The cabin at night. Click to look around with the mouse and press Escape to let go. Use WASD to walk, press E or click to reach for what is in front of you, and press H for controls."></canvas>
+<div id="opening"><span class="keyboard">Click to look &nbsp; · &nbsp; WASD to walk &nbsp; · &nbsp; M for sound &nbsp; · &nbsp; H for controls</span><span class="touch">Drag the circle to walk · Swipe to look · Tap to interact</span></div>
+<div id="touchControls" hidden>
+  <div id="stride" aria-hidden="true"><i></i></div>
+  <button id="audioSwitch" aria-pressed="false">Sound off</button>
+</div>
 <div id="mark" hidden></div>
 <div id="prompt" hidden><kbd>E</kbd><span></span></div>
 <div id="hint" hidden></div>
-<div id="status" role="status">The Walls Grew Eyes · Voelori<br>Building the forest…</div>
-<div id="help" hidden>Click to look &nbsp;·&nbsp; Esc to let go &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Wheel to zoom<br><span id="viewKeys" hidden>1 – 9 Views &nbsp;·&nbsp; </span>E or click Inspect &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; H Hide</div>
+<div id="help" hidden>Click to look &nbsp;·&nbsp; Esc to let go &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Shift to hurry &nbsp;·&nbsp; Wheel to zoom<br><span id="viewKeys" hidden>1 – 9 Views &nbsp;·&nbsp; </span>E or click Inspect &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; I Hide interface &nbsp;·&nbsp; H Hide controls</div>
+<main id="threshold">
+  <section aria-labelledby="title" aria-describedby="warning">
+    <div class="imprint">
+      <svg viewBox="0 0 80 55" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.4">
+        <path d="M2 23Q40-11 78 23Q40 55 2 23ZM8 23Q40-2 72 23Q40 48 8 23Z"/>
+        <circle cx="40" cy="23" r="12"/><circle cx="40" cy="23" r="8" fill="#62192b"/>
+        <path d="M40 15Q34 23 40 31Q46 23 40 15" fill="currentColor"/>
+        <path d="M17 32v6m11-2v8m12-5v12m12-15v8m11-12v6M29 7l-2-5m13 4V0m11 7 2-5"/>
+        <path d="M40 46l-3 6 3 3 3-3z" fill="currentColor"/>
+      </svg>Voelori
+    </div>
+    <h1 id="title">The Walls <i>Grew Eyes</i></h1>
+    <div id="warning">
+      <h2>Flashing imagery warning</h2>
+      <p>There are two brief red flashes. Firelight and lanterns flicker even with flashes off.</p>
+    </div>
+    <div id="status" role="status">Building the forest…</div>
+    <div id="choices" hidden>
+      <button id="gentle" aria-describedby="warning">Enter without flashes</button>
+      <button id="full" aria-describedby="warning">Enter with flashes</button>
+    </div>
+  </section>
+</main>
 <script>
-const statusBox=document.getElementById('status');
+const statusBox=document.getElementById('status'),entryScreen=document.getElementById('threshold'),choices=document.getElementById('choices');
+function showError(message){
+  entryScreen.hidden=false;choices.hidden=true;statusBox.hidden=false;statusBox.textContent=message;
+}
 window.addEventListener('error', e=>{
-  statusBox.hidden=false;
-  statusBox.textContent=e.message+' ('+e.lineno+')';
+  showError(e.message+' ('+e.lineno+')');
 });
 </script>
 <script src="geometry.js"></script>
