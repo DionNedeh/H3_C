@@ -443,6 +443,32 @@ void main(){
   } else if(mat==4||mat==11||mat==7){
     gloss=103.;spec=mat==11?2.4:1.119;
     albedo*=.51+fb(uv*11.);
+  } else if(mat==35){
+    // ---- Phase 5 (far-wood.js): birch bark, BIRCH=35 ----
+    // uv.x is metres up the stem, uv.y metres round it. Chalk-white bark with dark
+    // lenticel dashes across the grain, black lozenge scars where branches fell, warm
+    // patches where it peels, and a black fissured skirt at the foot of the stem.
+    float up=uv.x,ar=uv.y;
+    vec2 lq=vec2(ar*4.6,up*19.),lf=fract(lq);
+    vec4 lc=nt(floor(lq));
+    float dash=step(.6,lc.x)*(1.-smoothstep(.18,.42,abs(lf.y-.5)*(1.+lc.y)))*smoothstep(0.,.12,lf.x)*(1.-smoothstep(.5+.4*lc.z,.95,lf.x));
+    dash*=1.-smoothstep(8.,25.,dist);
+    vec2 sq=vec2(ar*1.1,up*1.6),sf=fract(sq)-.5;
+    float scar=step(.86,nt(floor(sq)+17.).x)*(1.-smoothstep(.2,.3,abs(sf.x)*.6+abs(sf.y)*2.2));
+    float foot=.25+1.5*fb(vec2(ar*.7,P.x*.13+P.z*.11));
+    float skirt=1.-smoothstep(foot-.25,foot+.1,up);
+    float fiss=abs(fb(vec2(ar*2.6,up*.55))-.5),crack=1.-smoothstep(0.,.06,fiss);
+    float peel=smoothstep(.68,.78,fb(vec2(ar*1.7,up*3.1)+11.));
+    float weather=fb(vec2(ar*.9,up*.35)+3.);
+    vec3 white=albedo*(.86+.2*weather);
+    white=mix(white,albedo*vec3(.84,.66,.56),peel*.6);
+    white*=1.-.8*max(dash,scar);
+    white*=1.-.45*crack*(1.-smoothstep(foot,foot+.9,up));
+    vec3 dark=albedo*vec3(.15,.14,.13)*(.6+.8*fb(vec2(ar*3.,up*1.3)))*(1.-.6*crack);
+    albedo=mix(white,dark,skirt);
+    n=bump(n,(dash+scar)*.0015-skirt*crack*.012+fb(vec2(ar*7.,up*13.))*.002+peel*.002);
+    gloss=24.;spec=.02+.09*(1.-skirt);
+    // ---- end phase 5 ----
   } else if(mat==26){
     // Charred timber: black and dull, split into blocks along the grain.
     vec2 st=uv*vec2(.251,1.071);
