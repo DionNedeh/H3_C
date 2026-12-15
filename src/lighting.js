@@ -322,7 +322,7 @@ vec3 airLight(vec3 dir,float dist,float seed){
 vec3 blurLevel(vec2 st,float mip){
   vec2 d=exp2(mip)*pixel*.47;
   return (textureLod(frame,st+d,mip).rgb+textureLod(frame,st-d,mip).rgb+
-          textureLod(frame,st+d*vec2(-1,1),mip).rgb+textureLod(frame,st+d*vec2(-1,1),mip).rgb)*.25;
+          textureLod(frame,st+d*vec2(-1,1),mip).rgb+textureLod(frame,st-d*vec2(-1,1),mip).rgb)*.25;
 }
 vec3 film(vec3 x){
   return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);
