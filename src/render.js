@@ -226,6 +226,9 @@ function renderer(canvas){
       figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
       rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,
       dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse};
+    // Phase 8 (far-director.js): the far side's director adds its own, and puts the table
+    // lamp out while the room shows empty.
+    Object.assign(all,farDirectorUniforms(all.lampDim));
     // A shadow map is drawn again when the director has moved something it holds.
     for(const k in bakers)if(scene.bake[k]!==baked[k]){bakers[k]();baked[k]=scene.bake[k]}
     // show says which sides to draw: the front, the far side, and the planes that limit the

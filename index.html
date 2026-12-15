@@ -1550,7 +1550,7 @@ return a.xw;
 void main(){
 if(mat==5)discard;
 if(mat>=13&&mat<=16)plant();
-}`;const v3=a=>'vec3('+a.map(x=>x.toFixed(3)).join(',')+')';const roomTan=1.08,roomNear=.05,roomFar=12;const air=`
+}`;const v3=a=>'vec3('+a.map(x=>x.toFixed(3)).join(',')+')';const roomTan=1.08,roomNear=.05,roomFar=12;const farBareBoxes=[[[-1.07,.801,-3.64],[.37,2.14,-2.66]],[[-1.76,.801,-3.96],[.96,.81,-2.34]],[[.32,.801,-3.76],[.93,1.27,-3.14]],[[-3.171,2.3,-4.06],[-2.99,3.27,-3.64]],[[-3.171,.88,-2.3],[-2.9,2.4,-2.0]],[[2.58,.801,-2.87],[3.24,1.305,-2.796]],[[2.58,.801,-2.704],[3.24,1.305,-2.38]],[[2.58,.801,-2.796],[3.171,1.305,-2.704]]];const air=`
 uniform vec3 eye,moon,bulb;
 uniform float clock,fire;
 uniform int reflected;
@@ -1581,9 +1581,17 @@ if(a*b>=0.)return false;
 vec3 h=mix(eye,p,a/(a-b));
 return h.x>-2.84&&h.x<-1.76&&h.y>.8&&h.y<2.96;
 }
+uniform float farBare;
+const vec3 bareLo[${farBareBoxes.length}]=vec3[](${farBareBoxes.map(b=>v3(b[0])).join(',')});
+const vec3 bareHi[${farBareBoxes.length}]=vec3[](${farBareBoxes.map(b=>v3(b[1])).join(',')});
+bool farEmptied(vec3 p){
+for(int i=0;i<${farBareBoxes.length};i++)if(all(greaterThan(p,bareLo[i]))&&all(lessThan(p,bareHi[i])))return true;
+return false;
+}
 void enter(vec3 p){
 place=throughDoor(p)?1-side:side;
 if(place!=region)discard;
+if(farBare>.5&&region==0&&farEmptied(p))discard;
 }
 vec3 farMistColor(vec3 d){
 float l=pow(max(0.,dot(d,farMoon)),5.);
@@ -1720,6 +1728,23 @@ bool farIndoors(vec3 p){
 for(int i=0;i<4;i++)if(all(greaterThan(p,farRoomLo[i]))&&all(lessThan(p,farRoomHi[i])))return true;
 return false;
 }
+uniform vec4 farPrints[28],farPrintBox,farDark[8],farSignal,farSignalTint;
+float farPrinted(vec2 q){
+if(q.x<farPrintBox.x||q.y<farPrintBox.y||q.x>farPrintBox.z||q.y>farPrintBox.w)return 0.;
+float m=0.;
+for(int i=0;i<28;i++){
+vec4 f=farPrints[i];
+vec2 d=q-f.xy;
+if(f.w==0.||dot(d,d)>.06)continue;
+vec2 a=vec2(cos(f.z),sin(f.z));
+vec2 l=vec2(dot(d,vec2(-a.y,a.x))*f.w,dot(d,a));
+float sole=length((l-vec2(.008,.05))/vec2(.052,.1));
+float heel=length((l-vec2(0.,-.105))/vec2(.044,.052));
+float tread=.8+.2*step(.45,fract(l.y*34.));
+m=max(m,(1.-smoothstep(.78,1.,min(sole,heel)))*tread);
+}
+return m;
+}
 vec3 farLamps(vec3 p,vec3 n,vec3 v,float gloss,float spec){
 vec3 c=vec3(0.);
 for(int i=0;i<12;i++){
@@ -1750,6 +1775,8 @@ albedo=mix(albedo,vec3(.036,.031,.027)*(.8+.4*fine),k.a);
 spec+=.1*k.a;gloss=mix(gloss,36.,k.a);
 frost=k.r*(1.-.6*k.a)*(1.-.7*k.g);
 frost=max(frost,k.b*steep*smoothstep(.62,.8,fb(vec2(P.y*.9,(P.x+P.z)*.08)+grain*.3))*.55);
+float pressed=farPrinted(P.xz);
+frost*=1.-pressed;albedo*=1.-.3*pressed;
 }
 if(!roomed&&mat!=3)frost=max(frost,smoothstep(.3,.95,n.y)*(.2+.8*fb(P.xz*3.7+P.y*2.))*(mat==26?.45:.75));
 float snow=smoothstep(.55,.95,frost);
@@ -1801,7 +1828,12 @@ if(mat==5){
 color=vec4(C*fire,1.);return;
 }
 if(region==1&&mat==27){
-color=vec4(farMist(C*(1.25+.08*sin(clock*1.9+P.x*3.1+P.z*1.7)),P,-v,dist),1.);return;
+vec3 glow=C;
+for(int i=0;i<8;i++)if(farDark[i].w>0.&&distance(P,farDark[i].xyz)<farDark[i].w){
+color=vec4(farMist(farShade(vec3(.011,.011,.013),n,v,dist,60.,.35,false),P,-v,dist),1.);return;
+}
+if(farSignal.w>0.&&distance(P,farSignal.xyz)<farSignal.w)glow=farSignalTint.rgb*max(C.r,max(C.g,C.b));
+color=vec4(farMist(glow*(1.25+.08*sin(clock*1.9+P.x*3.1+P.z*1.7)),P,-v,dist),1.);return;
 }
 if(region==1&&mat==8){
 vec2 ripple=(valueNoise(P.xz*1.3+clock*.04).rg-.5)*.012;
@@ -2442,7 +2474,7 @@ return value;}
 const shows=(a,r)=>r===0?a.drawInMain:r===1?a.drawInMirror:a.drawInRoomMirror;const placed=(a,r)=>r===2&&a.roomModel||a.model;let main,mirror,prev,next,previous,sample=0;function draw(cam,clock,w,h,frozen=false,reset=false,scene){if(!main||w!==main.w||h!==main.h){if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose()}
 canvas.width=w;canvas.height=h;main=target(w,h,false,true);mirror=target(max(2,floor(w*.515)),max(2,floor(h*.515)));prev=target(w,h,false,false,true);next=target(w,h,false,false,true);reset=true;}
 const aspect=w/h;let eye=cam.eye;const forward=norm(sub(cam.focus,eye)),right=norm(cross(forward,Y)),up=cross(right,forward),f=Math.tan(cam.fov*.5);if(reset)sample=0;const side=far.region,portalOpen=far.door>0&&(side===0?eye[2]>PORTAL.z:eye[2]<PORTAL.z)?1:0;const showFar=side===1||portalOpen===1,showFront=side===0||portalOpen===1;const near=side===1?.08:.055,farPlane=showFar?700:135;const proj=perspective(cam.fov,aspect,near,farPlane),j=sample%32+1;proj[8]=(2*halton(j,2)-1)/w;proj[9]=(2*halton(j,3)-1)/h;if(frozen){const focus=max(2,hypot(eye[0],eye[2])-.66);const r=.022*sqrt(halton(j,5))*min(focus/8,1),theta=j*2.39996323;const sx=r*cos(theta),sy=r*sin(theta);eye=at(at(eye,right,sx),up,sy);proj[8]-=sx/(focus*f*aspect);proj[9]-=sy/(focus*f);}
-const vp=product(proj,view(eye,add(eye,forward)));const rays=[...mul(right,f*aspect),...mul(up,f),...at(at(forward,right,proj[8]*f*aspect),up,proj[9]*f)];const fire=.976+.029*sin(clock*5.16)+.017*sin(clock*21.83)+.027*noise(4.5,clock*11.3);const hearth=.82+.1*sin(clock*1.3)+.06*sin(clock*3.7+1)+.05*noise(2.1,clock*2.3);const inside=side===0&&inRoom(eye[0],eye[2]);const farWater=side===1&&far.waterLevel!==null;const all={...base,...farSide.uniforms(eye,porch.depth),vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:farWater?3:inside?2:1,mirrorLevel:0,region:0,side,portalOpen,depthK:showFar?[near*farPlane,farPlane,farPlane-near]:[7.425,135,134.945],depthScale:showFar?.0074*135/farPlane:.0074,figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse};for(const k in bakers)if(scene.bake[k]!==baked[k]){bakers[k]();baked[k]=scene.bake[k]}
+const vp=product(proj,view(eye,add(eye,forward)));const rays=[...mul(right,f*aspect),...mul(up,f),...at(at(forward,right,proj[8]*f*aspect),up,proj[9]*f)];const fire=.976+.029*sin(clock*5.16)+.017*sin(clock*21.83)+.027*noise(4.5,clock*11.3);const hearth=.82+.1*sin(clock*1.3)+.06*sin(clock*3.7+1)+.05*noise(2.1,clock*2.3);const inside=side===0&&inRoom(eye[0],eye[2]);const farWater=side===1&&far.waterLevel!==null;const all={...base,...farSide.uniforms(eye,porch.depth),vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:farWater?3:inside?2:1,mirrorLevel:0,region:0,side,portalOpen,depthK:showFar?[near*farPlane,farPlane,farPlane-near]:[7.425,135,134.945],depthScale:showFar?.0074*135/farPlane:.0074,figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse};Object.assign(all,farDirectorUniforms(all.lampDim));for(const k in bakers)if(scene.bake[k]!==baked[k]){bakers[k]();baked[k]=scene.bake[k]}
 function world(buf,params,show){bind(buf);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.disable(gl.DEPTH_TEST);useSky(params);drawQuad();gl.enable(gl.DEPTH_TEST);const r=params.reflected;if(show.front){useScene(params);solid.draw(gl);if(params.reflected!==1)terrain.draw(gl);plants.draw(gl);woods.draw(gl);if(params.reflected!==1)pond.draw(gl);for(const a of opaque)if(shows(a,r)){useScene({...params,uModel:placed(a,r)});a.stream.draw(gl)}}
 if(show.far)farSide.drawOpaque(useScene,params,show.planes);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);if(show.far&&params.side===0)farSide.drawGlass(useGlass,params,show.planes);if(show.front){useGlass(params);glass.draw(gl);for(const a of veils)if(shows(a,r)){usePresence({...params,uModel:placed(a,r)});a.stream.draw(gl)}}
 if(show.far&&params.side===1)farSide.drawGlass(useGlass,params,show.planes);gl.depthMask(true);gl.disable(gl.BLEND);}
@@ -2544,7 +2576,53 @@ return{frame};}
 </script>
 <script>
 // far-director.js
-'use strict';
+'use strict';const FAR_EYE=1.42;function farSightOf(c){const view=c.fov?c:shown;return sightOf(c.eye,c.forward,view.fov,view.aspect);}
+function farThroughDoorway(a,b){const za=a[2]-PORTAL.z,zb=b[2]-PORTAL.z;if(za*zb>=0)return false;const h=lerp(a,b,za/(za-zb)),m=.06;return h[0]>PORTAL.x0-m&&h[0]<PORTAL.x1+m&&h[1]>PORTAL.y0-m&&h[1]<PORTAL.y1+m;}
+function farSeenInWater(p,s){const L=far.waterLevel,e=s.eye;return L!==null&&e[1]>L&&p[1]>=L&&inView([p[0],2*L-p[1],p[2]],s);}
+function farSeen(p,s){if(far.region===1)return inView(p,s)||farSeenInWater(p,s);return far.door>0&&inView(p,s)&&farThroughDoorway(s.eye,p);}
+const farAnySeen=(points,s)=>points.some(p=>farSeen(p,s));const farTrail={crumbs:[],arc:0};function farTrailStep(e){const T=farTrail.crumbs,last=T[T.length-1];if(last){const step=hypot(e[0]-last.x,e[2]-last.z);if(step<.3)return;if(step>3)T.length=0;else farTrail.arc+=step;}
+const ground=abs(e[1]-FAR_EYE-farGround(e[0],e[2]))<.3;T.push({x:e[0],z:e[2],s:farTrail.arc,ground});while(T.length>400||farTrail.arc-T[0].s>90)T.shift();}
+function farTrailAt(s){const T=farTrail.crumbs;const point=u=>{let i=1;while(i<T.length-1&&T[i].s<u)i++;const a=T[i-1],b=T[i],f=clamp((u-a.s)/((b.s-a.s)||1));return[mix(a.x,b.x,f),mix(a.z,b.z,f)];};const[x,z]=point(s),[ax,az]=point(s-.6),[bx,bz]=point(s+.6),l=hypot(bx-ax,bz-az)||1;return{x,z,fx:(bx-ax)/l,fz:(bz-az)/l};}
+function farHeading(){const T=farTrail.crumbs;if(T.length<2)return null;const last=T[T.length-1];let i=T.length-1;while(i>0&&last.s-T[i].s<6)i--;return last.s-T[i].s<3?null:norm([last.x-T[i].x,0,last.z-T[i].z]);}
+const farReach=new WeakMap();function farLightPoints(l){let pts=farReach.get(l);if(!pts){pts=[l.p,add(l.p,[0,2,0]),add(l.p,[0,-2,0])];for(const r of[1.5,3.5])for(let k=0;k<8;k++){const a=k*TAU/8;pts.push([l.p[0]+cos(a)*r,l.p[1],l.p[2]+sin(a)*r]);}
+for(const f of[.12,.25,.4,.55,.7,.82,.95]){const r=l.radius*f,n=Math.ceil(TAU*r/2.5);for(let k=0;k<n;k++){const a=(k+f*3)*TAU/n,x=l.p[0]+cos(a)*r,z=l.p[2]+sin(a)*r;pts.push([x,farGround(x,z)+.1,z]);}}
+farReach.set(l,pts);}
+return pts;}
+function farLitSet(eye,skip=null,extra=null){return far.lights.filter(l=>l!==skip&&(l.gain>0||l===extra)).map(l=>[hypot(l.p[0]-eye[0],l.p[1]-eye[1],l.p[2]-eye[2])-l.radius,l]).sort((a,b)=>a[0]-b[0]).slice(0,12).map(x=>x[1]);}
+function farSwitchUnseen(l,on,s){const before=farLitSet(s.eye),after=on?farLitSet(s.eye,null,l):farLitSet(s.eye,l);for(const o of before)if(o!==l&&!after.includes(o)&&farAnySeen(farLightPoints(o),s))return false;for(const o of after)if(o!==l&&!before.includes(o)&&farAnySeen(farLightPoints(o),s))return false;return true;}
+const farLampColor=[6,3.2,1.4];const farIsPathLamp=l=>l.radius===14&&l.color.every((c,i)=>c===farLampColor[i])
+&&abs(l.p[1]-farGround(l.p[0],l.p[2])-2.82)<.06;const farLampsOut={lamps:null,wait:0};function farLampsUpdate(c,s){const L=farLampsOut;if(!L.lamps)L.lamps=far.lights.filter(l=>farIsPathLamp(l)&&l.gain>0&&hypot(l.p[0]+.85,l.p[2]+6.9)>1).map(light=>({light,gain:light.gain,dark:false,out:0}));L.wait-=c.dt;for(const m of L.lamps)if(m.dark)m.out+=c.dt;if(c.region!==1||!c.heading||L.wait>0)return false;const e=c.eye,h=c.heading;const all=L.lamps.map(m=>{const p=m.light.p,dx=p[0]-e[0],dz=p[2]-e[2],d=hypot(dx,dz);return{m,d,along:(dx*h[0]+dz*h[2])/(d||1)};}).sort((a,b)=>a.d-b.d);for(const{m,d,along}of all){if(!m.dark||m.out<8||!(along>.35&&d<110||d>120))continue;if(farAnySeen(farLightPoints(m.light),s)||!farSwitchUnseen(m.light,true,s))continue;m.light.gain=m.gain;m.dark=false;m.out=0;L.wait=1.2;return true;}
+L.wait=.25;if(c.visit<30||c.walked<35||L.lamps.filter(m=>m.dark).length>=8)return false;let tries=0;for(const{m,d,along}of all){if(m.dark||d<16||d>90||along>-.3)continue;if(++tries>4)break;if(farAnySeen(farLightPoints(m.light),s)||!farSwitchUnseen(m.light,false,s))continue;m.light.gain=0;m.dark=true;m.out=0;L.wait=2.2;return true;}
+return false;}
+actors.farFigure=new Actor();Object.assign(actors.farFigure,{region:1,castShadow:false,drawInMain:false,drawInMirror:false,drawInRoomMirror:false});farArea('director',{build(){const saved=batch;batch=actors.farFigure.stream;for(const[c,r]of figureParts)lump(c,r,tint(0x0c0b0b),CLOTH,16,10,0);batch=saved;}});const farFigurePoints=figureParts.flatMap(([c,r])=>[c,add(c,[r[0],0,0]),add(c,[-r[0],0,0]),add(c,[0,r[1],0]),add(c,[0,-r[1],0])]);function farFigureSpots(){const a=farPaths.village[farPaths.village.length-1],b=farSites.village;const dx=b[0]-a[0],dz=b[2]-a[1],l=hypot(dx,dz),spots=[];for(const t of[.4,.55,.7,.85,1])for(const o of[0,1.8,-1.8]){const x=a[0]+dx*t-dz/l*o,z=a[1]+dz*t+dx/l*o;const y=farFloorAt(x,z,farGround(x,z)+.4);if(farStandable(x,z,y))spots.push([x,y,z]);}
+return spots;}
+const farFigure={state:0,spots:null,at:null,points:null,seen:0,stood:0,rest:0};function farFigureHide(){actors.farFigure.drawInMain=actors.farFigure.drawInMirror=false}
+function farFigureUpdate(c,s){const F=farFigure;if(F.state===2)return false;if(F.state===1){F.stood+=c.dt;const seen=farAnySeen(F.points,s),d=hypot(F.at[0]-c.eye[0],F.at[2]-c.eye[2]);if(seen)F.seen+=c.dt;if(seen||F.seen<.4&&d>=48&&F.stood<150)return false;farFigureHide();F.state=F.seen>=.4?2:0;F.rest=40;return true;}
+F.rest-=c.dt;if(c.region!==1||c.visit<45||F.rest>0)return false;const v=farSites.village,dv=hypot(v[0]-c.eye[0],v[2]-c.eye[2]);if(dv<85||dv>170)return false;if(!F.spots)F.spots=farFigureSpots();F.rest=1;for(const p of F.spots){if(hypot(p[0]-c.eye[0],p[2]-c.eye[2])<75)continue;const model=product(translation(p),rotation(1,atan2(c.eye[0]-p[0],c.eye[2]-p[2])));const points=farFigurePoints.map(q=>transformPoint(model,q));if(farAnySeen(points,s))continue;actors.farFigure.model=model;actors.farFigure.drawInMain=actors.farFigure.drawInMirror=true;Object.assign(F,{state:1,at:p,points,seen:0,stood:0});return true;}
+return false;}
+function farFrostAt(x,z){const n=FIELD.n,C=far.cover;const i=clamp(Math.round((x-FIELD.x0)/FIELD.step),0,n-1),j=clamp(Math.round((z-FIELD.z0)/FIELD.step),0,n-1),k=(j*n+i)*4;return C[k]/255*(1-.6*C[k+3]/255)*(1-.7*C[k+1]/255);}
+const farNoPrints=[1e5,1e5,-1e5,-1e5];const farPrintState={list:null,box:farNoPrints,count:0,rest:0};function farPrintsUpdate(c,s){const P=farPrintState;P.rest-=c.dt;if(P.list){let near=Infinity;for(const p of P.list)near=min(near,hypot(p.x-c.eye[0],p.z-c.eye[2]));if(near<60||P.list.some(p=>farAnySeen(p.points,s)))return false;Object.assign(P,{list:null,box:farNoPrints,rest:90});return true;}
+if(c.region!==1||c.visit<40||c.walked<40||P.rest>0||P.count>=3)return false;const T=farTrail.crumbs,end=farTrail.arc-2.4,start=end-20.5;if(!T.length||T[0].s>start-1)return false;if(T.some(q=>q.s>=start-1&&q.s<=end+1&&!q.ground))return false;P.rest=.5;const list=[];let frosty=0;for(let k=0;k<28;k++){const at=end-k*.75;if(at<start)break;const q=farTrailAt(at),w=k%2?-1:1,x=q.x-q.fz*.1*w,z=q.z+q.fx*.1*w,y=farGround(x,z)+.03;if(farFrostAt(x,z)>.3)frosty++;list.push({x,z,a:atan2(q.fz,q.fx),w,points:[[x,y,z],[x+q.fx*.16,y,z+q.fz*.16],[x-q.fx*.16,y,z-q.fz*.16]]});}
+if(frosty<list.length*.6||list.some(p=>farAnySeen(p.points,s)))return false;P.list=list;P.count++;P.box=[min(...list.map(p=>p.x))-.3,min(...list.map(p=>p.z))-.3,max(...list.map(p=>p.x))+.3,max(...list.map(p=>p.z))+.3];return true;}
+const farDoorwayPoints=[];for(let u=0;u<5;u++)for(let v=0;v<5;v++)farDoorwayPoints.push([mix(PORTAL.x0,PORTAL.x1,u/4),mix(PORTAL.y0,PORTAL.y1,v/4),PORTAL.z]);const farRoomPoints=[tableLamp];for(const[lo,hi]of farBareBoxes)for(const u of[0,.5,1])for(const w of[0,.5,1])
+farRoomPoints.push([mix(lo[0],hi[0],u),(lo[1]+hi[1])/2,mix(lo[2],hi[2],w)]);for(const x of[-2.9,-1.45,0,1.45,2.9])for(const y of[.9,1.8,2.9])for(const z of[-5.3,-4.2,-3.1,-2,-.9])farRoomPoints.push([x,y,z]);function farRoomSeen(s){const e=s.eye;if(far.region===1)return far.door>0&&farDoorwayPoints.some(p=>inView(p,s));if(e[2]<-.2&&e[2]>PORTAL.z-.5&&abs(e[0])<3.4)return true;return anyObserved(farRoomPoints,s,EVERY);}
+const farEmpty={on:false,done:false,seen:0,time:0,unseen:0};function farEmptyUpdate(c,s){const R=farEmpty,seen=farRoomSeen(s);if(R.on){R.time+=c.dt;if(seen)R.seen+=c.dt;if(seen||R.seen<.8&&R.time<120)return false;R.on=false;R.done=true;return true;}
+R.unseen=seen?0:R.unseen+c.dt;if(R.done||c.region!==1||c.visit<50||R.unseen<3)return false;if(hypot(c.eye[0]-(PORTAL.x0+PORTAL.x1)/2,c.eye[2]-PORTAL.z)<16)return false;Object.assign(R,{on:true,seen:0,time:0});return true;}
+const farSignalState={ready:false,mode:0,light:null,color:null,at:null,points:null,aspect:0,seen:0,unseen:0,rest:0};function farSignalFind(){const S=farSignalState,h=farSites.halt,hook=far.signal;S.ready=true;if(hook&&typeof hook.set==='function'){S.mode=1;S.light=hook.lamp||null;S.at=S.light?S.light.p:hook.at||[h[0],farGround(h[0],h[2]),h[2]];}else{let best=null,most=.35;for(const l of far.lights){const[r,g,b]=l.color,sum=r+g+b;if(!(sum>0)||hypot(l.p[0]-h[0],l.p[2]-h[2])>40||l.color.every((x,i)=>x===farLampColor[i]))continue;if(abs(r-g)/sum>most){best=l;most=abs(r-g)/sum}}
+if(!best)return;S.mode=2;S.light=best;S.color=best.color.slice();S.at=best.p;}
+S.points=S.light?[...farLightPoints(S.light)]:[];const g=farGround(S.at[0],S.at[2]);for(const y of[0,1.5,3,4.5,6,7.5])for(let k=0;k<6;k++){const a=k*TAU/6;S.points.push([S.at[0]+cos(a)*1.6,g+y,S.at[2]+sin(a)*1.6]);}}
+function farSignalSet(aspect){const S=farSignalState,o=S.color;S.aspect=aspect;if(S.mode===1)far.signal.set(aspect);else if(S.mode===2)S.light.color=aspect?[o[1],o[0],o[2]]:o.slice();}
+function farSignalUpdate(c,s){const S=farSignalState,h=farSites.halt;if(!S.ready)farSignalFind();if(!S.mode)return false;S.rest-=c.dt;if(c.region!==1||hypot(c.eye[0]-h[0],c.eye[2]-h[2])>170)return false;if(farAnySeen(S.points,s)){S.seen+=c.dt;S.unseen=0;return false}
+S.unseen+=c.dt;if(S.seen<1.2||S.unseen<3||S.rest>0)return false;farSignalSet(1-S.aspect);S.seen=0;S.rest=25;return true;}
+function farDirectorReset(){let changed=false;if(farLampsOut.lamps)for(const m of farLampsOut.lamps)if(m.dark){m.light.gain=m.gain;m.dark=false;m.out=0;changed=true}
+farLampsOut.wait=0;if(farFigure.state===1){farFigureHide();farFigure.state=0;changed=true}
+farFigure.rest=0;if(farPrintState.list)changed=true;Object.assign(farPrintState,{list:null,box:farNoPrints,count:0,rest:0});if(farEmpty.on)changed=true;Object.assign(farEmpty,{on:false,done:false,unseen:0});if(farSignalState.aspect){farSignalSet(0);changed=true}
+Object.assign(farSignalState,{seen:0,unseen:0,rest:0});farTrail.crumbs.length=0;farTrail.arc=0;farDirector.visit=0;return changed;}
+const farDirector={eye:null,region:0,visit:0};far.onFrame.push(c=>{const D=farDirector;if(!far.built)return false;const cut=D.eye!==null&&hypot(c.eye[0]-D.eye[0],c.eye[1]-D.eye[1],c.eye[2]-D.eye[2])>1.5;D.eye=c.eye.slice();let changed=false;if(cut){changed=farDirectorReset();D.region=c.region}
+if(!(c.dt>0))return changed;if(c.region===1){if(D.region!==1){farTrail.crumbs.length=0;farTrail.arc=0;D.visit=0;farEmpty.done=false;farPrintState.count=0;}
+D.visit+=c.dt;farTrailStep(c.eye);}
+D.region=c.region;const s=farSightOf(c);const ctx={eye:c.eye,dt:c.dt,region:c.region,visit:D.visit,walked:farTrail.arc,heading:farHeading()};for(const update of[farLampsUpdate,farFigureUpdate,farPrintsUpdate,farEmptyUpdate,farSignalUpdate])
+if(update(ctx,s))changed=true;return changed;});const farDarkData=new Float32Array(32),farPrintData=new Float32Array(112);function farDirectorUniforms(lampDim){farDarkData.fill(0);let i=0;if(farLampsOut.lamps)for(const m of farLampsOut.lamps)if(m.dark&&i<8)farDarkData.set([...m.light.p,.3],4*i++);farPrintData.fill(0);if(farPrintState.list)farPrintState.list.forEach((p,k)=>farPrintData.set([p.x,p.z,p.a,p.w],4*k));const S=farSignalState,tinted=S.mode===2&&S.aspect===1;const swap=tinted?[S.color[1],S.color[0],S.color[2]]:[0,0,0],peak=max(...swap)||1;return{farBare:farEmpty.on?1:0,lampDim:farEmpty.on?1:lampDim,'farDark[0]':farDarkData,'farPrints[0]':farPrintData,farPrintBox:farPrintState.box,farSignal:tinted?[...S.light.p,.6]:[0,0,0,0],farSignalTint:tinted?[...swap.map(x=>x/peak),1]:[0,0,0,0]};}
 </script>
 <script>
 // walk.js

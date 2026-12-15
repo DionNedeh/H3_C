@@ -59,6 +59,20 @@ void main(){
 const v3=a=>'vec3('+a.map(x=>x.toFixed(3)).join(',')+')';
 // The room lamp's shadow cube: tangent of the half-angle of each face, and its depth range.
 const roomTan=1.08,roomNear=.05,roomFar=12;
+// ---- Phase 8 (far-director.js): the room seen empty from the far side. While farBare is
+// set, nothing inside these boxes [lo, hi] is drawn: the table with its lamp, mug and sketch,
+// the stool (turned or not), the rug, the wall clock, the telephone and the woodbox. The
+// boxes stop short of the studs, the baseboards and the window sill round them.
+const farBareBoxes=[
+  [[-1.07,.801,-3.64],[.37,2.14,-2.66]],
+  [[-1.76,.801,-3.96],[.96,.81,-2.34]],
+  [[.32,.801,-3.76],[.93,1.27,-3.14]],
+  [[-3.171,2.3,-4.06],[-2.99,3.27,-3.64]],
+  [[-3.171,.88,-2.3],[-2.9,2.4,-2.0]],
+  [[2.58,.801,-2.87],[3.24,1.305,-2.796]],
+  [[2.58,.801,-2.704],[3.24,1.305,-2.38]],
+  [[2.58,.801,-2.796],[3.171,1.305,-2.704]]
+];
 const air=`
 uniform vec3 eye,moon,bulb;
 uniform float clock,fire;
@@ -96,9 +110,18 @@ bool throughDoor(vec3 p){
   vec3 h=mix(eye,p,a/(a-b));
   return h.x>-2.84&&h.x<-1.76&&h.y>.8&&h.y<2.96;
 }
+// ---- Phase 8 (far-director.js): farBare is 1 while the room shows empty.
+uniform float farBare;
+const vec3 bareLo[${farBareBoxes.length}]=vec3[](${farBareBoxes.map(b=>v3(b[0])).join(',')});
+const vec3 bareHi[${farBareBoxes.length}]=vec3[](${farBareBoxes.map(b=>v3(b[1])).join(',')});
+bool farEmptied(vec3 p){
+  for(int i=0;i<${farBareBoxes.length};i++)if(all(greaterThan(p,bareLo[i]))&&all(lessThan(p,bareHi[i])))return true;
+  return false;
+}
 void enter(vec3 p){
   place=throughDoor(p)?1-side:side;
   if(place!=region)discard;
+  if(farBare>.5&&region==0&&farEmptied(p))discard;
 }
 // The far side's air: dry, cold and clear near by, closing to a pale haze far off and
 // pooling in the hollows. Its moon hangs low in the south-east.
@@ -253,6 +276,29 @@ bool farIndoors(vec3 p){
   for(int i=0;i<4;i++)if(all(greaterThan(p,farRoomLo[i]))&&all(lessThan(p,farRoomHi[i])))return true;
   return false;
 }
+// ---- Phase 8 (far-director.js): the far side's director. farPrints holds up to 28 boot
+// prints pressed into the rime: x, z, the way each points (radians, from +x toward +z) and
+// which foot (1 right, -1 left, 0 none). farPrintBox bounds them (x0, z0, x1, z1). farDark
+// holds lamps it has put out (glass center and reach); farSignal is the halt's signal glass
+// (center and reach) while it shows its other aspect, in farSignalTint.
+uniform vec4 farPrints[28],farPrintBox,farDark[8],farSignal,farSignalTint;
+float farPrinted(vec2 q){
+  if(q.x<farPrintBox.x||q.y<farPrintBox.y||q.x>farPrintBox.z||q.y>farPrintBox.w)return 0.;
+  float m=0.;
+  for(int i=0;i<28;i++){
+    vec4 f=farPrints[i];
+    vec2 d=q-f.xy;
+    if(f.w==0.||dot(d,d)>.06)continue;
+    vec2 a=vec2(cos(f.z),sin(f.z));
+    // Across the foot (outward positive) and along it (toes positive).
+    vec2 l=vec2(dot(d,vec2(-a.y,a.x))*f.w,dot(d,a));
+    float sole=length((l-vec2(.008,.05))/vec2(.052,.1));
+    float heel=length((l-vec2(0.,-.105))/vec2(.044,.052));
+    float tread=.8+.2*step(.45,fract(l.y*34.));
+    m=max(m,(1.-smoothstep(.78,1.,min(sole,heel)))*tread);
+  }
+  return m;
+}
 vec3 farLamps(vec3 p,vec3 n,vec3 v,float gloss,float spec){
   vec3 c=vec3(0.);
   for(int i=0;i<12;i++){
@@ -285,6 +331,9 @@ vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,bool v
     spec+=.1*k.a;gloss=mix(gloss,36.,k.a);
     frost=k.r*(1.-.6*k.a)*(1.-.7*k.g);
     frost=max(frost,k.b*steep*smoothstep(.62,.8,fb(vec2(P.y*.9,(P.x+P.z)*.08)+grain*.3))*.55);
+    // Phase 8 (far-director.js): where a boot has pressed the rime, the dead grass shows.
+    float pressed=farPrinted(P.xz);
+    frost*=1.-pressed;albedo*=1.-.3*pressed;
   }
   if(!roomed&&mat!=3)frost=max(frost,smoothstep(.3,.95,n.y)*(.2+.8*fb(P.xz*3.7+P.y*2.))*(mat==26?.45:.75));
   float snow=smoothstep(.55,.95,frost);
@@ -338,8 +387,15 @@ void main(){
     color=vec4(C*fire,1.);return;
   }
   if(region==1&&mat==27){
+    // Phase 8 (far-director.js): a lamp put out shows cold dark glass, and the halt's signal
+    // glass can show its other aspect.
+    vec3 glow=C;
+    for(int i=0;i<8;i++)if(farDark[i].w>0.&&distance(P,farDark[i].xyz)<farDark[i].w){
+      color=vec4(farMist(farShade(vec3(.011,.011,.013),n,v,dist,60.,.35,false),P,-v,dist),1.);return;
+    }
+    if(farSignal.w>0.&&distance(P,farSignal.xyz)<farSignal.w)glow=farSignalTint.rgb*max(C.r,max(C.g,C.b));
     // Lamp glass and lit windows: their own steady light, a slow breath in the flame.
-    color=vec4(farMist(C*(1.25+.08*sin(clock*1.9+P.x*3.1+P.z*1.7)),P,-v,dist),1.);return;
+    color=vec4(farMist(glow*(1.25+.08*sin(clock*1.9+P.x*3.1+P.z*1.7)),P,-v,dist),1.);return;
   }
   if(region==1&&mat==8){
     // Still black water: the reflection pass where there is one, else the haze above.
