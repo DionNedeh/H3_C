@@ -354,12 +354,15 @@ precision highp sampler2D;
 layout(location=0) in vec3 grid;
 uniform mat4 vp;
 uniform sampler2D farHeight;
-// The tile: its corner (x, z) in metres, the spacing of its grid in metres and in texels.
-uniform vec4 tile;
-uniform ivec2 tileTexel;
+// The tile, one per copy of the grid: its corner (x, z) in metres, the spacing of its grid
+// in metres and in texels, and the texel at its corner.
+layout(location=1) in vec4 tile;
+layout(location=2) in ivec2 tileTexel;
 out vec3 P,Nw,C;
 out vec2 uv;
 flat out int mat;
+// Drawn once for depth and once for shading, by two programs (see meshVS).
+invariant gl_Position;
 float height(ivec2 t){return texelFetch(farHeight,clamp(t,ivec2(0),ivec2(${FIELD.n-1})),0).r;}
 void main(){
   int s=int(tile.w+.5);
@@ -378,12 +381,13 @@ function farFrustum(m){
   for(const r of [0,1,2])for(const s of [1,-1])planes.push(w.map((v,i)=>v+s*row(r)[i]));
   return planes;
 }
-// From the front, only what shows through the doorway: the planes through the eye and each
-// edge of the opening, and the plane of the doorway itself.
+// Only what shows through the doorway, on the side of it away from the eye: the planes
+// through the eye and each edge of the opening, and the plane of the doorway itself.
 function farThroughDoor(eye){
   const c=[[PORTAL.x0,PORTAL.y0],[PORTAL.x1,PORTAL.y0],[PORTAL.x1,PORTAL.y1],[PORTAL.x0,PORTAL.y1]].map(([x,y])=>[x,y,PORTAL.z]);
-  const mid=[(PORTAL.x0+PORTAL.x1)/2,(PORTAL.y0+PORTAL.y1)/2,PORTAL.z-1];
-  const planes=[[0,0,-1,PORTAL.z]];
+  const s=eye[2]>PORTAL.z?-1:1;
+  const mid=[(PORTAL.x0+PORTAL.x1)/2,(PORTAL.y0+PORTAL.y1)/2,PORTAL.z+s];
+  const planes=[[0,0,s,-s*PORTAL.z]];
   for(let i=0;i<4;i++){
     let n=cross(sub(c[i],eye),sub(c[(i+1)%4],eye));
     let d=-dot(n,eye);
@@ -432,7 +436,7 @@ function farBoxDistance(p,lo,hi){
 // program(), target(), texture() and its depth-only program.
 function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   const n=FIELD.n,tex2=gl.TEXTURE_2D;
-  const useField=program(fieldVS,sceneFS),useFieldDepth=program(fieldVS,depthFS);
+  const useField=program(fieldVS,sceneFS),useFieldDepth=program(fieldVS,depthFS),useFieldPre=program(fieldVS,prepassFS);
   // Plain streams leave the instance rows off: hold them at the identity.
   gl.vertexAttrib4f(4,1,0,0,0);gl.vertexAttrib4f(5,0,1,0,0);gl.vertexAttrib4f(6,0,0,1,0);
   const heightMap=texture(tex2,gl.NEAREST);
@@ -458,6 +462,13 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(index),gl.STATIC_DRAW);
   gl.bindVertexArray(null);
   const tileCount=index.length;
+  // Every tile a pass draws is one copy of the grid, its place a row of a streaming buffer
+  // (as tileRun puts it there), so the pass draws all its tiles at once.
+  const tileRows={buffer:gl.createBuffer(),size:1<<16,at:0};
+  gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
+  gl.bindVertexArray(tileVAO);
+  for(const i of [1,2]){gl.enableVertexAttribArray(i);gl.vertexAttribDivisor(i,1)}
+  gl.bindVertexArray(null);
   // The lowest and highest ground in every 16 m block, and in every larger block above it.
   const pyramid=[];
   {
@@ -493,13 +504,32 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     })(pyramid.length-1,0,0);
     return out;
   }
-  function drawTiles(use,list){
-    gl.bindVertexArray(tileVAO);
-    for(const [x0,z0,size] of list){
+  // Writes the rows for a list of tiles: corner x and z, and the cell in metres and in
+  // texels, as floats; then the corner texel as two integers. Returns [byte offset, count].
+  function tileRun(list){
+    const bytes=list.length*24;
+    if(!bytes)return [0,0];
+    const rows=new ArrayBuffer(bytes),f=new Float32Array(rows),t=new Int32Array(rows);
+    list.forEach(([x0,z0,size],k)=>{
       const cell=size/32;
-      use.only({tile:[x0,z0,cell,cell/FIELD.step],tileTexel:[Math.round((x0-FIELD.x0)/FIELD.step),Math.round((z0-FIELD.z0)/FIELD.step)]});
-      gl.drawElements(gl.TRIANGLES,tileCount,gl.UNSIGNED_SHORT,0);
+      f[k*6]=x0;f[k*6+1]=z0;f[k*6+2]=cell;f[k*6+3]=cell/FIELD.step;
+      t[k*6+4]=Math.round((x0-FIELD.x0)/FIELD.step);t[k*6+5]=Math.round((z0-FIELD.z0)/FIELD.step);
+    });
+    gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
+    if(tileRows.at+bytes>tileRows.size){
+      tileRows.size=max(tileRows.size,bytes*2);tileRows.at=0;
+      gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
     }
+    gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,new Uint8Array(rows));
+    tileRows.at+=bytes;
+    return [tileRows.at-bytes,list.length];
+  }
+  function drawTiles([offset,count]){
+    if(!count)return;
+    gl.bindVertexArray(tileVAO);gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
+    gl.vertexAttribPointer(1,4,gl.FLOAT,false,24,offset);
+    gl.vertexAttribIPointer(2,2,gl.INT,24,offset+16);
+    gl.drawElementsInstanced(gl.TRIANGLES,tileCount,gl.UNSIGNED_SHORT,0,count);
   }
   // Static geometry and glass, tile by tile.
   const cells=[...far.tiles.cells.values()],glassCells=[...far.glassTiles.cells.values()];
@@ -566,36 +596,24 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     const lod=kit.lods[li];
     gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
     for(let i=0;i<3;i++)gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,first*48+i*16);
-    gl.drawArraysInstanced(gl.TRIANGLES,0,lod.stream.count,count);
+    gl.drawElementsInstanced(gl.TRIANGLES,lod.stream.count,gl.UNSIGNED_INT,0,count);
   }
-  function drawLevel(kit,li,runs){
-    if(!kit.lods[li].stream.count)return;
-    if(runs.length===2)return drawRun(kit,li,kit.instances,runs[0],runs[1]);
-    let total=0;
-    for(let r=1;r<runs.length;r+=2)total+=runs[r];
-    if(gather.rows.length<total*12)gather.rows=new Float32Array(total*24);
-    for(let r=0,k=0;r<runs.length;k+=runs[r+1]*12,r+=2)gather.rows.set(kit.data.subarray(runs[r]*12,(runs[r]+runs[r+1])*12),k);
-    const bytes=total*48;
-    gl.bindBuffer(gl.ARRAY_BUFFER,gather.buffer);
-    if(gather.at+bytes>gather.size){
-      gather.size=max(gather.size,bytes*2);gather.at=0;
-      gl.bufferData(gl.ARRAY_BUFFER,gather.size,gl.STREAM_DRAW);
-    }
-    gl.bufferSubData(gl.ARRAY_BUFFER,gather.at,gather.rows.subarray(0,total*12));
-    drawRun(kit,li,gather.buffer,gather.at/48,total);
-    gather.at+=bytes;
-  }
-  // scale stretches the distances that pick a level of detail: the still water's mirror is
-  // drawn at about half size, so it picks levels as if twice as far.
-  function drawKits(eye,planes,shadow=false,scale=1){
+  // The kits' draws for one pass, each [kit, level, buffer, first, count]. Every stretch the
+  // pass needs is copied into the streaming buffer before any is drawn, so the pass can draw
+  // the same list twice, for depth and then for shading. The still water's mirror is drawn
+  // at full size from the eye mirrored in the water, so its copies pick their levels by the
+  // whole length of the reflected sight line, as they would seen that far off.
+  function kitDraws(eye,planes,shadow=false){
+    const draws=[],gathered=[];
+    let bytes=0;
     for(const kit of far.kits){
       if(shadow&&!kit.shadow||!kit.root)continue;
       // runs[l] lists [first, count, first, count, …] for level of detail l; runs that meet are joined.
       const runs=kit.lods.map(()=>[]);
       (function visit(n){
         if(planes&&farOutside(planes,n.lo,n.hi))return;
-        const l=lodAt(kit,scale*farBoxDistance(eye,n.lo,n.hi));
-        if(n.kids&&!(l===lodAt(kit,scale*farBoxFarthest(eye,n.lo,n.hi))&&(!planes||farInside(planes,n.lo,n.hi)))){
+        const l=lodAt(kit,farBoxDistance(eye,n.lo,n.hi));
+        if(n.kids&&!(l===lodAt(kit,farBoxFarthest(eye,n.lo,n.hi))&&(!planes||farInside(planes,n.lo,n.hi)))){
           for(const kid of n.kids)visit(kid);
           return;
         }
@@ -604,8 +622,32 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
         if(last>=0&&r[last]+r[last+1]===n.first)r[last+1]+=n.count;
         else r.push(n.first,n.count);
       })(kit.root);
-      runs.forEach((r,l)=>{if(r.length)drawLevel(kit,l,r)});
+      runs.forEach((r,l)=>{
+        if(!r.length||!kit.lods[l].stream.count)return;
+        if(r.length===2){draws.push([kit,l,kit.instances,r[0],r[1]]);return}
+        let total=0;
+        for(let i=1;i<r.length;i+=2)total+=r[i];
+        const d=[kit,l,gather.buffer,0,total];
+        draws.push(d);gathered.push([d,r]);bytes+=total*48;
+      });
     }
+    if(!gathered.length)return draws;
+    gl.bindBuffer(gl.ARRAY_BUFFER,gather.buffer);
+    if(gather.at+bytes>gather.size){
+      gather.size=max(gather.size,bytes*2);gather.at=0;
+      gl.bufferData(gl.ARRAY_BUFFER,gather.size,gl.STREAM_DRAW);
+    }
+    for(const [d,r] of gathered){
+      const kit=d[0],total=d[4];
+      if(gather.rows.length<total*12)gather.rows=new Float32Array(total*24);
+      for(let i=0,k=0;i<r.length;k+=r[i+1]*12,i+=2)gather.rows.set(kit.data.subarray(r[i]*12,(r[i]+r[i+1])*12),k);
+      gl.bufferSubData(gl.ARRAY_BUFFER,gather.at,gather.rows.subarray(0,total*12));
+      d[3]=gather.at/48;gather.at+=total*48;
+    }
+    return draws;
+  }
+  function drawKits(eye,planes,shadow=false){
+    for(const d of kitDraws(eye,planes,shadow))drawRun(...d);
   }
   function drawCells(list,planes){
     for(const c of list)if(c.stream.count&&!(planes&&farOutside(planes,c.lo,c.hi)))c.stream.draw(gl);
@@ -623,8 +665,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     // Without the depth test nothing is written to the map, and the frame before left it off.
     gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
     const planes=farFrustum(shadowVP),eye=at(center,farMoon,420);
-    useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap,tile:[0,0,1,1],tileTexel:[0,0]});
-    drawTiles(useFieldDepth,tiles(center,planes,.9,32));
+    useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap});
+    drawTiles(tileRun(tiles(center,planes,.9,32)));
     useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:ident});
     drawCells(cells,planes);
     drawKits(center,planes,true);
@@ -648,21 +690,27 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     rooms.forEach(([,r],i)=>{roomLo.set(r.lo,i*3);roomHi.set(r.hi,i*3)});
     return {farMoon,farCover:coverMap,farBounds:bounds,farHeight:heightMap,
       farShadow:shadowMap?shadowMap.depth:fallbackShadow,farShadowVP:shadowVP||ident,
-      'farLightPos[0]':lightPos,'farLightColor[0]':lightColor,'farRoomLo[0]':roomLo,'farRoomHi[0]':roomHi,
-      tile:[0,0,1,1],tileTexel:[0,0]};
+      'farLightPos[0]':lightPos,'farLightColor[0]':lightColor,'farRoomLo[0]':roomLo,'farRoomHi[0]':roomHi};
   }
-  // Draws the far side's opaque geometry into the bound target. planes limit it to what
-  // can show: the view, and from the front only the doorway.
-  function drawOpaque(useScene,params,planes){
-    const p={...params,region:1};
-    useField(p);
-    drawTiles(useField,tiles(params.eye,planes));
-    useScene({...p,uModel:ident});
-    drawCells(cells,planes);
-    drawKits(params.eye,planes,false,params.reflected?2:1);
+  // What one pass draws of the far side's opaque geometry: planes limit it to what can show
+  // (the view, and from the front only the doorway). Worked out once, drawn twice.
+  function plan(params,planes){
+    return {tiles:tileRun(tiles(params.eye,planes)),
+      cells:cells.filter(c=>c.stream.count&&!(planes&&farOutside(planes,c.lo,c.hi))),
+      kits:kitDraws(params.eye,planes)};
+  }
+  // Draws a plan into the bound target with use, the renderer's mesh program for the pass:
+  // depth alone (depthOnly) or the shading.
+  function drawOpaque(use,params,plan,depthOnly){
+    const p={...params,region:1},field=depthOnly?useFieldPre:useField;
+    field(p);
+    drawTiles(plan.tiles);
+    use({...p,uModel:ident});
+    for(const c of plan.cells)c.stream.draw(gl);
+    for(const d of plan.kits)drawRun(...d);
     for(const a of farActors){
       const r=params.reflected;
-      if(r===0?a.drawInMain:a.drawInMirror){useScene({...p,uModel:a.model});a.stream.draw(gl)}
+      if(r===0?a.drawInMain:a.drawInMirror){use.only({uModel:a.model});a.stream.draw(gl)}
     }
     gl.bindVertexArray(null);
   }
@@ -681,5 +729,5 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     bake(center);
     return true;
   }
-  return {uniforms,drawOpaque,drawGlass,follow};
+  return {uniforms,plan,drawOpaque,drawGlass,follow};
 }

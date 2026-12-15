@@ -71,20 +71,169 @@ class Stream {
     a[i+6]=u;a[i+7]=v;a[i+8]=c[0];a[i+9]=c[1];a[i+10]=c[2];a[i+11]=m;
     this.offset+=12;this.count++;
   }
+  // The triangles go up as a list of indices into the stream's distinct vertices: a vertex
+  // that several triangles share, alike in all twelve numbers, is stored and transformed
+  // once. Every triangle keeps its corners, their order and its place in the stream.
   upload(gl){
     this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);
-    const buf=this.buffer=gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,this.count*48,gl.STATIC_DRAW);
-    this.parts.push(this.page.subarray(0,this.offset));
-    let pos=0;
-    for(const a of this.parts){gl.bufferSubData(gl.ARRAY_BUFFER,pos,a);pos+=a.byteLength}
+    const n=this.count,src=this.merged(),words=new Uint32Array(src.buffer,src.byteOffset,n*12);
+    const index=new Uint32Array(n),kept=new Uint32Array(n*12);
+    let size=16;while(size<n*2)size*=2;
+    const table=new Int32Array(size).fill(-1),mask=size-1;
+    let u=0;
+    for(let v=0;v<n;v++){
+      const o=v*12;
+      // Hashed by position and surface coordinates; all twelve are compared below.
+      let h=Math.imul(words[o]^0x811c9dc5,0x9e3779b1);
+      h=Math.imul(h^(h>>>15)^words[o+1],0x85ebca6b);h=Math.imul(h^(h>>>13)^words[o+2],0xc2b2ae35);
+      h=Math.imul(h^(h>>>16)^words[o+6],0x9e3779b1);h=Math.imul(h^(h>>>15)^words[o+7],0x85ebca6b);h^=h>>>16;
+      for(let s=h&mask;;s=(s+1)&mask){
+        const t=table[s];
+        if(t<0){
+          table[s]=u;
+          for(let k=0,d=u*12;k<12;k++)kept[d+k]=words[o+k];
+          index[v]=u++;break;
+        }
+        let k=0;
+        while(k<12&&kept[t*12+k]===words[o+k])k++;
+        if(k===12){index[v]=t;break}
+      }
+    }
+    this.distinct=u;
+    gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer=gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(kept.buffer,0,u*12),gl.STATIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index,gl.STATIC_DRAW);
     this.parts=null;this.page=null;
     for(const [i,size,start] of [[0,3,0],[1,3,3],[2,2,6],[3,4,8]]){
       gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,48,start*4);
     }
     gl.bindVertexArray(null);
   }
-  draw(gl){gl.bindVertexArray(this.vao);gl.drawArrays(gl.TRIANGLES,0,this.count)}
+  draw(gl){gl.bindVertexArray(this.vao);gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0)}
+  // Everything written so far as one array, which becomes the stream's only part. Only
+  // before upload.
+  merged(){
+    if(this.offset||this.parts.length!==1){
+      const all=new Float32Array(this.count*12);
+      let o=0;
+      for(const a of [...this.parts,this.page.subarray(0,this.offset)]){all.set(a,o);o+=a.length}
+      this.parts=[all];this.offset=0;
+    }
+    return this.parts[0];
+  }
+  // Culling: a pass skips the parts of a stream that lie wholly outside its view. Two ways to
+  // cut a stream into parts, both before upload; either leaves this.cells, runs of the buffer
+  // each with a box [lo, hi], in buffer order.
+  //
+  // partition sorts the triangles into square cells of the ground, size metres across, by
+  // where their middles fall. Each cell keeps its triangles in the order they were built and
+  // the cells follow a Z-order curve, so neighbours sit together in the buffer. Only for a
+  // stream whose triangles never overlap, such as the ground's single sheet: elsewhere the
+  // order decides which of two surfaces at the same depth shows, and sorting would change it.
+  partition(size){
+    const src=this.merged(),groups=new Map();
+    for(let b=0;b<src.length;b+=36){
+      const i=floor((src[b]+src[b+12]+src[b+24])/(3*size))+512,j=floor((src[b+2]+src[b+14]+src[b+26])/(3*size))+512;
+      const k=zOrder(i,j);
+      let g=groups.get(k);
+      if(!g)groups.set(k,g={k,tris:[],lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
+      g.tris.push(b);
+      for(let v=b;v<b+36;v+=12)for(let a=0;a<3;a++){const q=src[v+a];if(q<g.lo[a])g.lo[a]=q;if(q>g.hi[a])g.hi[a]=q}
+    }
+    const out=new Float32Array(src.length);
+    let at=0;
+    this.cells=[...groups.values()].sort((a,b)=>a.k-b.k).map(g=>{
+      const first=at/12;
+      for(const b of g.tris){out.set(src.subarray(b,b+36),at);at+=36}
+      return {first,count:at/12-first,lo:g.lo,hi:g.hi};
+    });
+    this.parts=[out];
+    this.group();
+  }
+  // chunk leaves the triangles in the order they were built and cuts that order into runs,
+  // starting a new run whenever the next triangle would stretch the run's box past limit
+  // metres on any axis. The builders make one thing at a time, so the runs come out compact.
+  // reach(data, i, r) puts in r how far the vertex shader may move the vertex at float i,
+  // along x, y and z: the wind in the plants, the draught in the curtains.
+  chunk(limit,reach){
+    const src=this.merged(),cells=[];
+    let run=null;
+    const lo=[0,0,0],hi=[0,0,0],r=[0,0,0];
+    for(let b=0;b<src.length;b+=36){
+      lo.fill(Infinity);hi.fill(-Infinity);
+      for(let v=b;v<b+36;v+=12){
+        reach(src,v,r);
+        for(let a=0;a<3;a++){
+          const q=src[v+a],d=r[a];
+          if(q-d<lo[a])lo[a]=q-d;if(q+d>hi[a])hi[a]=q+d;
+        }
+      }
+      if(run&&max(hi[0],run.hi[0])-min(lo[0],run.lo[0])<=limit&&max(hi[1],run.hi[1])-min(lo[1],run.lo[1])<=limit
+        &&max(hi[2],run.hi[2])-min(lo[2],run.lo[2])<=limit){
+        for(let a=0;a<3;a++){run.lo[a]=min(run.lo[a],lo[a]);run.hi[a]=max(run.hi[a],hi[a])}
+        run.count+=3;
+      }else cells.push(run={first:b/12,count:3,lo:lo.slice(),hi:hi.slice()});
+    }
+    this.cells=cells;
+    this.group();
+  }
+  // Groups of 16 runs in a row, so a pass can take or leave a whole group with one test.
+  group(){
+    this.groups=[];
+    for(let i=0;i<this.cells.length;i+=16){
+      const kids=this.cells.slice(i,i+16),last=kids[kids.length-1];
+      const g={kids,first:kids[0].first,count:last.first+last.count-kids[0].first,lo:kids[0].lo.slice(),hi:kids[0].hi.slice()};
+      for(const c of kids)for(let a=0;a<3;a++){g.lo[a]=min(g.lo[a],c.lo[a]);g.hi[a]=max(g.hi[a],c.hi[a])}
+      this.groups.push(g);
+    }
+  }
+  // The stretches of the buffer, [first, count, first, count, …], that may show inside
+  // planes (as farFrustum gives them). Stretches less than gap vertices apart are joined:
+  // the few triangles between them cost the card less than another draw costs the page.
+  // Without planes, or before the stream is cut, the whole of it.
+  visible(planes,gap=4096){
+    if(!planes||!this.groups)return [0,this.count];
+    const out=[];
+    const take=c=>{
+      const n=out.length;
+      if(n&&c.first-(out[n-2]+out[n-1])<=gap)out[n-1]=c.first+c.count-out[n-2];
+      else out.push(c.first,c.count);
+    };
+    for(const g of this.groups){
+      if(farOutside(planes,g.lo,g.hi))continue;
+      if(farInside(planes,g.lo,g.hi)){take(g);continue}
+      for(const c of g.kids)if(!farOutside(planes,c.lo,c.hi))take(c);
+    }
+    return out;
+  }
+  // Draws stretches as visible gives them.
+  drawSome(gl,list){
+    if(!list.length)return;
+    gl.bindVertexArray(this.vao);
+    for(let i=0;i<list.length;i+=2)gl.drawElements(gl.TRIANGLES,list[i+1],gl.UNSIGNED_INT,list[i]*4);
+  }
+  // Where these triangles reach down to height y, within bounds [x0, x1, z0, z1]: the
+  // extent of those triangles, gathered by squares of the ground size metres across, as
+  // [x0, x1, z0, z1] each, cut to the bounds. Before upload.
+  below(y,size,[x0,x1,z0,z1]){
+    const src=this.merged(),cells=new Map();
+    for(let b=0;b<src.length;b+=36){
+      if(min(src[b+1],src[b+13],src[b+25])>y)continue;
+      const lx=max(x0,min(src[b],src[b+12],src[b+24])),hx=min(x1,max(src[b],src[b+12],src[b+24]));
+      const lz=max(z0,min(src[b+2],src[b+14],src[b+26])),hz=min(z1,max(src[b+2],src[b+14],src[b+26]));
+      if(lx>hx||lz>hz)continue;
+      const key=floor((lx+hx)/(2*size))+','+floor((lz+hz)/(2*size)),c=cells.get(key);
+      if(!c)cells.set(key,[lx,hx,lz,hz]);
+      else{c[0]=min(c[0],lx);c[1]=max(c[1],hx);c[2]=min(c[2],lz);c[3]=max(c[3],hz)}
+    }
+    return [...cells.values()];
+  }
+}
+// Interleaves the bits of two 10-bit cell indices: cells close on the ground stay close.
+function zOrder(i,j){
+  const spread=v=>{v&=0x3ff;v=(v|v<<8)&0x00ff00ff;v=(v|v<<4)&0x0f0f0f0f;v=(v|v<<2)&0x33333333;return (v|v<<1)&0x55555555};
+  return (spread(i)|spread(j)<<1)>>>0;
 }
 const solid=new Stream(),plants=new Stream(),woods=new Stream(),pond=new Stream(),terrain=new Stream();
 // Window panes, drawn after everything opaque with blending. They cast no shadows.

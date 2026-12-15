@@ -17,6 +17,9 @@ uniform mediump int region;
 out vec3 P,Nw,C;
 out vec2 uv;
 flat out int mat;
+// The depth pass and the shading pass draw each surface with different programs; both must
+// put it at exactly the same depth.
+invariant gl_Position;
 void main(){
   mat=int(paint.w+.1);
   vec4 local=vec4(position,1.);
@@ -35,6 +38,15 @@ void main(){
   }
   gl_Position=vp*vec4(P,1.);
 }`;
+// How far meshVS may move a vertex of the front's still streams, put in r as [x, y, z]: the
+// wind's sway in the plants and the draught in the curtains, at their largest. data holds
+// the stream's floats and i is where the vertex starts. Culling widens its boxes by this.
+function swayReach(data,i,r){
+  const m=floor(data[i+11]+.1),s=data[i+6],t=abs(data[i+7]);
+  r[0]=r[1]=r[2]=0;
+  if(m>=13&&m<=17){const f=(m==13?.035:m==16?.072:.046)*1.34*t+1e-3;r[0]=f;r[2]=.36*f}
+  else if(m==18&&s<0)r[0]=r[1]=r[2]=.0161*t*t+1e-3;
+}
 
 const vary=`
 precision highp float;
@@ -135,6 +147,14 @@ vec3 farMist(vec3 radiance,vec3 p,vec3 d,float dist){
   return mix(farMistColor(d),radiance,exp(-depth-low*.85));
 }
 `;
+// The sky's full-screen triangle lies on the far plane. Drawn after everything opaque, with
+// the depth test on, it fills only the pixels that nothing covers.
+const skyVS=`#version 300 es
+out vec2 uv;
+void main(){
+  uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(uv*2.-1.,1.,1.);
+}`;
 const skyFS=`#version 300 es
 precision highp float;
 in vec2 uv;
@@ -614,6 +634,20 @@ void main(){
     lit+=vec3(2.6,.62,.1)*hearth*crack*(.55+.45*N(P.xz*9.+clock*1.7));
   }
   color=vec4(mist(lit,P,-v,dist),1.);
+}`;
+
+// Depth alone, drawn before the shading so that sceneFS runs once per pixel, for the surface
+// that shows there. It keeps and throws away exactly what sceneFS does: the other side of
+// the doorway, the emptied room, whatever lies behind either mirror's plane, and the gaps
+// between the leaves on the foliage cards.
+const prepassFS=`#version 300 es
+`+vary+noiseGLSL+air+`
+uniform float mirrorLevel;
+void main(){
+  enter(P);
+  if(reflected==1&&P.y<mirrorLevel+.002)discard;
+  if(reflected==2&&P.z<-5.53)discard;
+  if(mat>=13&&mat<=16)plant();
 }`;
 
 // Window glass, drawn over the finished opaque scene with premultiplied blending. Seen from
