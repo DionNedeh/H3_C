@@ -84,7 +84,7 @@ function skip(n){for(let i=0;i<n;i++)rnd()}
 const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       GLASS=7, WATER=8, MOSS=9, SHINGLE=10, BRASS=11, LEAF=12,
       FIR=13, HERB=14, SPRIG=15, DISTANT=16, GRASS=17, CLOTH=18,
-      EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22;
+      EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22, SHADOW_FIG=23;
 class Stream {
   constructor(){
     this.parts=[];this.count=0;this.offset=0;
@@ -117,11 +117,11 @@ const solid=new Stream(),plants=new Stream(),woods=new Stream(),pond=new Stream(
 const glass=new Stream();
 let batch=solid;
 // A movable prop: its own small stream, uploaded once and placed each frame by uModel.
-// Actors are not baked into the shadow maps.
+// Actors that cast shadows are baked into the shadow maps where they stand at load.
 class Actor {
   constructor(){
     this.stream=new Stream();this.model=turnAbout([0,0,0],0);
-    this.drawInMain=true;this.drawInMirror=true;
+    this.drawInMain=true;this.drawInMirror=true;this.castShadow=true;
   }
 }
 const actors={};
@@ -866,6 +866,33 @@ function furnish(soot){
   }
 }
 const frame2=()=>mul(oak,.4);
+
+// The figure in the windows. Ellipsoids in its own frame, feet at the origin, facing +Z:
+// [center, radii, part of the head]. The head turns about figureNeck. The glass shader and
+// the dread director's sightline test both read these same numbers.
+const figureParts=[
+  [[0,1.625,0],[.092,.118,.104],true],
+  [[0,1.6,-.022],[.104,.14,.112],true],
+  [[0,1.47,0],[.055,.07,.055],true],
+  [[0,1.36,0],[.235,.1,.12],false],
+  [[0,1.12,0],[.2,.27,.125],false],
+  [[0,.62,0],[.205,.48,.13],false],
+  [[0,.2,0],[.17,.2,.11],false],
+  [[-.245,1,0],[.06,.36,.065],false],
+  [[.245,1,0],[.06,.36,.065],false]
+];
+const figureNeck=[0,1.5,0];
+actors.watcher=new Actor();actors.watcherHead=new Actor();
+actors.watcher.castShadow=actors.watcherHead.castShadow=false;
+// Built from its own seed, so nothing else in the scene changes.
+function watcherFigure(){
+  const dark=tint(0x0c0b0b);
+  for(const [c,r,head] of figureParts){
+    batch=head?actors.watcherHead.stream:actors.watcher.stream;
+    lump(c,r,dark,SHADOW_FIG,16,10,0);
+  }
+  batch=solid;
+}
 </script>
 <script>
 // forest.js
@@ -1535,6 +1562,282 @@ void main(){
 }`;
 </script>
 <script>
+// anomalies.js
+'use strict';
+// The dread director. It keeps track of where the viewer is, how often they have been
+// inside and come back out, and how uneasy the place has grown, and it moves the figure
+// in the windows. Nothing moves while it could be seen: every change waits until the
+// places it leaves and the places it goes are both out of sight.
+// Nothing here draws a random number, so the presets and ?still stay exactly as they were.
+
+// Zones, from PLAN.md section 4.1. The side clearing counts as trail.
+function zoneAt(x,z){
+  if(z<-.32&&z>=-5.57&&abs(x)<=3.28)return 'INTERIOR';
+  if(z>=-.32&&z<=.05&&abs(x)<=.65)return 'THRESHOLD';
+  if(z>.05&&z<=1.85&&abs(x)<=3.45)return 'PORCH';
+  if(z>1.85&&z<=3.35&&abs(x)<=1.05)return 'STEPS';
+  return 'TRAIL';
+}
+
+// What blocks a line of sight: the cabin's walls, gables, roof and floors, each a convex
+// piece given as half-spaces [a, b], inside where a·p <= b. Every piece is shrunk by 2 cm
+// so a sight line that grazes an edge counts as seen. Thin or moving things (curtains, the
+// door, furniture, the porch roof) are left out on purpose:
+// a missing occluder can only make a change wait longer, never let one be seen.
+const SHRINK=.02;
+const convex=planes=>planes.map(([a,b])=>[a,b-SHRINK*hypot(...a)]);
+function cuboid(x0,x1,y0,y1,z0,z1){
+  return convex([[X,x1],[[-1,0,0],-x0],[Y,y1],[[0,-1,0],-y0],[Z,z1],[[0,0,-1],-z0]]);
+}
+// A wall slab cut round its openings, split the same way wallWithOpening builds it.
+// along is 0 for a wall running in x, 2 for one running in z.
+function wallPieces(center,along,length,height,depth,openings){
+  const L=length/2,H=height/2,cuts=[-L,L],out=[];
+  for(const [a,,w] of openings)cuts.push(clamp(a-w/2,-L,L),clamp(a+w/2,-L,L));
+  cuts.sort((p,q)=>p-q);
+  for(let i=1;i<cuts.length;i++){
+    const a=cuts[i-1],b=cuts[i],mid=(a+b)/2;
+    if(b-a<1e-4)continue;
+    let spans=[[-H,H]];
+    for(const [oa,ob,w,h] of openings)if(abs(mid-oa)<w/2)
+      spans=spans.flatMap(([s,e])=>[[s,min(e,ob-h/2)],[max(s,ob+h/2),e]]).filter(([s,e])=>e-s>1e-4);
+    for(const [s,e] of spans){
+      const y0=center[1]+s,y1=center[1]+e,d=depth/2;
+      out.push(along===0?cuboid(center[0]+a,center[0]+b,y0,y1,center[2]-d,center[2]+d)
+                        :cuboid(center[0]-d,center[0]+d,y0,y1,center[2]+a,center[2]+b));
+    }
+  }
+  return out;
+}
+const cabinSolids=(()=>{
+  const out=[];
+  const open=(id,c,axis)=>{const o=windows[id];return [o.p[axis]-c,o.p[1]-2.37,o.w,o.h]};
+  for(const d of [-1,1]){
+    out.push(...wallPieces([2.082*d,2.37,-.19],0,2.984,3.34,.24,[open(d<0?1:2,2.082*d,0)]));
+    out.push(...wallPieces([3.39*d,2.37,-2.87],2,5.65,3.34,.22,d<0?[open(6,-2.87,2)]:[open(4,-2.87,2),open(5,-2.87,2)]));
+    // The door jambs.
+    out.push(cuboid(d*.657-.0725,d*.657+.0725,.774,3.164,-.088,.132));
+    out.push(cuboid(d*.581-.0275,d*.581+.0275,.784,3.154,-.168,.022));
+  }
+  out.push(cuboid(-.645,.645,3.14,4.08,-.235,-.065));          // over the door
+  out.push(cuboid(-3.485,3.485,.615,4.025,-5.69,-5.57));       // the back wall
+  // Gables: boards from y = 4 up to 7.127 - 0.857|x|. The front one is cut round Window 3.
+  const gable=(z0,z1,extra=[])=>convex([[[0,-1,0],-4],[[.857,1,0],7.127],[[-.857,1,0],7.127],[Z,z1],[[0,0,-1],-z0],...extra]);
+  const o=windows[3],a=o.w/2,y0=o.p[1]-o.h/2,y1=o.p[1]+o.h/2;
+  out.push(gable(-5.786,-5.671));
+  out.push(gable(-.0455,.0695,[[X,-a]]),gable(-.0455,.0695,[[[-1,0,0],-a]]));
+  out.push(gable(-.0455,.0695,[[X,a],[[-1,0,0],a],[Y,y0]]),gable(-.0455,.0695,[[X,a],[[-1,0,0],a],[[0,-1,0],-y1]]));
+  // The roof deck on each side, as roof() lays it.
+  const len=hypot(4.059,3.516),peak=[0,7.198,-2.87];
+  for(const d of [-1,1]){
+    const down=norm([d*4.059,-3.516,0]);
+    let n=norm(cross(Z,down));if(n[1]<0)n=mul(n,-1);
+    const c=at(peak,down,len/2);
+    out.push(convex([[n,dot(n,c)+.054],[mul(n,-1),.054-dot(n,c)],[down,dot(down,c)+len/2],[mul(down,-1),len/2-dot(down,c)],
+      [Z,-2.87+3.48],[[0,0,-1],2.87+3.48]]));
+  }
+  // The boards nailed over Window 5 inside, each one alone so the gaps stay open.
+  for(let i=0;i<7;i++){const y=1.42+i*.205;out.push(cuboid(3.22,3.25,y-.0975,y+.0975,-4.96,-3.82))}
+  out.push(cuboid(-3.27,3.19,3.6,3.65,-2,-.33));              // the loft floor
+  out.push(cuboid(-3.28,3.28,.74,.8,-5.57,-.31));              // the room's floor
+  out.push(cuboid(-3.5,3.5,.01,.61,-5.675,-.045));             // the footing under it
+  out.push(cuboid(-3.6,3.6,.71,.785,-.25,2.05));               // the porch deck
+  return out;
+})();
+// Does the open segment a-b pass through any solid piece of the cabin?
+function segmentHitsCabinWall(a,b){
+  const d=sub(b,a);
+  outer:for(const solid of cabinSolids){
+    let t0=1e-4,t1=1-1e-4;
+    for(const [n,k] of solid){
+      const den=dot(n,d),num=k-dot(n,a);
+      if(abs(den)<1e-9){if(num<0)continue outer;}
+      else if(den>0)t1=min(t1,num/den);
+      else t0=max(t0,num/den);
+      if(t0>t1)continue outer;
+    }
+    return true;
+  }
+  return false;
+}
+// The camera as the renderer sees it this frame, with a margin round the frustum.
+function sightOf(eye,forward,fov,aspect){
+  const right=norm(cross(forward,Y)),up=cross(right,forward),t=Math.tan(fov/2);
+  return {eye,forward,right,up,tv:t*1.1+.04,th:t*aspect*1.1+.04};
+}
+function inView(p,s){
+  const r=sub(p,s.eye),z=dot(r,s.forward);
+  return z>.01&&abs(dot(r,s.right))<=z*s.th&&abs(dot(r,s.up))<=z*s.tv;
+}
+// PLAN.md's sightline rule: a point counts as observed if it is in the frustum and no wall
+// stands between it and the eye. It is also observed if it could show in a reflection: the
+// puddles while the viewer is outside, or the back-wall mirror while they are in the room.
+function isPointObserved(p,s){
+  const e=s.eye;
+  if(inView(p,s)&&!segmentHitsCabinWall(e,p))return true;
+  if(inRoom(e[0],e[2])){
+    if(e[2]<=mirrorZ)return false;
+    const q=[p[0],p[1],2*mirrorZ-p[2]],m=lerp(e,q,(mirrorZ-e[2])/(q[2]-e[2]));
+    return abs(m[0]-mirrorAt[0])<.31&&abs(m[1]-mirrorAt[1])<.41&&inView(m,s);
+  }
+  if(e[1]<=0||p[1]<=0)return false;
+  const g=lerp(e,[p[0],-p[1],p[2]],e[1]/(e[1]+p[1]));
+  return g[0]>-12&&g[0]<13&&g[2]>-5&&g[2]<19&&inView(g,s)&&!segmentHitsCabinWall(e,g)&&!segmentHitsCabinWall(g,p);
+}
+
+// Rigid placements, column-major like everything the renderer takes.
+const translation=p=>[1,0,0,0,0,1,0,0,0,0,1,0,p[0],p[1],p[2],1];
+function rotation(axis,a){
+  const c=cos(a),s=sin(a);
+  if(axis===0)return [1,0,0,0,0,c,s,0,0,-s,c,0,0,0,0,1];
+  if(axis===1)return [c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1];
+  return [c,s,0,0,-s,c,0,0,0,0,1,0,0,0,0,1];
+}
+const transformPoint=(m,p)=>[0,1,2].map(i=>m[i]*p[0]+m[4+i]*p[1]+m[8+i]*p[2]+m[12+i]);
+function inverseRigid(m){
+  const r=[m[0],m[4],m[8],0,m[1],m[5],m[9],0,m[2],m[6],m[10],0,0,0,0,1];
+  for(let i=0;i<3;i++)r[12+i]=-(r[i]*m[12]+r[4+i]*m[13]+r[8+i]*m[14]);
+  return new Float32Array(r);
+}
+
+// Where the figure can stand. It faces local +Z; yaw turns that toward +X.
+// Window 1: behind the left half of the window, where the painted figure used to be.
+// Attic: on the loft behind the gable window, its head bowed toward the porch.
+// Window 5: in the gap between the glass and the boards nailed over it inside.
+const watcherSpots={
+  WINDOW_1:{at:[-2.41,.8,-.52],yaw:0,pitch:0,roll:0,pane:1},
+  WINDOW_1_TILT:{at:[-2.41,.8,-.52],yaw:0,pitch:0,roll:-.19,pane:1},
+  ATTIC_3:{at:[.25,3.65,-.62],yaw:0,pitch:.26,roll:0,pane:3},
+  WINDOW_5:{at:[3.44,.8,-4.6],yaw:PI/2,pitch:0,roll:0,pane:5}
+};
+// Where it goes each time the viewer comes back out. After the fourth time the cycle repeats.
+// REFLECTION_ONLY leaves every window empty; phase 4 shows it in the puddles then.
+const exteriorSequence=['WINDOW_1_TILT','ATTIC_3','WINDOW_5','REFLECTION_ONLY'];
+const watcherOutside=returns=>returns?exteriorSequence[(returns-1)%exteriorSequence.length]:'WINDOW_1';
+// Points over the figure's surface that the sightline test checks: each part's center,
+// the ends of its three axes and eight points between.
+const figureSamples=(()=>{
+  const dirs=[X,Y,Z,mul(X,-1),mul(Y,-1),mul(Z,-1)];
+  for(const a of [-1,1])for(const b of [-1,1])for(const c of [-1,1])dirs.push(norm([a,b,c]));
+  return figureParts.map(([c,r,head])=>[head,[c,...dirs.map(d=>add(c,[d[0]*r[0],d[1]*r[1],d[2]*r[2]]))]]);
+})();
+function watcherPose(spot,recede=0){
+  const body=product(translation(spot.at),product(rotation(1,spot.yaw),translation([0,0,-recede])));
+  const turn=product(rotation(0,spot.pitch),rotation(2,spot.roll));
+  const head=product(body,product(translation(figureNeck),product(turn,translation(mul(figureNeck,-1)))));
+  return {body,head};
+}
+function poseObserved(pose,s){
+  if(!pose)return false;
+  for(const [head,points] of figureSamples)for(const p of points)
+    if(isPointObserved(transformPoint(head?pose.head:pose.body,p),s))return true;
+  return false;
+}
+// The point on a window's pane straight in front of a head.
+function paneInFront(id,p){
+  const o=windows[id],axis=o.side?0:2,q=[...p];
+  q[axis]=o.p[axis]+.015*(o.side||1);
+  return q;
+}
+
+function dreadDirector(){
+  const d={
+    zone:'TRAIL',prevZone:'TRAIL',interiorVisits:0,exteriorReturns:0,dread:0,
+    watcherState:'WINDOW_1',watcherSeenOutside:false,
+    stormBreathTimer:-1,hush:0,
+    // What the renderer needs each frame.
+    scene:{figure:null,figureHead:null,figureOn:0,breath:[0,0,0,0],ring:[0,0,0,0],rainLag:0,stormFlow:1},
+    update
+  };
+  let side='out',settled=false,dwell=0,recede=0,ringSeen=false,ringAge=0;
+  let pose=watcherPose(watcherSpots.WINDOW_1);
+  function show(){
+    const spot=watcherSpots[d.watcherState];
+    pose=spot?watcherPose(spot,recede):null;
+    for(const [a,m] of [[actors.watcher,pose&&pose.body],[actors.watcherHead,pose&&pose.head]]){
+      a.drawInMain=a.drawInMirror=!!m;
+      if(m)a.model=m;
+    }
+    const sc=d.scene;
+    sc.figureOn=pose?1:0;
+    if(pose){
+      sc.figure=inverseRigid(pose.body);sc.figureHead=inverseRigid(pose.head);
+      sc.breath=[...paneInFront(spot.pane,transformPoint(pose.head,figureParts[0][0])),1];
+    }else{
+      sc.figure=sc.figureHead=inverseRigid(translation([0,-50,0]));
+      sc.breath=[0,-50,0,0];
+    }
+  }
+  show();
+  // cam: {eye, forward, fov (vertical, as drawn), aspect, zoom (the viewer's own fov), dt, cut}
+  function update(cam){
+    const {eye,dt}=cam,x=eye[0],z=eye[2],s=sightOf(eye,cam.forward,cam.fov,cam.aspect);
+    const zone=zoneAt(x,z);
+    if(zone!==d.zone){d.prevZone=d.zone;d.zone=zone}
+    // Which side of the door the viewer is on, with room to hesitate in the doorway.
+    if(z<-.15&&(zone==='THRESHOLD'||zone==='INTERIOR'))side='in';
+    else if(z>.15&&zone!=='INTERIOR')side='out';
+    if(zone==='INTERIOR'&&z<-.85&&!settled){settled=true;d.interiorVisits++}
+    if(settled&&(zone==='PORCH'||zone==='STEPS'||zone==='TRAIL')){settled=false;d.exteriorReturns++}
+    let moved=false;
+    const want=side==='in'?'ABSENT_INSIDE':watcherOutside(d.exteriorReturns);
+    if(want!==d.watcherState){
+      const next=watcherSpots[want]&&watcherPose(watcherSpots[want]);
+      if(cam.cut||!poseObserved(pose,s)&&!poseObserved(next,s)){
+        const was=watcherSpots[d.watcherState];
+        if(was&&was.pane===1&&want==='ABSENT_INSIDE'){
+          // A faint ring of breath is left on the inside of the glass.
+          d.scene.ring=[...d.scene.breath.slice(0,3),1];ringSeen=false;ringAge=0;
+        }
+        if(d.watcherState==='ABSENT_INSIDE')d.stormBreathTimer=0;
+        d.watcherState=want;recede=0;show();moved=true;
+      }
+    }
+    const spot=watcherSpots[d.watcherState];
+    const watched=!!pose&&poseObserved(pose,s);
+    if(watched&&side==='out'&&zone!=='THRESHOLD')d.watcherSeenOutside=true;
+    // Zoomed straight in on it, it sinks a few centimetres further into the dark.
+    // It comes forward again only while no one is looking.
+    if(spot&&spot.pane===1){
+      const head=transformPoint(pose.head,figureParts[0][0]);
+      const toward=dot(norm(sub(head,eye)),cam.forward)>cos(.09);
+      let next=recede;
+      if(watched&&cam.zoom<.55&&toward)next=recede+(.08-recede)*(1-exp(-dt/2.5));
+      else if(!watched)next=0;
+      if(abs(next-recede)>1e-5){recede=next;show();moved=true}
+    }
+    // The ring fades over eight seconds once it has been seen, or goes unseen in time.
+    const ring=d.scene.ring;
+    if(ring[3]>0){
+      const seen=isPointObserved(ring,s)&&side==='in';
+      if(seen)ringSeen=true;
+      ringAge+=dt;
+      if(ringSeen)ring[3]=max(0,ring[3]-dt/8);
+      else if(ringAge>45&&!seen)ring[3]=0;
+    }
+    // The rain holds its breath for a moment as the figure takes its place again.
+    if(d.stormBreathTimer>=0){
+      d.stormBreathTimer+=dt;
+      const h=d.stormBreathTimer;
+      d.hush=smooth(0,.25,h)*(1-smooth(1.5,2,h));
+      if(h>=2){d.stormBreathTimer=-1;d.hush=0}
+    }
+    d.scene.stormFlow=1-.94*d.hush;
+    // The rain falls on the scene's clock, held back by however long it has hung still.
+    d.scene.rainLag+=dt*(1-d.scene.stormFlow);
+    // Dread builds with each visit, with time spent inside, once the figure has been seen,
+    // and near the barred door. It settles slowly.
+    if(zone==='INTERIOR')dwell+=dt;
+    const seam=hypot(x-coldSeam[0],z-coldSeam[2]);
+    const target=clamp(.1*min(d.interiorVisits,4)+.07*min(d.exteriorReturns,4)+(d.watcherSeenOutside?.08:0)
+      +.25*smooth(0,240,dwell)+.15*(1-smooth(.6,2.4,seam)));
+    d.dread+=(target-d.dread)*(1-exp(-dt/6));
+    return moved;
+  }
+  return d;
+}
+</script>
+<script>
 // lighting.js
 'use strict';
 const meshVS=`#version 300 es
@@ -1757,6 +2060,13 @@ void main(){
     vec3 c=back*vec3(.66,.62,.55)*(1.-lost)+dull*(.35+lost)+t.g*roomLight(P,n,v,60.,.6)*.03;
     color=vec4(mist(c,P,-v,dist),1.);return;
   }
+  if(mat==23){
+    // The figure: dark cloth that takes almost no light, darkest where it turns away.
+    float facing=max(dot(n,v),0.);
+    bool within=indoors(P);
+    vec3 light=vec3(.184,.297,.391)*(within?.065:1.)+(within?roomLight(P,n,v,6.,.02):vec3(0.));
+    color=vec4(mist(C*(.3+.7*facing*facing)*light,P,-v,dist),1.);return;
+  }
   if(mat>=13&&mat<=16){
     vec2 leaf=plant();
     albedo*=.33+leaf.x*.91;
@@ -1875,8 +2185,28 @@ void main(){
 const glassFS=`#version 300 es
 `+vary+noiseGLSL+air+`
 uniform sampler2D props;
+// The figure's place (world to its own frame, body and head), whether it stands at all,
+// the pane point its breath fogs and the ring of breath it can leave behind.
+uniform mat4 figure,figureHead;
+uniform float figureOn;
+uniform vec4 breath,ring;
 out vec4 color;
-float oval(vec2 q,vec2 r){return length(q/r);}
+const vec3 partCenter[${figureParts.length}]=vec3[](${figureParts.map(p=>v3(p[0])).join(',')});
+const vec3 partSize[${figureParts.length}]=vec3[](${figureParts.map(p=>v3(p[1])).join(',')});
+const float partHead[${figureParts.length}]=float[](${figureParts.map(p=>p[2]?'1.':'0.').join(',')});
+// How near the line of sight from o along d passes to the figure within 1.4 m of the pane,
+// measured in units of each part's size: below 1 it meets the figure.
+float figureGap(vec3 o,vec3 d){
+  float best=9.;
+  for(int i=0;i<${figureParts.length};i++){
+    mat4 m=partHead[i]>.5?figureHead:figure;
+    vec3 lo=((m*vec4(o,1.)).xyz-partCenter[i])/partSize[i];
+    vec3 ld=(mat3(m)*d)/partSize[i];
+    float t=clamp(-dot(lo,ld)/dot(ld,ld),0.,1.4);
+    best=min(best,length(lo+t*ld));
+  }
+  return best;
+}
 void main(){
   if(reflected==2&&P.z<-5.53)discard;
   float id=floor(uv.x*.5+.01);
@@ -1907,20 +2237,28 @@ void main(){
   if(outside){
     // Grime lit from the room behind, and the night sky caught on the wet surface.
     c=C*fire*(.5*grime+.12*wet)/max(alpha,.05)+mistColor(r)*(.12+.25*wet);
-    if(id==1.){
-      // A still figure stands just behind this pane, barely resolved by the sooty glass.
-      vec2 w=q-vec2(.356,.607);
-      w.x+=w.y*.121;
-      float head=oval(w,vec2(.081,.094))+.09*stain;
-      float hair=oval(w+vec2(-.012,.055),vec2(.075,.138));
-      float shoulder=oval(w+vec2(.016,.264),vec2(.173,.147));
-      float body=oval(w+vec2(.014,.542),vec2(.163,.334));
-      float shape=1.-smoothstep(.87,1.143,min(min(head,hair),min(shoulder,body))+.084*grime);
+    if(figureOn>.5){
+      // When the figure stands just behind a pane, the sooty glass barely resolves it.
+      float shape=1.-smoothstep(.87,1.143,figureGap(P,-v)+.06*stain+.084*grime);
       alpha=mix(alpha,.96,shape);
       c=mix(c,vec3(.004,.003,.003),shape);
     }
   }else{
     c=mistColor(-v)*(.22+.2*grime)+C*fire*.05*grime/max(alpha,.05);
+    if(ring.w>0.){
+      // A ring of condensation where a face was close to the glass.
+      float d=distance(P,ring.xyz);
+      float o=ring.w*(smoothstep(.016,0.,abs(d-.058))*.8+smoothstep(.06,0.,d)*.25)*(.7+.3*stain);
+      c=mix(c,mistColor(-v)*.6+C*fire*.1,o*.6);
+      alpha=min(.97,alpha+.3*o);
+    }
+  }
+  if(breath.w>0.){
+    // Slow breath fogging the glass in front of its face.
+    float d=distance(P,breath.xyz);
+    float b=breath.w*(.55+.45*sin(clock*1.45))*exp(-d*d/.0049);
+    c+=(C*fire*.35+mistColor(-v)*.15)*b;
+    alpha=min(.97,alpha+.25*b);
   }
   c=mist(c,P,-v,dist);
   color=vec4(c*alpha+mistColor(r)*fresnel*(outside?.6:.15),alpha);
@@ -2047,7 +2385,9 @@ const rainVS=`#version 300 es
 precision highp float;
 uniform mat4 vp;
 uniform vec2 pixel;
-uniform float clock;
+// rainClock is the scene clock less any time the rain has hung still; stormFlow is 1
+// except while it holds its breath, when the streaks shorten to beads.
+uniform float rainClock,stormFlow;
 uniform vec3 eye,bulb;
 out vec2 coord;
 out vec3 light;
@@ -2060,7 +2400,7 @@ void main(){
   uint i=uint(gl_InstanceID+1)*5u;
   vec3 r=vec3(rn(i),rn(i+1u),rn(i+2u));
   float k=rn(i+3u),b=rn(i+4u);
-  float time=clock+24.;
+  float time=rainClock+24.;
   vec3 speed=vec3(1.85+.48*k,-8.-2.*b,.48);
   vec3 p=mod(r*vec3(29.,16.,30.)+time*speed,vec3(29.,16.,30.))-vec3(13.,0.,13.);
   // The second half of the streaks fills a box that follows the viewer, wherever the
@@ -2079,7 +2419,7 @@ void main(){
     gl_Position=vec4(2.,2.,2.,1.);return;
   }
   float dist=distance(eye,p);
-  vec4 from=vp*vec4(p,1.),to=vp*vec4(p+speed*(.012+.015*k),1.);
+  vec4 from=vp*vec4(p,1.),to=vp*vec4(p+speed*(.012+.015*k)*max(stormFlow,.15),1.);
   if(min(from.w,to.w)<.3||p.y<0.){
     gl_Position=vec4(2.,2.,2.,1.);return;
   }
@@ -2198,6 +2538,7 @@ function renderer(canvas){
           case gl.FLOAT:gl.uniform1f(loc,val);break;
           case gl.FLOAT_VEC2:gl.uniform2fv(loc,val);break;
           case gl.FLOAT_VEC3:gl.uniform3fv(loc,val);break;
+          case gl.FLOAT_VEC4:gl.uniform4fv(loc,val);break;
           case gl.FLOAT_MAT3:gl.uniformMatrix3fv(loc,false,val);break;
           case gl.FLOAT_MAT4:gl.uniformMatrix4fv(loc,false,val);break;
           default:
@@ -2275,9 +2616,9 @@ function renderer(canvas){
   const porchVP=product(perspective(2.498,1,.107,12),view(lamp,at(lamp,[0,-1,.56],1)));
   const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
   const porch=target(1536,1536,true);
-  cabin();forest();creepers();understory();aside(70117,interior);
+  cabin();forest();creepers();understory();aside(70117,interior);aside(31337,watcherFigure);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
-  const moving=Object.values(actors),ident=turnAbout([0,0,0],0);
+  const moving=Object.values(actors),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
   for(const a of moving)a.stream.upload(gl);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
   for(let [buf,vp] of [[lunar,lightVP],[porch,porchVP]]){
@@ -2287,7 +2628,7 @@ function renderer(canvas){
     solid.draw(gl);
     if(buf===lunar){terrain.draw(gl);plants.draw(gl);woods.draw(gl)}
     // Moving parts cast their shadows where they stand at load: the door at rest.
-    for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
+    for(const a of casting){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
   }
   // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
   // matching lampVisibility in the scene shader.
@@ -2301,7 +2642,7 @@ function renderer(canvas){
     rows.forEach((r,i)=>{vp[i]=r[0];vp[4+i]=r[1];vp[8+i]=r[2];vp[12+i]=shift[i]-dot(r,L)});
     gl.viewport(face%3*512,floor(face/3)*512,512,512);
     useDepth({leaves,vp,clock:0,uModel:ident});solid.draw(gl);
-    for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
+    for(const a of casting){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
   });
   const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
@@ -2313,7 +2654,9 @@ function renderer(canvas){
     return value;
   }
   let main,mirror,prev,next,previous,sample=0;
-  function draw(cam,clock,w,h,frozen=false,reset=false){
+  // scene is what the dread director sets each frame: the figure's place, its breath on the
+  // glass, the ring it leaves and how the rain is falling.
+  function draw(cam,clock,w,h,frozen=false,reset=false,scene){
     if(!main||w!==main.w||h!==main.h){
       if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose()}
       canvas.width=w;canvas.height=h;
@@ -2343,7 +2686,9 @@ function renderer(canvas){
     // One reflection target serves both mirrors: the puddles outside, or the room's
     // mirror while the viewer is in the room.
     const inside=inRoom(eye[0],eye[2]);
-    const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1};
+    const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1,
+      figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
+      rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow};
     function world(buf,params){
       bind(buf);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);useSky(params);drawQuad();gl.enable(gl.DEPTH_TEST);
@@ -2580,7 +2925,7 @@ function ambience(){
       trigger('step',foot*.12,.85+Math.random()*.3);
     }
     lastBeat=beat;
-    // Rare phantom creak after stopping on the floorboards; dread arrives in phase 3.
+    // Rare phantom creak after stopping on the floorboards, once dread runs high.
     if(wasWalking&&!state.walking&&surface==='floor'&&(state.dread||0)>.6&&Math.random()<1/9)
       trigger('creak',-foot*.3,.25,.35);
     wasWalking=state.walking;
@@ -2694,6 +3039,8 @@ const cameras=[
   {eye:[1.043,1.142,10.98], focus:[-.515,2.631,-.414],fov:.956}
 ];
 const draw=renderer(canvas);
+// Watches where the viewer goes and what they can see, and moves what waits in the windows.
+const director=dreadDirector();
 const keys=new Set(),touches=new Map();
 const still=options.has('still');
 let paused=still||matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -2745,8 +3092,8 @@ canvas.addEventListener('wheel',e=>{
 function syncAudio(){
   if(sound)sound.setAudible(audible&&!document.hidden);
 }
-// What the sound engine hears each frame. Later phases can add zone, surface or dread.
-const listener=walking=>({x,z,yaw,walk,walking});
+// What the sound engine hears each frame. Later phases can add zone or surface.
+const listener=walking=>({x,z,yaw,walk,walking,dread:director.dread});
 window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
   const key=e.key.toLowerCase();
@@ -2799,19 +3146,21 @@ function frame(now){
       qualityCounter=0;interval=0;
     }
   }
+  // The director sees the same view the frame will draw, every frame, drawn or not.
+  const aspect=innerWidth/innerHeight;
+  const eye=[x,eyeHeight+(walking&&!paused?.018*sin(walk*9.84):0),z];
+  const forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)];
+  const viewAngle=min(1.88,2*Math.atan(Math.tan(fov/2)*max(1,.969/aspect)));
+  if(director.update({eye,forward:forwardDir,fov:viewAngle,aspect,zoom:fov,dt:paused?0:dt,cut}))changed=true;
   if(changed)subframe=0;
   if(!paused||changed||subframe<10){
-    let aspect=innerWidth/innerHeight;
     let ratio=still?1:min(devicePixelRatio||1,sqrt(2880000/(innerWidth*innerHeight)))*(paused?1:scale);
     const w=max(1,Math.round(innerWidth*ratio)),h=max(1,Math.round(innerHeight*ratio));
-    let eye=[x,eyeHeight+(walking&&!paused?.018*sin(walk*9.84):0),z];
-    const forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)];
-    const viewAngle=min(1.88,2*Math.atan(Math.tan(fov/2)*max(1,.969/aspect)));
     const shot={eye,focus:add(eye,forwardDir),fov:viewAngle};
     if(still){
       let samples=clamp(floor(+options.get('samples')||12),1,32);
-      for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0);
-    }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed));
+      for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0,director.scene);
+    }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed),director.scene);
     subframe++;changed=false;cut=false;
     statusBox.hidden=true;
   }

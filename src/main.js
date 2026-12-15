@@ -7,6 +7,8 @@ const cameras=[
   {eye:[1.043,1.142,10.98], focus:[-.515,2.631,-.414],fov:.956}
 ];
 const draw=renderer(canvas);
+// Watches where the viewer goes and what they can see, and moves what waits in the windows.
+const director=dreadDirector();
 const keys=new Set(),touches=new Map();
 const still=options.has('still');
 let paused=still||matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -58,8 +60,8 @@ canvas.addEventListener('wheel',e=>{
 function syncAudio(){
   if(sound)sound.setAudible(audible&&!document.hidden);
 }
-// What the sound engine hears each frame. Later phases can add zone, surface or dread.
-const listener=walking=>({x,z,yaw,walk,walking});
+// What the sound engine hears each frame. Later phases can add zone or surface.
+const listener=walking=>({x,z,yaw,walk,walking,dread:director.dread});
 window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
   const key=e.key.toLowerCase();
@@ -112,19 +114,21 @@ function frame(now){
       qualityCounter=0;interval=0;
     }
   }
+  // The director sees the same view the frame will draw, every frame, drawn or not.
+  const aspect=innerWidth/innerHeight;
+  const eye=[x,eyeHeight+(walking&&!paused?.018*sin(walk*9.84):0),z];
+  const forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)];
+  const viewAngle=min(1.88,2*Math.atan(Math.tan(fov/2)*max(1,.969/aspect)));
+  if(director.update({eye,forward:forwardDir,fov:viewAngle,aspect,zoom:fov,dt:paused?0:dt,cut}))changed=true;
   if(changed)subframe=0;
   if(!paused||changed||subframe<10){
-    let aspect=innerWidth/innerHeight;
     let ratio=still?1:min(devicePixelRatio||1,sqrt(2880000/(innerWidth*innerHeight)))*(paused?1:scale);
     const w=max(1,Math.round(innerWidth*ratio)),h=max(1,Math.round(innerHeight*ratio));
-    let eye=[x,eyeHeight+(walking&&!paused?.018*sin(walk*9.84):0),z];
-    const forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)];
-    const viewAngle=min(1.88,2*Math.atan(Math.tan(fov/2)*max(1,.969/aspect)));
     const shot={eye,focus:add(eye,forwardDir),fov:viewAngle};
     if(still){
       let samples=clamp(floor(+options.get('samples')||12),1,32);
-      for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0);
-    }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed));
+      for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0,director.scene);
+    }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed),director.scene);
     subframe++;changed=false;cut=false;
     statusBox.hidden=true;
   }

@@ -194,7 +194,7 @@ function ambience(){
       trigger('step',foot*.12,.85+Math.random()*.3);
     }
     lastBeat=beat;
-    // Rare phantom creak after stopping on the floorboards; dread arrives in phase 3.
+    // Rare phantom creak after stopping on the floorboards, once dread runs high.
     if(wasWalking&&!state.walking&&surface==='floor'&&(state.dread||0)>.6&&Math.random()<1/9)
       trigger('creak',-foot*.3,.25,.35);
     wasWalking=state.walking;

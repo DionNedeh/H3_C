@@ -55,7 +55,7 @@ function skip(n){for(let i=0;i<n;i++)rnd()}
 const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       GLASS=7, WATER=8, MOSS=9, SHINGLE=10, BRASS=11, LEAF=12,
       FIR=13, HERB=14, SPRIG=15, DISTANT=16, GRASS=17, CLOTH=18,
-      EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22;
+      EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22, SHADOW_FIG=23;
 class Stream {
   constructor(){
     this.parts=[];this.count=0;this.offset=0;
@@ -88,11 +88,11 @@ const solid=new Stream(),plants=new Stream(),woods=new Stream(),pond=new Stream(
 const glass=new Stream();
 let batch=solid;
 // A movable prop: its own small stream, uploaded once and placed each frame by uModel.
-// Actors are not baked into the shadow maps.
+// Actors that cast shadows are baked into the shadow maps where they stand at load.
 class Actor {
   constructor(){
     this.stream=new Stream();this.model=turnAbout([0,0,0],0);
-    this.drawInMain=true;this.drawInMirror=true;
+    this.drawInMain=true;this.drawInMirror=true;this.castShadow=true;
   }
 }
 const actors={};

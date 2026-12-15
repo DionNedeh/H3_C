@@ -4,7 +4,9 @@ const rainVS=`#version 300 es
 precision highp float;
 uniform mat4 vp;
 uniform vec2 pixel;
-uniform float clock;
+// rainClock is the scene clock less any time the rain has hung still; stormFlow is 1
+// except while it holds its breath, when the streaks shorten to beads.
+uniform float rainClock,stormFlow;
 uniform vec3 eye,bulb;
 out vec2 coord;
 out vec3 light;
@@ -17,7 +19,7 @@ void main(){
   uint i=uint(gl_InstanceID+1)*5u;
   vec3 r=vec3(rn(i),rn(i+1u),rn(i+2u));
   float k=rn(i+3u),b=rn(i+4u);
-  float time=clock+24.;
+  float time=rainClock+24.;
   vec3 speed=vec3(1.85+.48*k,-8.-2.*b,.48);
   vec3 p=mod(r*vec3(29.,16.,30.)+time*speed,vec3(29.,16.,30.))-vec3(13.,0.,13.);
   // The second half of the streaks fills a box that follows the viewer, wherever the
@@ -36,7 +38,7 @@ void main(){
     gl_Position=vec4(2.,2.,2.,1.);return;
   }
   float dist=distance(eye,p);
-  vec4 from=vp*vec4(p,1.),to=vp*vec4(p+speed*(.012+.015*k),1.);
+  vec4 from=vp*vec4(p,1.),to=vp*vec4(p+speed*(.012+.015*k)*max(stormFlow,.15),1.);
   if(min(from.w,to.w)<.3||p.y<0.){
     gl_Position=vec4(2.,2.,2.,1.);return;
   }

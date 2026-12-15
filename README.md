@@ -67,6 +67,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `src/forest.js` | Terrain, trail and puddles, trees, fence and brush. |
 | `src/details.js` | Close-up dressing: leaves, creepers, grass, the downspout and dead saplings. |
 | `src/maps.js` | Procedural textures: foliage masks, wood, stone and soil surface maps, and the room's prop atlas (the sketch, clock dial, mirror tarnish and pane grime). |
+| `src/anomalies.js` | The dread director: which part of the clearing you're in, how often you've gone in and come back out, what the camera can see, and what waits in the windows. |
 | `src/lighting.js` | GLSL shaders for surface shading, shadows, room lights, window glass, sky, mist and the final composite. |
 | `src/rain.js` | Rain, porch-drip and room dust shaders. |
 | `src/render.js` | The WebGL 2 renderer: render targets, shadow passes (including the table lamp's), the puddle and mirror reflection pass, the glass pass, temporal accumulation and rain. |
