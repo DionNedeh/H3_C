@@ -29,13 +29,13 @@ If WebGL 2 isn't available, the page says so instead of showing the scene.
 | `Shift` (while walking) | Walk faster |
 | Mouse wheel or pinch | Zoom |
 | `E`, a click while the mouse is captured, or a tap without dragging | Reach for what's in front of you (the middle of the screen) |
-| `1` to `9` | Jump to a preset view (see below) |
+| `1` to `9` | Jump to a preset view after crossing to the far side |
 | `M` | Sound on / off |
 | `P` | Pause / resume |
 | `F` | Fullscreen |
 | `H` | Show / hide the controls overlay |
 
-The first mouse click captures the pointer. After that, aim at an object and press **E** or click when its prompt appears. On a touchscreen, tap the object. Try the front door, the severed telephone and the sketch on the table. Move, look away, zoom or reach again to end a closer look.
+The first mouse click captures the pointer. After that, aim at an object and press **E** or click when its prompt appears. On a touchscreen, tap the object. Try the front door, the severed telephone, the sketch and the leather journal on the table. Move, look away, zoom or reach again to end a closer look. Turning the mouse takes over from the direction you are looking.
 
 The front door opens as you approach. Once inside, you can move freely while the eyes spread. After about 13 seconds, a small diamond points toward the back door. An arrow at the edge of the screen means you need to turn. Walk around the **right** side of the table, turn left and look at the bar. When **E  Lift the bar** appears, press **E** and give the door room to swing toward you. Walk down the steps to the far side.
 
@@ -44,6 +44,8 @@ Once you cross, you can return through the ruin and leave by the front door. The
 Sound starts off. Press **M** to hear the rain, wingbeats and the pulse inside the walls.
 
 ### Preset views
+
+Walk through the back doorway to unlock **1–9**. The keys appear in **H** when you reach the far side. They stay available when you return to the cabin or replay the sequence. Reloading starts a fresh visit on the trail. Old `?view=` links also start on the trail.
 
 | Key | Where |
 | --- | --- |
@@ -63,17 +65,17 @@ Add these to the end of the page address:
 
 | Option | Effect |
 | --- | --- |
-| `?view=2` | Start at preset view 1 to 9. |
 | `?noflash` | Skip both red flashes and keep the door timing and cues. |
 | `?still` | Render one high-quality still frame instead of animating. Several jittered samples are averaged, with a slight depth of field. |
 | `?still&samples=24` | Sets the number of samples for a still (1–32, default 12). |
 
-Options can be combined, for example `index.html?view=3&still&samples=32`. Still mode renders at the window's size in CSS pixels and ignores the display's pixel ratio.
+Options can be combined, for example `index.html?still&samples=4`. Still mode renders the opening view at the window's size in CSS pixels and ignores the display's pixel ratio.
 
 ## What's in the scene
 
 - Voelori’s [liquid eye](https://github.com/DionNedeh/voelori.online/blob/main/client/public/assets/hero-eye-700.webp) inspired the fluted irises, drops and brass charms. The wall eyes grow in waves, blink, follow the player and appear in the mirror. The same shape is drawn in ink on the sketch and worked into the door bar, lamps and standing stones.
 - A flock circles the roof. Some bats sleep through your approach. Others drop from beams and lamp arms and take flight. Watch the moon and its reflection after you pass the first standing stones.
+- Iron scrollwork, thorny roses and a spired roof frame the porch. Inside, wine sits in a gilt chalice beside a leather journal. Three small enamel marks share the same dripping spiral. One is in the cabin and two are beyond the door.
 
 - **The cabin:** rubble footing and piers, open-riser porch steps with handrails, timber cladding and split gable boards, boarded and curtained windows, a split-cedar shake roof with an exposed truss, a chimney, a rusted downspout and a porch lantern.
 - **The room:** board-lined walls on studs, tie beams and rafters under the roof, a loft over the front with a ladder, and a stone hearth whose stack rises into the chimney. On the table are an oil lamp, an enamel mug and an ink sketch of the clearing. There's a wall clock, a wall telephone with its cord cut, a tarnished mirror, curtains that stir in the draught, a woodbox, and a barred door at the back with cold light under it, which opens onto the far side.
@@ -104,6 +106,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `the-walls-grew-eyes.png` | In-game capture of the opening view. |
 | `src/ritual.js` | Cabin timing, door permissions, the two exposures and interaction guidance. |
 | `src/voelori.js` | Procedural eye shaders, placement, votives, wax and brasswork. |
+| `src/victorian.js` | Iron tracery, roses, chalices, journal, clock dial, damask and enamel inlays. |
 | `src/bats.js` | Instanced bat mesh, flight paths and roosts. |
 | `tests/ritual.mjs` | Headless logic checks for the door sequence, movement, inputs and flash settings. |
 | `PLAN-FAR-SIDE.md` | The plan for the far side, in phases. |
@@ -143,7 +146,7 @@ node tests/ritual.mjs
 
 This requires Node.js; it has been run with v22 and v24, on Windows as well. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone. On the way in it drops comments and indentation from the scripts and from the shaders inside them; names and strings are left alone, and the script prints the built size. There is no longer a size cap (`PLAN-FAR-SIDE.md`, section 10), but everything stays procedural.
 
-The test runs the gameplay scripts in Node with rendering stubbed out. It checks the lock, pause, interaction ray, crossing in both directions, presets and flash timing. Visual and performance checks need a WebGL 2 browser.
+The test runs the gameplay scripts in Node with rendering stubbed out. It checks simulated mouse movement, close-up release, preset restrictions, the 160-eye sequence, pause, interaction rays, crossing in both directions and flash timing. Visual and performance checks need a WebGL 2 browser.
 
 The wall eyes use one indexed draw per visible room pass, including the mirror. The bats share a mesh and one instanced draw in the main view when in range. The two exposures use the existing display shader after temporal accumulation, so they need no extra render target.
 

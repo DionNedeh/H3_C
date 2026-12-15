@@ -978,6 +978,12 @@ const farRail=(()=>{
     // A folded newspaper left on the bench, and one glove.
     box(x1-.3,FL+.47,cz-.6,.22,.012,.3,T(0xb9b09a),PLASTER);
     box(x1-.28,FL+.482,cz-.58,.2,.008,.26,T(0xa49c88),PLASTER);
+    // A calling card tipped across the folded paper.
+    aside(1901,()=>{
+      const p=[x1-.29,FL+.488,cz-.55],u=dir(.34),v=dir(.34+PI/2);
+      block(p,mul(u,.133),[0,.003,0],mul(v,.083),agedGold,BRASS);
+      makersMark(at(p,Y,.002),u,v,.121);
+    });
     lump([x1-.33,FL+.475,cz+.4],[.06,.015,.1],T(0x2a2018),CLOTH,6,3,.1);
     // An umbrella stand by the front door with one umbrella furled in it.
     const ux=X0+5.9,uz=ZF+.3;
@@ -987,6 +993,8 @@ const farRail=(()=>{
     farPillar(ux,uz,.12,FL-1,FL+1);
     // A worn runner on the floor between the doors.
     box(X0+6.7,FL+.006,cz,.85,.008,3.3,T(0x3a1f1a),CLOTH);
+    const run=(dx,dz)=>[X0+6.7+dx,FL+.011,cz+dz];
+    face(run(-.42,1.64),run(-.42,-1.64),run(.42,-1.64),run(.42,1.64),Y,T(0x662130),BROCADE);
     // The hanging lamp: a brass font, a glass chimney lit from within, an opal shade.
     const lx=X0+6.7,ly=FL+2.45;
     tube([lx,FL+3,cz],[lx,ly+.42,cz],.006,.006,brass,BRASS,4);

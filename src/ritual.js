@@ -51,7 +51,7 @@ function updateRitual(dt){
 }
 const mirrorPoint=[...mirrorAt,mirrorZ],barPoint=[-2.3,1.9,-5.43];
 const promptBox=document.getElementById('prompt'),hint=document.getElementById('hint'),mark=document.getElementById('mark');
-const actions={door:'Push door',handset:'Lift receiver',sketch:'Study sketch'};
+const actions={door:'Push door',handset:'Lift receiver',sketch:'Study sketch',journal:'Examine journal'};
 function guidance({eye,forward,fov,aspect},barredMoved){
   const held=look&&look.t<look.hold;
   const target=held?null:reachFor(eye,forward);
@@ -65,6 +65,7 @@ function guidance({eye,forward,fov,aspect},barredMoved){
       msg=far.door>.6?'Cross to the far side':'The bar is lifting';
     }else if(!action)msg='Find the barred door';
   }else if(sealed()&&touchables.door(eye,forward)<=REACH)msg='The door has sealed shut';
+  if(!msg&&!action&&t<viewNoticeUntil)msg='The far side  ·  Views 1 – 9 unlocked';
   if(paused)msg='Paused  ·  P to resume';
   const hidden=still||!help.hidden;
   const hidePrompt=hidden||!action||paused,hideHint=hidden||!msg;

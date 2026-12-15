@@ -518,6 +518,21 @@ void main(){
       float damp=1.-smoothstep(.25,1.05,reach);
       albedo*=1.-.38*damp;spec+=.22*damp;gloss+=26.*damp;
     }
+  } else if(mat==36||(region==0&&mat==18&&uv.x<0.)){
+    // Woven runner and velvet drapes. Use gradients from the unwrapped UVs
+    // to keep the repeat seam out of the mip selection.
+    vec2 tiles=mat==36?uv*vec2(7.,4.):uv*vec2(3.3,5.);
+    vec2 sampleAt=vec2(.003,.503)+.494*fract(tiles);
+    float scroll=textureGrad(props,sampleAt,.494*dFdx(tiles),.494*dFdy(tiles)).b;
+    float worn=texture(relief,vec3(tiles*.29,0.)).r;
+    vec2 edges=min(uv,1.-uv);
+    float hem=mat==36?min(edges.x*1.75,edges.y):min(-uv.x*.6,1.-uv.y);
+    float braid=1.-smoothstep(.004,.009,min(abs(hem-.023),abs(hem-.062)));
+    float brocade=max(braid,scroll*.72)*(.52+.46*worn);
+    albedo=mix(albedo*(.68+.71*worn),vec3(.46,.246,.089),brocade);
+    albedo+=vec3(.082,.019,.025)*pow(1.-abs(dot(n,v)),3.);
+    gloss=18.;spec=.022+.19*brocade;
+    if(dot(n,v)<0.)n=-n;
   } else if(mat==18){
     albedo*=.72+.5*fb(uv*vec2(61.,19.)+P.xz*3.);
     gloss=6.;spec=.012;
@@ -527,11 +542,30 @@ void main(){
     gloss=14.;spec=.04;
   } else if(mat==21){
     vec3 paper=texture(props,uv).rgb;
+    if(uv.x>.5&&distance(uv,vec2(.75,.25))>.121)paper=vec3(.31,.19,.112);
     albedo*=paper*paper*1.05;
     gloss=9.;spec=.03;
+  } else if(mat==37){
+    vec3 jewel=texture(props,uv).rgb;
+    albedo=jewel*jewel;
+    gloss=94.;spec=.54;
+    // Just enough coloured glint to pick out the old enamel in shadow.
+    if(region==1){
+      color=vec4(farMist(farShade(albedo,n,v,dist,gloss,spec,false)+.135*albedo,P,-v,dist),1.);return;
+    }
+  } else if(mat==38){
+    float rim=1.-abs(dot(n,v));
+    albedo*=.39+rim*rim*1.62;
+    gloss=148.;spec=3.1;
   } else if(mat==4||mat==11||mat==7){
     gloss=103.;spec=mat==11?2.4:1.119;
-    albedo*=.51+fb(uv*11.);
+    float patina=fb(uv*11.);
+    albedo*=.51+patina;
+    if(mat==11){
+      float oxide=smoothstep(.53,.78,patina);
+      albedo=mix(albedo,vec3(.048,.095,.071),oxide*.74);
+      gloss=mix(117.,27.,oxide);spec*=1.-.79*oxide;
+    }
   } else if(mat==35){
     // ---- Phase 5 (far-wood.js): birch bark, BIRCH=35 ----
     // uv.x is metres up the stem, uv.y metres round it. Chalk-white bark with dark
@@ -582,6 +616,8 @@ void main(){
     n=bump(n,layer*.008+fb(uv*17.)*.003);
     albedo*=.72+.5*layer;
     gloss=72.;spec=.26;
+    float glaze=smoothstep(.17,.68,n.y)*smoothstep(.26,.75,layer);
+    albedo*=1.-.23*glaze;spec+=glaze*.46;
   }
   if(region==1){
     lit=farShade(albedo,n,v,dist,gloss,spec,vegetation);
@@ -605,6 +641,11 @@ void main(){
   float shine=pow(max(0.,dot(n,normalize(moon+v))),gloss);
   float edge=pow(1.-max(0.,dot(n,v)),4.);
   lit=albedo*(ambient+cool*hemi);
+  if(mat==37)lit+=.135*albedo;
+  if(mat==11||mat==38){
+    // A broad warm rim under the sharp lamp glint.
+    lit+=vec3(1.,.47,.19)*albedo*(.09+.38*edge)*(.48+.52*n.y);
+  }
   if(vegetation){
     float dew=pow(max(0.,dot(n,normalize(vec3(-.5,.75,.63)+v))),14.);
     lit+=vec3(.047,.087,.103)*dew*smoothstep(.1,.87,uv.y)*(.15+.85*lunar);
@@ -993,6 +1034,9 @@ void main(){
   vec4 prior=texture(history,settle<0.?uv:lastUV);
   float err=abs(clip.w*depthScale-prior.a);
   float rate=(1.-smoothstep(.00053,.0021,err))*settle;
+  // Limit ghost trails on fine ironwork and bright edges during a turn.
+  float motion=smoothstep(.003,.054,length(lastUV-uv));
+  rate*=1.-.68*motion*smoothstep(.08,.38,length(prior.rgb-c));
   if(any(greaterThan(abs(lastUV-.5),vec2(.5)))||clip.w<0.)rate=0.;
   if(settle<0.)rate=-settle;
   frag=vec4(mix(c,prior.rgb,rate),min(z*depthScale,1.));

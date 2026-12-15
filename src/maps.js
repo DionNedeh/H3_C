@@ -132,6 +132,7 @@ function propAtlas(gl){
       ink(.9,big?9:2.5);line([[h+256+cos(a)*r0,256+sin(a)*r0],[h+256+cos(a)*220,256+sin(a)*220]]);
     }
     for(let i=0;i<30;i++){ctx.fillStyle='rgba(90,70,40,'+rnd(.03,.1)+')';ctx.beginPath();ctx.arc(h+rnd(0,h),rnd(0,h),rnd(8,40),0,TAU);ctx.fill()}
+    paintDial(ctx,h);
     // Lost silvering in red, scratches in green. Corrosion creeps in from the edges.
     ctx.fillStyle='rgb(0,0,0)';ctx.fillRect(0,h,h,h);
     ctx.globalCompositeOperation='lighter';
@@ -144,6 +145,8 @@ function propAtlas(gl){
       const x=rnd(0,h),y=h+rnd(0,h),a=rnd(0,TAU),l=rnd(10,120);
       line([[x,y],[x+cos(a)*l,y+sin(a)*l]]);
     }
+    // Silvering uses R and G. Add a fabric tile into the spare blue channel.
+    paintDamask(ctx,h);
     // Pane grime in green: soot that settles low, runs left by old rain, and fingermarks.
     ctx.fillStyle='rgb(0,40,0)';ctx.fillRect(h,h,h,h);
     for(let i=0;i<160;i++){
