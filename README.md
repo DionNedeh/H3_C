@@ -14,7 +14,7 @@ Everything in the scene is generated in code when the page loads: the geometry, 
 
 ## Running it
 
-Open `index.html` in a browser that supports WebGL 2, such as current versions of Chrome, Edge, Firefox or Safari. It doesn't need a server, a network connection or an install step, so you can open the file directly from disk.
+Open `index.html` in a browser that supports WebGL 2, such as current versions of Chrome, Edge, Firefox or Safari. It doesn't need a server, a network connection or an install step, so you can open the file directly from disk. See [Privacy](#privacy) and [Licensing and reuse](#licensing-and-reuse).
 
 If WebGL 2 isn't available, the page says so instead of showing the scene.
 
@@ -81,9 +81,25 @@ Add these to the end of the page address:
 
 Options can be combined, for example `index.html?still&samples=4`. Still mode renders the opening view at the window's size in CSS pixels and ignores the display's pixel ratio.
 
+## Privacy
+
+The game processes keyboard, mouse and touch input in your browser. It checks your reduced-motion preference for the flash setting and generates sound locally without using your microphone. Progress and unlocked views stay in memory until you reload or close the page.
+
+The game requires no account, sets no cookies and uses no analytics or persistent browser storage. It sends no gameplay data and fetches no external assets. For offline play, open a saved copy of `index.html` directly from disk.
+
+When you visit a hosted copy on [GitHub Pages](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection), GitHub logs and stores your IP address for security, even if you're signed out. See the [GitHub General Privacy Statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+
+## Licensing and reuse
+
+This repository has **no open-source license**. You can view and fork it on GitHub under [GitHub's Terms of Service](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users). [Default copyright rules apply](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/licensing-a-repository). For uses such as republishing the game, distributing a modified build or reusing the code, screenshots or Voelori artwork, seek permission from the relevant rights holders unless your use is otherwise permitted.
+
+The game draws the [title emblem](src/template.html), [wall eyes](src/voelori.js) and [enamel inlays](src/victorian.js) in code. The two PNGs in this repository are previews. The playable page uses browser APIs and system fonts, with no bundled third-party engine, font files or asset packs.
+
+**Review scope.** A static review through [`2d58912`](https://github.com/DionNedeh/H3_C/commit/2d5891272558bcdfa9b1dd3e5f3b226395223b09) covered the standalone page, source files, public Git history and PNG metadata. It found no apparent embedded credentials. This review cannot establish ownership or clear rights for reuse.
+
 ## What's in the scene
 
-- Voelori’s [liquid eye](https://github.com/DionNedeh/voelori.online/blob/main/client/public/assets/hero-eye-700.webp) inspired the fluted irises, drops and brass charms. The wall eyes grow in waves, blink, follow the player and appear in the mirror. The same shape is drawn in ink on the sketch and worked into the door bar, lamps and standing stones.
+- Voelori’s liquid eye inspired the fluted irises, drops and brass charms. The wall eyes grow in waves, blink, follow the player and appear in the mirror. The same shape is drawn in ink on the sketch and worked into the door bar, lamps and standing stones.
 - A flock circles the roof. Some bats sleep through your approach. Others drop from beams and lamp arms and take flight. Watch the moon and its reflection after you pass the first standing stones.
 - Iron scrollwork, thorny roses and a spired roof frame the porch. Inside, wine sits in a gilt chalice beside a leather journal. Three small enamel marks share the same dripping spiral. One is in the cabin and two are beyond the door.
 - Look for a note in the fold of the surveyor's sketch, clocks stopped at the same minute, and a crack through the bell high in the Spire. The ice along the Mere and ravine holds branching fractures and small pockets of air.
