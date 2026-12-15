@@ -678,9 +678,116 @@ function villageHouseKit(o){
       villageStreetFront(o,W.front);
       for(const side of ['left','right'])villageGable(o,W[side],side);
       villageWallFoot(o,W);
+      villageWinterFront(o,W);
     });
   });
   return farKit([[build,80],[build,Infinity]]);
+}
+// Wind packs a scalloped bank along a wall. Its darker toe follows the
+// heightfield, so it can also be used on the slope by the church.
+function villageDrift(W,x0,x1,depth,ground,width){
+  const n=Math.ceil((x1-x0)/.295);
+  let back,edge,foot;
+  for(let i=0;i<=n;i++){
+    const x=mix(x0,x1,i/n),r=width*rnd(.72,1.18)*(.17+.83*sin(PI*i/n));
+    const pt=(k,h)=>{
+      const p=villageAt(W,x,0,k);
+      p[1]=ground(p[0],p[2])+h;
+      return p;
+    };
+    const a=pt(depth,r*.46),b=pt(depth+r*.54,r*rnd(.18,.31)),c=pt(depth+r,-.041);
+    if(i){
+      face(back,a,b,edge,norm(add(Y,mul(W.n,.32))),mul(villageSnow(),.83),PLASTER,.3,r*.57,i,0);
+      face(edge,b,c,foot,norm(add(Y,mul(W.n,.67))),mul(villageSnow(),.56),PLASTER,.3,r*.52,i,1);
+    }
+    back=a;edge=b;foot=c;
+  }
+}
+// Thorn canes trained up the wall. Opposing sprays fork towards the
+// edges of the bay, with just a few clusters of last autumn's hips.
+function villageBriar(W,x,k,width,h){
+  const p=(x,y,d)=>villageAt(W,x,y,k+d),bark=tint(0x402e26);
+  let u=x,prev=p(x,-.14,.024);
+  for(let i=1;i<=11;i++){
+    const s=i%2?1:-1,y=h*i/11;
+    u=x+rnd(-.12,.12)*width;
+    const q=p(u,y,rnd(.048,.074));
+    tube(prev,q,.029-.002*i,.027-.002*i,bark,BARK,4);
+    let fork=prev;
+    for(let j=1;j<=4;j++){
+      const end=p(u+s*width*j*rnd(.143,.233),y+h*(j-1)*.031+rnd(-.11,.11),rnd(.067,.12));
+      tube(fork,end,.014-.002*j,.012-.002*j,bark,BARK,3);
+      const a=lerp(fork,end,.64),b=at(at(a,W.u,s*.107),Y,rnd(-.121,.095));
+      const c=at(at(a,W.n,.032),Y,.038),col=mul(tint(0x666146),rnd(.7,1.18));
+      V(a,W.n,0,0,col,GRASS);V(b,W.n,1,.47,col,GRASS);V(c,W.n,0,1,col,GRASS);
+      if(j===4&&i%3===1)lump(end,[.038,.054,.038],claret,CLOTH,5,2,.15);
+      fork=end;
+    }
+    prev=q;
+  }
+}
+function villageWinterFront(o,W){
+  const k=o.T/2,w=W.front,ground=villageGroundAt(o.x,o.z,o.ground,o.turn);
+  const oak=tint(0x4a322b),frost=tint(0xb6bbc4),trim=mul(o.wallColour,1.26);
+  for(const p of o.openings){
+    if(p.door||p.wall!=='front')continue;
+    const {a,y0,y1,w:span}=p;
+    // Leaded transoms. A single deep-coloured lozenge sits in each
+    // top light, clear of the glass and behind the outer sash lip.
+    const n=span>1.35?3:2,dx=(span-.12)/n,dy=(y1-y0-.12)/(y1-y0>1.05?3:2);
+    const d=k-(o.style==='board'||o.style==='frame'?.07:.13)-.018;
+    if(span>.74)for(let j=0;j<n;j++){
+      const x=a+dx*(j-(n-1)/2),y=y1-.06-dy/2;
+      const corners=[[x-dx/2,y],[x,y+dy/2],[x+dx/2,y],[x,y-dy/2]];
+      for(let t=0;t<4;t++)villageMember(w,...corners[t],...corners[(t+1)%4],.017,.012,d,oak,IRON);
+      villageFan(w,corners.map(([u,v])=>[mix(u,x,.08),mix(v,y,.08)]),d+.002,w.n,
+        tint(o.open?0xa32c33:j%2?0xca8640:0x7a2631,.19),LAMP);
+    }
+    // Snow is held on the outer lip, clear of shutters and window boxes.
+    if(y0>2.5||!o.open)villageBlock(w,a,y0+.011,k+.023,span*.92,.028,.079,frost,PLASTER);
+  }
+  for(const dm of villageRoofShape(o).dormers){
+    const x=dm.xd,h=dm.Ea;
+    for(const s of [-1,1]){
+      villageMember(w,x,h,x+s*(dm.dw+.12),dm.Ed-.14,.078,.064,k+.179,oak);
+      villageMember(w,x,h-.42,x+s*.206,h-.206,.053,.046,k+.148,oak);
+    }
+    villageMember(w,x,h-.53,x,h+.12,.08,.077,k+.154,oak);
+    lathe(villageAt(w,x,h+.075,k+.19),[[.085,0],[.077,.094],[.036,.153],[.051,.221],[0,.37]],6,oak,WOOD);
+    tube(villageAt(w,x,h-.36,k+.217),villageAt(w,x,h-.36,k+.263),.055,.039,agedGold,BRASS,8,true);
+  }
+  // Raised aprons and corner pilasters distinguish the two limewashed
+  // street fronts. Recessed bays on the baker's ends are otherwise bare.
+  if(o.style==='lime'){
+    const y=o.F1+.067;
+    for(const e of [-1,1]){
+      const a=e*(o.w/2-.2);
+      if(!o.quoins){
+        villageBlock(w,a,(o.E+.69)/2,k+.012,.242,o.E-.69,.059,trim,ROCK);
+        for(const side of [W.left,W.right])
+          villageBlock(side,e*(o.d/2-.202),(o.E+.69)/2,k+.01,.245,o.E-.69,.058,trim,ROCK);
+      }
+      villageBlock(w,a,.59,k+.05,.34,.29,.116,trim,ROCK);
+    }
+    if(o.name!=='widow'){
+      villageBlock(w,0,y,k+.026,o.w+.025,.112,.062,trim,ROCK);
+      villageBlock(w,0,y+.07,k+.05,o.w+.03,.034,.106,mul(trim,.83),ROCK);
+    }
+  }
+  if(o.name==='baker'){
+    villageBriar(W.right,-1.07,k,.944,2.117);
+    villageBriar(W.left,.47,k,1.61,2.15);
+  }
+  if(o.name==='cottage')villageBriar(w,.177,k,.507,2.33);
+  if(o.name==='widow')villageBriar(w,-.25,k,.536,2.09);
+  for(const [side,wall] of Object.entries(W)){
+    if(side==='back')continue;
+    const d=wall.face-.08;
+    if(side==='front'){
+      for(const [a,b] of [[-d,o.doorAt.a-1.03],[o.doorAt.a+1.03,d]])
+        if(b-a>.32)villageDrift(wall,a,b,k+.022,ground,.41);
+    }else villageDrift(wall,-d,d,k+.025,ground,.485);
+  }
 }
 // Street-facing trim, weathering and the three surviving trade signs.
 // Everything lives in the close mesh of its own house.
@@ -1833,22 +1940,45 @@ function villageArchLeaf(W,A,s0,s1,dir,k,y0,angle,col,lod){
   const e=add(mul(W.u,dir*c),mul(W.n,-s)),nl=add(mul(W.u,dir*s),mul(W.n,c));
   const L={o:[h[0],0,h[2]],u:e,n:nl},planks=lod?1:max(2,Math.round(lw/.16));
   for(let i=0;i<planks;i++){
-    const t0=lw*i/planks,t1=lw*(i+1)/planks,top=min(A.top(ha+dir*t0),A.top(ha+dir*t1))-.03;
-    villageBlock(L,(t0+t1)/2,(y0+top)/2,0,t1-t0-.006,top-y0,.06,lod?col:mul(col,rnd(.85,1.12)));
+    // Each board follows the arch, with extra samples at the spring.
+    // A flat top per board used to leave large stair-step holes.
+    const t0=lw*i/planks+.002,t1=lw*(i+1)/planks-.002,n=lod?8:4;
+    const poly=[[t0,y0],[t1,y0]];
+    for(let j=0;j<=n;j++){
+      const t=mix(t1,t0,(1-cos(PI*j/n))/2);
+      poly.push([t,A.top(ha+dir*t)-.028]);
+    }
+    villagePlate(L,poly,.03,-.03,lod?col:mul(col,rnd(.85,1.12)),WOOD);
+    skip(2); // The old boards' UV offsets.
   }
   if(lod)return L;
   const iron=tint(0x1c1b1a);
   // Ledges inside, long strap hinges with curled ends outside, a ring on the free edge.
   for(const y of [y0+.3,y0+(A.ys-y0)*.55,A.ys-.15]){
     villageBlock(L,lw/2,y,-.05,lw-.06,.12,.04,mul(col,.85));
-    villageBlock(L,lw*.4,y+.02,.04,lw*.75,.05,.012,iron,IRON);
+    villageBlock(L,lw*.4,y+.02,.035,lw*.75,.05,.014,iron,IRON);
     const tip=villageAt(L,lw*.78,y+.02,.045);
     tube(add(tip,[0,-.03,0]),add(tip,[0,.03,0]),.025,.025,iron,IRON,5,true);
   }
-  const ring=villageAt(L,lw-.13,1.0,.045);
-  tube(ring,add(ring,mul(nl,.025)),.03,.03,iron,IRON,6,true);
-  wire([add(ring,[0,-.02,0]),add(add(ring,mul(nl,.04)),[0,-.08,0]),add(ring,[0,-.14,0])],.008,iron,IRON,4);
-  for(let i=0;i<6;i++)box(...villageAt(L,lw*rnd(.1,.9),rnd(y0+.2,A.ys),.034),.018,.018,.008,iron,IRON);
+  aside(1832,()=>{
+    for(const s of [-1,1]){
+      const x=lw-.13;
+      const ring=(a,y,k)=>villageAt(L,x+a,y,k*s);
+      tube(ring(0,1,.028),ring(0,1,.097),.042,.021,agedGold,BRASS,7,true);
+      const loop=a=>ring(.064*sin(a),.941+.064*cos(a),.091-.021*cos(a));
+      for(let i=0;i<10;i++)tube(loop(i*TAU/10),loop((i+1)*TAU/10),.01,.01,agedGold,BRASS,4);
+    }
+    if(lw>.8){
+      const y=A.ys+.121;
+      for(const s of [-1,1]){
+        villageMember(L,lw/2+s*.244,y,lw/2,y+.271,.043,.015,-.044,agedGold,BRASS);
+        villageMember(L,lw/2+s*.244,y,lw/2,y-.224,.041,.015,-.044,agedGold,BRASS);
+      }
+      tube(villageAt(L,lw/2,y,-.028),villageAt(L,lw/2,y,-.058),.129,.097,agedGold,BRASS,10,true);
+    }
+  });
+  skip(6); // Preserve the hinge and pull's original seed sequence.
+  for(let i=0;i<6;i++)villageBlock(L,lw*rnd(.1,.9),rnd(y0+.2,A.ys),.033,.018,.018,.008,iron,IRON);
   return L;
 }
 // Mouldings round a pointed opening: dressed voussoirs, a hood over the head with its stops,
@@ -2291,12 +2421,37 @@ function villageHarmonium(col){
   box(0,.9,.06,1.2,.12,.42,col,WOOD);
   box(0,.96,.2,1.0,.02,.14,tint(0xd8d0bc),GLASS);
   for(let i=0;i<14;i++)box(-.44+i*.068,.975,.2,.03,.02,.08,tint(0x141210),CHAR);
-  box(0,1.25,-.15,1.15,.55,.08,col,WOOD);
+  box(0,1.173,-.15,1.15,.43,.08,col,WOOD);
   block([0,1.12,.0],[.6,0,0],[0,.3,-.08],[0,0,.01],tint(0xcfc6b0),CLOTH);
   for(const e of [-1,1])block([e*.2,.14,.3],[.24,0,0],[0,.04,.2],[0,.02,0],tint(0x3a2a20),CLOTH);
   // Its stool.
   box(0,.5,.62,.5,.05,.32,col,WOOD);
   for(const sx of [-1,1])for(const sz of [-1,1])post(sx*.2,.25,.62+sz*.12,.04,.5,.04,col,WOOD);
+  aside(1886,()=>{
+    // Inlaid reeds in the soundboard, rack, ceramic stop faces and two
+    // short staves. The top of the case stays below the chancel sill.
+    const pale=tint(0xc7bda1),ink=tint(0x291f1b);
+    box(0,1.401,-.15,1.24,.061,.166,col,WOOD);
+    box(0,1.357,-.086,1.15,.027,.086,agedGold,BRASS);
+    box(0,.988,-.042,.71,.054,.194,col,WOOD);
+    for(let i=-9;i<=9;i++){
+      const h=.259-.016*abs(i);
+      post(i*.053,1.33-h/2,-.106,.026,h,.019,mul(agedGold,.75),BRASS);
+    }
+    for(const s of [-1,1]){
+      for(let j=0;j<3;j++){
+        const x=s*(.35+.082*j);
+        tube([x,1.055,-.13],[x,1.055,.003],.014,.024,ink,WOOD,5);
+        tube([x,1.055,0],[x,1.055,.026],.031,.026,pale,PLASTER,6,true);
+      }
+      beam([s*.2,.149,.292],[s*.2,.167,.385],.013,.184,agedGold,BRASS);
+      for(let i=0;i<5;i++){
+        const y=1.194-i*.015,z=.009-(y-1.12)*.08/.3;
+        box(s*.151,y,z,.213,.004,.004,ink,CLOTH);
+      }
+    }
+    box(0,.546,.62,.462,.048,.297,claret,CLOTH);
+  });
 }
 // The altar rail from z0 to z1 at x, standing on y.
 function villageAltarRail(x,z0,z1,y,col){
@@ -2525,6 +2680,7 @@ function villageChapelKit(o){
     if(lod===0){
       villageChapelInside(o);villageTowerInside(o);
       aside(farSeed('village/chapel/tracery'),()=>villageChapelTracery(o));
+      aside(farSeed('village/chapel/stonework'),()=>villageChapelDress(o));
     }
   });
   return farKit([[build,90],[build,Infinity]]);
@@ -2599,6 +2755,113 @@ function villageChapelTracery(o){
   for(let j=0;j<3;j++){
     const x=-5.84+j*3.026;
     face(p(x,.46),p(x+3.026,.46),p(x+3.026,-.46),p(x,-.46),Y,claret,BROCADE);
+  }
+}
+// A memorial in the blank bay below the clock, with scalloped coping,
+// a metal chalice and paired canes. The west entrance remains unobstructed.
+function villageChapelDress(o){
+  const t=villageSteeple,W=villageTowerWalls().front,k=t.T/2;
+  const stone=o.dressed,light=mul(stone,1.18),slate=tint(0x363637),carving=mul(stone,.76);
+  const atWall=(a,y,d)=>villageAt(W,a,y,k+d);
+  const arch=villageArch(0,1.48,3.344,.82);
+  villagePlate(W,villageArchShape(arch,.736),k+.046,k,slate,SLATE);
+  villageArchDress(W,arch,.738,k+.043,stone,false);
+  villageBlock(W,0,.443,k+.044,3.68,.75,.12,carving,ROCK);
+  villageBlock(W,0,.865,k+.104,2.21,.148,.224,light,ROCK);
+  villageBlock(W,0,.987,k+.079,1.643,.093,.136,stone,ROCK);
+  for(const s of [-1,1]){
+    villageBlock(W,s*.827,(arch.ys+.926)/2,k+.088,.161,arch.ys-.922,.186,light,ROCK);
+    villageBlock(W,s*.827,arch.ys,k+.12,.269,.143,.199,carving,ROCK);
+    villageBlock(W,s*.827,1.001,k+.102,.233,.173,.225,stone,ROCK);
+    for(let j=0;j<6;j++){
+      const y=1.256+.159*j;
+      villageMember(W,.418*s,y,.58*s,y+.121,.024,.016,k+.056,agedGold,BRASS);
+    }
+    villageMember(W,.418*s,1.174,.418*s,2.247,.038,.019,k+.044,agedGold,BRASS);
+    for(let j=1;j<4;j++){
+      const a=s*(.703+j*.207);
+      tube(atWall(a,13.87,-.01),atWall(a,13.87,.056),.071,.046,light,ROCK,6,true);
+    }
+  }
+  villagePlate(W,[[-.296,2.193],[.296,2.193],[.193,1.896],[0,1.759],[-.193,1.896]],k+.073,k+.046,agedGold,BRASS);
+  villageBlock(W,0,1.562,k+.059,.073,.48,.024,agedGold,BRASS);
+  villagePlate(W,[[-.26,1.227],[.26,1.227],[0,1.426]],k+.076,k+.044,agedGold,BRASS);
+  villageDisc(atWall(0,2.607,.049),.2,16,light,ROCK,W.n);
+  villageDisc(atWall(0,2.607,.052),.122,16,claret,CLOTH,W.n);
+  villageBriar(W,-1.148,k+.096,.394,1.686);
+  const ground=villageGroundAt(o.x,o.z,o.ground);
+  villageDrift(W,-1.384,1.955,k+.084,ground,.674);
+  // Narrow gilded rays between the clock surround and cornice.
+  for(let i=0;i<16;i++){
+    const a=TAU*i/16,r=i%2?.816:.94;
+    tube(atWall(.69*cos(a),13.85+.69*sin(a),.032),atWall(r*cos(a),13.85+r*sin(a),.012),
+      .041,.017,agedGold,BRASS,4);
+  }
+  const walls=villageWalls(o),depth=o.T/2;
+  for(const side of ['front','back']){
+    const wall=walls[side];
+    for(const [a,b] of side==='front'?[[-6.3,-3.14],[-.016,2.82],[3.57,6.29]]:[[-6.3,6.29]])
+      villageDrift(wall,a,b,depth+.054,ground,.56);
+    for(const p of o.openings){
+      if(p.wall!==side||p.door)continue;
+      const A=villageArch(p.a,p.w,p.y1);
+      for(const s of [-1,1]){
+        const u=p.a+s*(p.w/2+.064);
+        villageBlock(wall,u,(p.y0+A.ys)/2,depth+.023,.129,A.ys-p.y0,.08,stone,ROCK);
+        villageBlock(wall,u,A.ys,depth+.05,.19,.09,.14,light,ROCK);
+        villageBlock(wall,u,p.y0+.055,depth+.052,.166,.11,.159,light,ROCK);
+      }
+      villageBlock(wall,p.a,p.y0-.157,depth+.011,p.w+.55,.08,.143,stone,ROCK);
+    }
+  }
+  villageNaveDress(o,walls);
+}
+// Oak dado, warm ochre hood moulds, and a low screen flanking the
+// sanctuary. Cut the dado on both sides of the north door's reveal.
+function villageNaveDress(o,walls){
+  const oak=tint(0x4e3426),mahogany=tint(0x39231c),gilt=tint(0xb38b54),k=-o.T/2;
+  for(const side of ['front','back']){
+    const w=walls[side];
+    for(const [a,b] of side==='front'?[[-6.36,-2.29],[-.912,6.36]]:[[-6.36,6.36]]){
+      const mid=(a+b)/2,n=Math.ceil((b-a)/.64);
+      villageBlock(w,mid,.853,k-.023,b-a,1.077,.023,mahogany);
+      villageBlock(w,mid,1.38,k-.043,b-a,.083,.083,oak);
+      villageBlock(w,mid,1.326,k-.051,b-a,.016,.05,gilt,BRASS);
+      for(let j=0;j<=n;j++)villageBlock(w,mix(a,b,j/n),.851,k-.045,.052,.975,.03,oak);
+    }
+    villageBlock(w,0,5.255,k-.024,12.74,.262,.037,mul(claret,.82),CLOTH);
+    for(const h of [5.104,5.406])villageBlock(w,0,h,k-.046,12.74,.046,.061,gilt,BRASS);
+    for(let j=0;j<24;j++){
+      const x=-6.095+j*.53;
+      villageFan(w,[[x-.115,5.257],[x,5.344],[x+.115,5.257],[x,5.166]],k-.046,mul(w.n,-1),gilt,BRASS);
+    }
+  }
+  for(const p of o.openings){
+    const w=walls[p.wall],A=villageArch(p.a,p.w,p.y1,p.door?.78:1);
+    const rim=villageArchOut(A,p.wall==='right'?.053:.081),curve=rim.curve(5);
+    const colour=p.door?oak:tint(0x8b6a52),bottom=p.door?o.F0:p.y0;
+    for(let i=1;i<curve.length;i++)
+      villageMember(w,...curve[i-1],...curve[i],.071,.063,k-.071,colour,ROCK);
+    for(const s of [-1,1]){
+      const a=p.a+s*rim.w/2;
+      villageBlock(w,a,(A.ys+bottom)/2,k-.028,.065,A.ys-bottom,.065,colour,ROCK);
+      villageBlock(w,a,A.ys,k-.06,.129,.096,.112,gilt,ROCK);
+    }
+    if(!p.door)villageBlock(w,p.a,p.y0-.053,k-.054,rim.w+.194,.109,.161,colour,ROCK);
+  }
+  // Two vertical lengths of faded velvet either side of the altar.
+  for(const s of [-1,1]){
+    const w=walls.right,x=s*2.113,pt=(a,h,d)=>villageAt(w,a,h,k-d);
+    tube(pt(x-.593,4.644,.143),pt(x+.593,4.644,.143),.031,.031,agedGold,BRASS,7,true);
+    for(const e of [-1,1])tube(pt(x+e*.551,4.644,.154),pt(x+e*.551,4.644,0),.049,.023,agedGold,BRASS,6,true);
+    const bottom=u=>1.261+.74*abs(u);
+    const q=(i,h)=>pt(x+(i-5)*.087,h,.143+min(.03,(4.64-h)*.03)*sin(i*PI*.6));
+    for(let i=0;i<10;i++){
+      const a=bottom((i-5)*.087),b=bottom((i-4)*.087);
+      villageQuad(q(i,a),q(i+1,b),q(i+1,4.632),q(i,4.632),mul(claret,.85+.15*sin(i)),BROCADE,.118,1.96);
+      beam(q(i,a),q(i+1,b),.034,.031,agedGold,BRASS);
+    }
+    tube(q(5,1.27),q(5,1.115),.026,.056,gilt,CLOTH,6,true);
   }
 }
 function villageChapelWorld(o){
@@ -2703,7 +2966,7 @@ function villageChapelWorld(o){
   f.light(X0+.34,2.17,-1.1,[2,1.05,.38],6);
   f.light(X1-.18,Fb+.2,Z0+.18,[1.5,.78,.28],4.5);
   const pl=villageChapelPorchLamp();
-  f.light(pl[0],pl[1],pl[2],[2.1,1.15,.42],7);
+  f.light(pl[0],pl[1],pl[2],[2.1,1.15,.42],8.5);
   const mid=f.p(0,2,0);
   far.onFrame.push(({eye,region,dt,t})=>{
     if(region!==1||!dt||hypot(eye[0]-mid[0],eye[2]-mid[2])>60)return false;
@@ -2766,20 +3029,28 @@ function villageWell(lod){
   const stone=villageColours.stone(),dressed=mul(tint(0x8a857a),rnd(.9,1)),oak=villageWood.oak(),dark=villageWood.dark(),k=lod?8:14;
   if(lod){lathe([0,-.2,0],[[1,0],[.98,1.02],[.66,1.02],[.66,.4],[0,.4]],k,stone,ROCK)}
   else{
-    // Three courses of stones round the shaft, coping on top.
+    // The stones taper towards the shaft. A thin bed of mortar shows
+    // through the joints and keeps the coping seated on the last course.
+    const course=(n,i,r0,r1,y,h,c)=>{
+      const a=i/n*TAU+.008,b=(i+1)/n*TAU-.008;
+      const p=(r,t,h=0)=>[r*cos(t),y+h,r*sin(t)];
+      const A=p(r0,a),B=p(r0,b),C=p(r1,b),D=p(r1,a);
+      const E=p(r0,a,h),F=p(r0,b,h),G=p(r1,b,h),H=p(r1,a,h);
+      const w=r1*(b-a),d=r1-r0,u=rnd(0,8),v=rnd(0,8);
+      face(E,F,G,H,Y,c,ROCK,w,d,u,v);
+      face(D,C,B,A,mul(Y,-1),mul(c,.68),ROCK,w,d,u,v);
+      for(const [a,b,f,e] of [[D,C,G,H],[C,B,F,G],[B,A,E,F],[A,D,H,E]]){
+        face(a,b,f,e,norm(cross(Y,sub(b,a))),c,ROCK,hypot(...sub(b,a)),h,u,v);
+      }
+    };
+    lathe([0,-.12,0],[[.952,0],[.952,.939],[.694,.939],[.694,0]],26,mul(stone,.42),ROCK);
     for(let c=0;c<3;c++){
       const n=13,off=c*.5;
       for(let i=0;i<n;i++){
-        const a=(i+off)/n*TAU,da=TAU/n,r=.84,y=-.1+c*.3;
-        const p=[cos(a+da/2)*r,y+.14,sin(a+da/2)*r];
-        block(p,mul([-sin(a+da/2),0,cos(a+da/2)],2*r*sin(da/2)-.025),[0,.27+rnd(-.02,.02),0],mul([cos(a+da/2),0,sin(a+da/2)],.3),mul(stone,rnd(.8,1.15)),ROCK);
+        course(n,i+off,.68,rnd(.992,1.017),-.1+c*.3,.289,mul(stone,rnd(.8,1.15)));
       }
     }
-    for(let i=0;i<10;i++){
-      const a=i/10*TAU,da=TAU/10,r=.83,p=[cos(a+da/2)*r,.86,sin(a+da/2)*r];
-      block(p,mul([-sin(a+da/2),0,cos(a+da/2)],2*r*sin(da/2)-.02),[0,.12,0],mul([cos(a+da/2),0,sin(a+da/2)],.42),mul(dressed,rnd(.85,1.1)),ROCK);
-    }
-    lathe([0,.1,0],[[.7,.72],[.7,0]],k,tint(0x161412),ROCK);
+    for(let i=0;i<10;i++)course(10,i,.6,1.07,.8,.12,mul(dressed,rnd(.85,1.1)));
   }
   // Black at the bottom of the shaft, and a skin of ice over the water.
   lathe([0,.12,0],[[.7,0],[0,0]],k,tint(0x050505),CHAR);
@@ -2844,6 +3115,36 @@ function villageWell(lod){
   wire([add(bucket,[0,.48,0]),[.35,1.05,.4],[.15,1.2,.12],coil(72)],.012,rope,CLOTH,4);
   lathe([.12,.92,-.7],[[0,0],[.045,0],[.05,.08],[.045,.08],[.04,.01],[0,.01]],8,tint(0x6a6e70),IRON);
   wire([[.16,.97,-.7],[.3,.8,-.78],[.4,.7,-.8]],.004,iron,IRON,3);
+  aside(farSeed('village/well/lantern'),()=>{
+    villageHangingLantern([-.34,2.105,0],.355);
+    for(const s of [-1,1]){
+      const z=s*.974;
+      beam([-1.14,2.01,z],[1.14,2.01,z],.114,.08,dark,WOOD);
+      for(let i=-9;i<=9;i++){
+        const x=i*.115;
+        if(rnd()<.62)tube([x,1.962,z],[x+.007,1.962-rnd(.041,.268),z],rnd(.011,.026),.002,tint(0xa7b2bd),ICE,5);
+      }
+      beam([s*.88,1.724,0],[s*.532,2.094,0],.066,.074,oak);
+      box(s*.88,1.674,0,.175,.059,.169,iron,IRON);
+      for(const e of [-1,1]){
+        const a=s*(e>0?.535:2.21);
+        if(s===1&&e===1)continue; // Leave room for the bucket.
+        lump([.81*cos(a),.918,.81*sin(a)],[.19,.048,.114],villageSnow(),PLASTER,7,3,.2);
+      }
+    }
+    // The trailing end winds down the back of the left upright.
+    let p=[-.88,1.747,0];
+    for(let i=0;i<=17;i++){
+      const a=i*.57,q=[-.88+.121*cos(a),1.758-i*.02,.121*sin(a)];
+      tube(p,q,.009,.009,claret,CLOTH,4);
+      if(i%4===1){
+        const hip=at(q,Y,-.057);
+        tube(q,hip,.007,.004,oak,BARK,4);
+        lump(hip,[.021,.034,.021],claret,CLOTH,5,2,.1);
+      }
+      p=q;
+    }
+  });
 }
 function villageTrough(lod){
   const stone=mul(tint(0x6a665f),rnd(.9,1.05));
@@ -2984,6 +3285,8 @@ function villageGreenBuild(){
   farFloor((x,z)=>{const d=hypot(x-cx,z-cz);return d>1.5?null:cy+(d<.75?.75:d<1.1?.5:.25)},[cx-1.5,cx+1.5,cz-1.5,cz+1.5]);
   farPillar(cx,cz,.38,cy+.7,cy+4.5);
   villageLamp(gx-3.4,gz-3.4);
+  const well=villageFrame(gx+.2,gz-.6,farGround(gx+.2,gz-.6),.3);
+  well.light(-.34,1.75,0,[2.12,1.11,.43],5.3);
 }
 
 // ---- The lanes: worn into the ground, then laid with setts that the frost has lifted and

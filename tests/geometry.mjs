@@ -31,6 +31,27 @@ function check(){
   const log=mesh(()=>tube(X,Y,.2,.1,paint,BARK,8,true),32);
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
+
+  // Each part of the watcher must stay closed when the head moves on its
+  // own. Check both the window mesh and the lighter apparitions.
+  for(const detailed of [true,false])for(const head of [false,true]){
+    const points=[],edges=new Map();
+    watcherForm(head,(p,n)=>{
+      assert(p.every(Number.isFinite)&&abs(hypot(...n)-1)<1e-6);
+      points.push(p);
+    },detailed);
+    assert(points.length>0&&points.length%3===0);
+    for(let i=0;i<points.length;i+=3){
+      const [a,b,c]=points.slice(i,i+3);
+      assert(hypot(...cross(sub(b,a),sub(c,a)))>1e-9,'Collapsed watcher triangle');
+      for(const [u,v] of [[a,b],[b,c],[c,a]]){
+        const key=u+'|'+v;
+        assert(!edges.has(key),'Duplicated watcher edge');
+        edges.set(key,v+'|'+u);
+      }
+    }
+    for(const reverse of edges.values())assert(edges.has(reverse),'Open watcher edge');
+  }
   // Raked boards can lean on two axes at once, in either handedness.
   for(const sign of [1,-1]){
     const data=mesh(()=>block(X,[1,.26,.05],[.17,1,.2],[0,.41,sign],paint),12);

@@ -59,7 +59,7 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       SEAM_RIFT=24, VAPOR=25,
       // The far side's own surfaces (PLAN-FAR-SIDE.md 6.3).
       CHAR=26, LAMP=27, ICE=28, PLASTER=29, SLATE=30, END_GRAIN=31,
-      BROCADE=36, ENAMEL=37, GARNET=38, CURTAIN=39;
+      BROCADE=36, ENAMEL=37, GARNET=38, CURTAIN=39, WATCHER=40, WATCHER_FACE=41;
 let closedDepth=0;
 class Stream {
   constructor(){

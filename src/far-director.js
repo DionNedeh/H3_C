@@ -160,15 +160,15 @@ function farLampsUpdate(c,s){
   return false;
 }
 
-// ---- 2. The figure in the village lane: the front's figure (figureParts, interior.js) in
-// dark cloth, which takes the far side's frost on its shoulders.
+// ---- 2. The figure in the village lane. The same silhouette at reduced
+// tessellation, in dark cloth that takes frost on its shoulders.
 actors.farFigure=new Actor();
 Object.assign(actors.farFigure,{region:1,castShadow:false,drawInMain:false,drawInMirror:false,drawInRoomMirror:false});
 farArea('director',{build(){
-  const saved=batch;
-  batch=actors.farFigure.stream;
-  for(const [c,r] of figureParts)lump(c,r,tint(0x0c0b0b),CLOTH,16,10,0);
-  batch=saved;
+  const cloth=tint(0x0e0c10);
+  for(const head of [false,true])watcherForm(head,(p,n)=>{
+    actors.farFigure.stream.vertex(p,n,p[0],p[1],cloth,CLOTH);
+  },false);
 }});
 // Points over the figure: each part's middle and the ends of its width and height.
 const farFigurePoints=figureParts.flatMap(([c,r])=>[c,add(c,[r[0],0,0]),add(c,[-r[0],0,0]),add(c,[0,r[1],0]),add(c,[0,-r[1],0])]);

@@ -205,7 +205,12 @@ function farMereContour(x0,x1,z0,z1,step,f,seg){
 }
 // A flat polygon at height y, fanned from its first corner.
 function farMereFlat(points,y,col,mat){
-  for(let k=1;k+1<points.length;k++)for(const [x,z] of [points[0],points[k],points[k+1]])V([x,y,z],Y,x,z,col,mat);
+  const a=points[0];
+  for(let k=1;k+1<points.length;k++){
+    const b=points[k],c=points[k+1],area=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]);
+    if(abs(area)<1e-8)continue;
+    for(const [x,z] of area<0?[a,b,c]:[a,c,b])V([x,y,z],Y,x,z,col,mat);
+  }
 }
 // A vertical strip from a to b ([x, z]) between heights y0 and y1, facing n.
 function farMereSkirt(a,b,y0,y1,n,col,mat){
@@ -314,10 +319,17 @@ function farMereIce(){
   const edge=(x,z)=>farMereIceLimit(x,z)-farMereDepth(x,z);
   farMereContour(-129,-59,-121,-56,.5,edge,(a,b)=>{
     if(farMereDepth(a[0],a[1])<.05||farMereDepth(b[0],b[1])<.05)return;
-    const l=hypot(b[0]-a[0],b[1]-a[1])||1;
+    const l=hypot(b[0]-a[0],b[1]-a[1]);
+    if(l<.0001)return;
     let n=[(b[1]-a[1])/l,-(b[0]-a[0])/l];
     if(edge((a[0]+b[0])/2+n[0]*.2,(a[1]+b[1])/2+n[1]*.2)>0)n=[-n[0],-n[1]];
     farMereSkirt(a,b,L-.07,top,n,mul(col,.8),ICE);
+    // Crush along the waterline where moving floes meet the shelf.
+    // Broken lips sit below the top of the parent sheet at their roots.
+    if(l>.226&&farHash(floor(a[0]*9),floor(a[1]*9))<.28){
+      const t=farHash(floor(b[0]*29),floor(b[1]*29));
+      farMereFracture(a,b,n,top,.067+.387*t*t);
+    }
   });
   // Broken plates in the open water just past the edge.
   for(let i=0;i<420;i++){
@@ -332,6 +344,32 @@ function farMereIce(){
       const a=pts[k],b=pts[(k+1)%sides],m=[(a[0]+b[0])/2-x,(a[1]+b[1])/2-z],l=hypot(...m)||1;
       farMereSkirt(a,b,L-.03,y,[m[0]/l,m[1]/l],mul(col,.8),ICE);
     }
+  }
+}
+
+// A scallop of young ice with two translucent-looking fracture planes.
+// Both ends dive below the water, so the edge has thickness at grazing angles.
+function farMereFracture(a,b,n,top,width,loose=false){
+  const L=farMere.level,tone=farMereTone.ice,edge=lerp(tone,tint(0xb4ccda),.235);
+  const p=(t,w,h)=>[mix(a[0],b[0],t)+n[0]*w,h,mix(a[1],b[1],t)+n[1]*w];
+  const start=p(.032,-.024,top-.008),end=p(.962,-.024,top-.008);
+  const crest=p(.328,width*.253,top+width*.174),corner=p(.185,width,L+.012),tip=p(.825,width*.524,L+.006);
+  const tri=(a,b,c,col)=>{
+    const u=norm(cross(sub(b,a),sub(c,a)));
+    const N=u[1]<0?mul(u,-1):u;
+    for(const v of [a,b,c])V(v,N,v[0],v[2],col,ICE);
+  };
+  tri(start,end,crest,edge);
+  tri(crest,corner,tip,mul(tone,1.52));
+  tri(start,crest,corner,mul(edge,.8));
+  tri(end,tip,crest,mul(tone,1.36));
+  const rim=[start,corner,tip,end],outer=[n[0],0,n[1]];
+  if(loose)rim.push(start);
+  for(let i=1;i<rim.length;i++){
+    const u=rim[i-1],v=rim[i],w=[u[0],L-.036,u[2]],q=[v[0],L-.036,v[2]];
+    const m=norm(cross(sub(v,u),Y));
+    const out=i===4?mul(outer,-1):outer;
+    face(u,v,q,w,dot(m,out)<0?mul(m,-1):m,mul(tone,.84),ICE,hypot(...sub(u,v)),.076);
   }
 }
 
@@ -433,12 +471,19 @@ function farMereJetty(){
   for(const x of [x0+.22,cx,x1-.22])beam([x,y-.115,z0],[x,y-.115,z1],.12,.07,T.dark);
   // Piles at both edges, braced across in the deep water, some standing up through the
   // deck as bollards.
+  const fenders=[];
   for(let z=z0-.15,i=0;z>z1-.1;z-=2,i++){
     const zz=max(z,z1+.12);
     for(const x of [x0+.07,x1-.07]){
       if(x<cx&&zz>wallZ-.2)continue;
       const g=farGround(x,zz),bollard=x>cx&&(i===3||i===6||i===9);
-      tube([x,g-.4,zz],[x+rnd(-.03,.03),bollard?y+.55:y-.17,zz+rnd(-.03,.03)],.09,bollard?.085:.075,T.pile,WOOD,8,true);
+      const head=[x+rnd(-.03,.03),bollard?y+.55:y-.17,zz+rnd(-.03,.03)];
+      tube([x,g-.4,zz],head,.09,bollard?.085:.075,T.pile,WOOD,8,true);
+      if(x<cx&&i>=4&&i<=8)fenders.push(head);
+      if(bollard)aside(farSeed('mere/bollard'+i),()=>{
+        lathe(at(head,Y,-.162),[[.087,0],[.096,.018],[.096,.063],[.087,.076]],8,T.iron);
+        for(let j=0;j<3;j++)farMereRing(at(head,Y,-.21-j*.028),.098,.015,T.rope,CLOTH,8);
+      });
       if(bollard)farPillar(x,zz,.1);
     }
     beam([x0-.05,y-.215,zz],[x1+.05,y-.215,zz],.1,.12,T.dark);
@@ -452,6 +497,7 @@ function farMereJetty(){
     box(x1-.1,y+.03,z,.06,.06,.3,T.iron,IRON);
     box(x1-.1,y+.08,z,.05,.03,.42,T.iron,IRON);
   }
+  aside(farSeed('mere/fenders'),()=>farMereFenders(fenders));
   // A ladder down into the water at the end.
   const lx=x0+.45;
   for(const o of [-.22,.22])beam([lx+o,y+.5,z1+.02],[lx+o,L-1.2,z1-.06],.05,.06,T.dark);
@@ -521,6 +567,44 @@ function farMereJetty(){
   });
   farMere.lights.push(farLight(lamp,[6,3.2,1.4],15));
   farPillar(px,pz,.1);
+}
+
+// Short mooring posts, rope and cork floats along the deep-water
+// edge. Anchor each to the joint under the boards, clear of the deck.
+function farMereFenders(heads){
+  const T=farMereTone,brass=tint(0x946e43),fibre=tint(0x867455);
+  let last;
+  heads.forEach((head,i)=>{
+    const foot=at(head,X,-.264),top=at(foot,Y,rnd(.802,1.054));
+    beam(at(foot,X,-.051),head,.115,.104,T.dark);
+    beam(at(foot,Y,-.312),at(head,Y,-.04),.073,.073,T.grey);
+    tube(at(foot,Y,-.694),top,.084,.068,T.pile,WOOD,8,true);
+    const tie=at(top,Y,-.146);
+    lathe(at(top,Y,-.085),[[.071,0],[.084,.012],[.082,.079],[.062,.098],[0,.107]],8,T.iron);
+    tube(at(top,Y,-.054),at(top,Y,-.031),.085,.085,brass,BRASS,8);
+    for(const h of [-.03,.01,.05])farMereRing(at(tie,Y,h),.081,.018,fibre,CLOTH,8);
+    if(last){
+      const sag=rnd(.178,.311),line=Array.from({length:9},(_,k)=>{
+        const t=k/8;
+        return add(lerp(last,tie,t),[-.071,-sag*4*t*(1-t),0]);
+      });
+      wire(line,.022,fibre,CLOTH,6);
+      if(i!==3)for(let k=1;k<=3;k++){
+        const root=line[k*2],float=at(root,Y,-rnd(.112,.194));
+        tube(root,float,.009,.009,T.rope,CLOTH,4);
+        lathe(at(float,Y,-.159),[[0,0],[.054,.027],[.066,.107],[.037,.149],[.008,.168]],6,
+          k===2?tint(0x793128):tint(0xb29b71),WOOD);
+        tube(at(float,Y,-.062),at(float,Y,-.039),.067,.062,T.iron,IRON,6);
+      }
+    }
+    if(i%2===1){
+      const p=at(foot,X,-.141);
+      wire([tie,at(at(tie,X,-.094),Y,-.035),at(p,Y,.093)],.018,T.rope,CLOTH,4);
+      lathe(at(p,Y,-.373),[[.012,0],[.07,.05],[.088,.13],[.086,.33],[.062,.401],[.016,.473]],7,T.rope,CLOTH);
+      for(const h of [-.265,-.134,-.054])tube(at(p,Y,h),at(p,Y,h+.026),.096,.094,fibre,CLOTH,7);
+    }
+    last=tie;
+  });
 }
 
 // ---- The boathouse on the north-west shore, its south half standing over the water on
@@ -627,7 +711,7 @@ function farMereBoathouse(){
       block(c,mul(up,height),mul(across,width/k-.01),mul(out,.032),mul(T.wood,rnd(.7,1.15)),WOOD);
     }
     for(const f of [.15,.85])block(at(at(at(hinge,across,width/2),up,height*f),out,.035),mul(across,width-.08),mul(up,.12),mul(out,.03),T.grey,WOOD);
-    beam(at(at(at(hinge,across,.1),up,height*.15),out,.035),at(at(at(hinge,across,width-.1),up,height*.85),out,.035),.1,.03,T.grey,WOOD,out);
+    beam(at(at(at(hinge,across,.1),up,height*.15),out,.032),at(at(at(hinge,across,width-.1),up,height*.85),out,.032),.028,.105,T.grey,WOOD,out);
     for(const f of [.15,.85])box(...at(at(hinge,up,height*f),out,.05),.05,.04,.05,T.iron,IRON);
     if(width>1)aside(farSeed('mere/straps'),()=>{
       const q=(s,h,z)=>at(at(at(hinge,across,s),up,h),out,z);
@@ -640,6 +724,25 @@ function farMereBoathouse(){
       }
       const handle=s=>q(width-.142,height*.5+s,.116);
       wire([q(width-.142,height*.5-.135,0),handle(-.092),handle(.092),q(width-.142,height*.5+.135,0)],.016,T.iron,IRON,6);
+      // Tarred, salt-stained plank feet. The splash line follows the
+      // water, even on the leaf which has pulled away from its hinge.
+      for(let i=0;i<k;i++){
+        const u0=i*width/k+.005,u1=(i+1)*width/k-.005,w=u1-u0;
+        const h=x=>max(.062,(L+.237+rnd(-.046,.052)-q(x,0,0)[1])/up[1]);
+        const h0=h(u0),h1=h(u1),colour=mul(T.dark,rnd(.74,1.25));
+        for(const s of [-1,1]){
+          const z=s*.019;
+          face(q(u0,0,z),q(u0,h0,z),q(u1,h1,z),q(u1,0,z),mul(out,s),colour,WOOD,h0,w,h0,u0);
+        }
+      }
+      // Braced corner plates, a hasp and the remains of a chain.
+      for(const s of [-1,1]){
+        const h=height-.095,p=q(width-.169,h,s*.024);
+        block(p,mul(across,.264),mul(up,.067),mul(out,.014),T.iron,IRON);
+        for(const d of [-.091,.091])tube(at(p,across,d),at(at(p,across,d),out,.029*s),.016,.011,tint(0xb28452),BRASS,5,true);
+      }
+      const lock=q(width-.142,height*.5-.108,.074);
+      for(let i=0;i<5;i++)farMereLink(at(lock,Y,-.061*i),i%2?out:across,.024,.041,.007,6);
     });
   };
   const open=-1.18;
@@ -652,6 +755,22 @@ function farMereBoathouse(){
     const hinge=at(pin,up,-.15*height);
     beam(at(hinge,Z,-.037),P(1.59,hinge[1],-HL-.045),.063,.044,T.iron,IRON);
     tube(at(hinge,Y,-.09),at(hinge,Y,.09),.03,.03,T.iron,IRON,7,true);
+    // Support the opposite leaf at both ledges. End posts are banded
+    // just clear of the water, where the ice has scraped the paint off.
+    for(const f of [.15,.85]){
+      const h=mix(L+.32,F+2.15,f);
+      tube(P(-1.584,h-.119,-HL-.115),P(-1.584,h+.119,-HL-.115),.046,.046,T.iron,IRON,7,true);
+    }
+    for(const s of [-1,1]){
+      for(const h of [L+.149,F+2.045])box(...P(1.6*s,h,-HL-.04),.149,.08,.149,T.iron,IRON);
+      const post=P(2.49*s,F,-HL-.054);
+      beam(at(post,Y,-.781),at(post,Y,2.42),.149,.157,T.dark);
+      for(const h of [.432,1.7]){
+        const p=at(post,Y,h);
+        tube(at(p,Z,-.049),at(p,Z,-.129),.041,.024,T.iron,IRON,7,true);
+        beam(p,at(at(p,X,-s*.835),Y,h>1?.442:-.451),.091,.075,T.grey,WOOD);
+      }
+    }
   });
   // The side door from the jetty: jambs, a head and a sill, the leaf standing open inside.
   for(const w of [1.6,2.5])beam(P(HW+.01,F,w),P(HW+.01,F+2.02,w),.09,.09,T.dark);
@@ -758,7 +877,7 @@ function farMereBoathouse(){
   box(...P((bench[0]+bench[1])/2,F+.22,(bench[2]+bench[3])/2),bench[1]-bench[0]-.1,.03,bench[3]-bench[2]-.1,T.wood);
   for(const u of [bench[0]+.06,bench[1]-.06])for(const w of [bench[2]+.06,bench[3]-.06])box(...P(u,F+.42,w),.07,.85,.07,T.dark);
   box(...P(.7,top+.06,bench[2]+.06),.2,.12,.14,T.iron,IRON);
-  tube(P(.7,top+.04,bench[2]-.04),P(.7,top+.04,bench[2]-.2),.012,.012,T.iron,IRON,5);
+  tube(P(.7,top+.04,bench[2]),P(.7,top+.04,bench[2]-.2),.012,.012,T.iron,IRON,5);
   tube(P(.62,top+.04,bench[2]-.2),P(.78,top+.04,bench[2]-.2),.01,.01,T.iron,IRON,5);
   lathe(P(-.2,top,bench[2]+.25),[[.06,0],[.065,.1],[.04,.13],[.012,.2],[.01,.26]],8,tint(0x3a3326),IRON);
   box(...P(-1.1,top+.04,bench[2]+.3),.28,.08,.18,tint(0x2a2f2a),IRON);
@@ -783,11 +902,11 @@ function farMereBoathouse(){
   // Oars and a boat hook against the west wall.
   for(let i=0;i<3;i++){
     const w=2.2+i*.28,lean=rnd(.12,.2);
-    farMereOar(P(-HW+.12+lean*2.6,F+.02,w),P(-HW+.12,F+2.62,w+rnd(-.08,.08)),mul(T.wood,rnd(.9,1.2)));
+    farMereOar(P(-HW+.12+lean*2.6,F+.054,w),P(-HW+.14,F+2.231,w+rnd(-.08,.08)),mul(T.wood,rnd(.9,1.2)));
   }
-  tube(P(-HW+.5,F+.02,1.4),P(-HW+.14,F+2.9,1.55),.02,.018,T.wood,WOOD,5);
-  tube(P(-HW+.14,F+2.9,1.55),P(-HW+.1,F+3.02,1.6),.012,.012,T.iron,IRON,4);
-  tube(P(-HW+.12,F+2.98,1.58),P(-HW+.19,F+2.88,1.62),.01,.008,T.iron,IRON,4);
+  tube(P(-HW+.192,F+.011,1.4),P(-HW+.14,F+2.165,1.55),.02,.018,T.wood,WOOD,5);
+  tube(P(-HW+.14,F+2.165,1.55),P(-HW+.1,F+2.285,1.6),.012,.012,T.iron,IRON,4);
+  tube(P(-HW+.116,F+2.236,1.58),P(-HW+.19,F+2.145,1.62),.01,.008,T.iron,IRON,4);
   // Crates and a barrel in the north-west corner.
   box(...P(-2.15,F+.25,HL-1.05),.5,.5,.5,mul(T.wood,.9));
   box(...P(-2.1,F+.7,HL-1.0),.42,.4,.42,mul(T.wood,1.1));
@@ -796,6 +915,41 @@ function farMereBoathouse(){
   // A net hung from the tie beams along the west walkway, sagging between them.
   farMereNet(P(-HW+.4,E-.2,-3.1),P(-HW+.4,E-.2,-1.05),1.5,T.cloth);
   farMereNet(P(-HW+.45,E-.2,-1.05),P(-HW+.45,E-.2,.6),1.2,T.cloth);
+  aside(farSeed('mere/workshop'),()=>{
+    // Tie off the free end at the next truss, then add the tool hooks
+    // and the brass cheek plates on the pulley above the slip.
+    tube(P(-HW+.45,E-.2,.6),P(-HW+.45,E-.107,1.05),.012,.012,T.rope,CLOTH,4);
+    for(const u of [-1.76,-1.37,-.85,.45]){
+      const long=u<-1;
+      wire([P(u,F+1.986,HL-.08),P(u,F+(long?1.69:1.918),HL-.112),P(u,F+(long?1.695:1.918),HL-.143)],.009,T.iron,IRON,4);
+    }
+    const brass=tint(0xa17c4f);
+    for(const side of [-1,1]){
+      const centre=P(0,E-.46,-1.05+side*.068);
+      tube(centre,at(centre,Z,side*.039),.061,.056,brass,BRASS,10,true);
+      tube(centre,at(centre,Z,side*.063),.018,.018,T.iron,IRON,6,true);
+      for(const [u,w,h,radius] of [[-2.15,3.15,.25,.25],[-2.1,3.2,.7,.21]]){
+        const Y0=F+h;
+        box(...P(u+side*(radius-.039),Y0,w-radius-.009),.048,radius*2,.027,T.dark);
+        box(...P(u+radius+.008,Y0,w+side*(radius-.038)),.02,radius*2,.053,T.dark);
+        for(const s of [-1,1]){
+          const p=P(u+side*(radius-.039),Y0+s*(radius-.041),w-radius-.021);
+          tube(p,at(p,Z,-.016),.014,.01,brass,BRASS,5,true);
+        }
+      }
+    }
+    // A soot-black door and a fluted damper on the cold stove.
+    const front=HL-1.006;
+    box(...P(2.05,F+.407,front),.341,.288,.037,T.dark,IRON);
+    for(const h of [.192,.504])box(...P(2.05,F+h,front-.021),.366,.032,.031,T.iron,IRON);
+    tube(P(2.05,F+.381,front),P(2.05,F+.381,front-.056),.089,.078,T.iron,IRON,10,true);
+    for(let i=0;i<6;i++){
+      const a=i*PI/3,p=P(2.05+.046*sin(a),F+.381+.046*cos(a),front-.055);
+      tube(p,at(p,Z,-.013),.013,.013,brass,BRASS,5,true);
+    }
+    tube(P(2.209,F+.338,front),P(2.209,F+.338,front-.072),.016,.014,brass,BRASS,5);
+    tube(P(2.209,F+.338,front-.072),P(2.237,F+.443,front-.072),.013,.018,T.iron,IRON,6,true);
+  });
   // The lantern turned low, hung from a tie beam over the bench.
   wire([P(-.4,E-.2,3.1),P(-.4,E-.46,3.1)],.007,T.iron,IRON);
   const inner=P(-.4,E-.8,3.1);
@@ -986,6 +1140,7 @@ function farMereWidow(segs,rows){
   const foot=trunk(0);
   boughs.forEach(([h,...path],k)=>{
     let p=trunk(h),r=k<3?.243:.164;
+    let tie;
     for(let i=0;i<path.length;i++){
       const q=add(foot,path[i]),t=norm(sub(q,p)),end=i===path.length-1;
       const nr=end?.008:r*.73;
@@ -1013,6 +1168,34 @@ function farMereWidow(segs,rows){
       }
       if(k<3&&(i===2||i===3)){
         const hook=along(.6),lit=i===2,stem=at(hook,Y,i===2?-.86-rnd(.01,.26):-.6);
+        if(lit)tie=hook;
+        else aside(farSeed('mere/ribbon'+k),()=>{
+          // The remnants of a funeral garland. Trace the cord from
+          // the lantern's knot to the bell so both ends touch bark.
+          const silk=tint(0x751c2c),cord=Array.from({length:11},(_,j)=>{
+            const f=j/10;
+            return at(lerp(tie,hook,f),Y,-.557*4*f*(1-f));
+          });
+          wire(cord,.014,T.rope,CLOTH,4);
+          const across=norm([hook[0]-tie[0],0,hook[2]-tie[2]]),out=cross(across,Y);
+          for(const j of [2,5,8]){
+            const start=cord[j],drop=rnd(.287,.651);
+            const tail=(i,s)=>{
+              const t=i/6,w=.064*(1-.6*t),twist=1.9*t;
+              const right=add(mul(across,cos(twist)),mul(out,sin(twist)));
+              return at(at(at(at(start,Y,-drop*t),across,.043*sin(t*6)),out,.059*t),right,s*w);
+            };
+            if(j===5){
+              const seat=at(start,Y,-.224);
+              tube(start,seat,.008,.009,T.iron,IRON,4);
+              lathe(at(seat,Y,-.133),[[0,0],[.049,.082],[.029,.119],[.012,.14]],6,tint(0x954241),GARNET);
+              lathe(at(seat,Y,-.038),[[.043,0],[.042,.033],[.008,.056]],6,brass,BRASS);
+            }else for(let i=0;i<6;i++){
+              const a=tail(i,-1),b=tail(i,1),c=tail(i+1,1),d=tail(i+1,-1);
+              face(a,b,c,d,norm(cross(sub(b,a),sub(d,a))),silk,BROCADE,1,1/6,0,i/6);
+            }
+          }
+        });
         wire([hook,stem],.013,T.iron,IRON,5);
         // Mourning lanterns and the small, silent bells between them.
         if(lit){
@@ -1063,6 +1246,28 @@ function farMereIsle(){
     y+=h*1.7;
   }
   farMereLantern([kx,y+.19,kz],false,1);
+  aside(farSeed('mere/cairn'),()=>{
+    // The unlit lantern rests on a brass tray. Strands of old
+    // offerings and split willow roots lie around the foot of the cairn.
+    lathe([kx,y-.081,kz],[[.094,0],[.106,.052],[.186,.073],[.187,.096],[0,.096]],10,tint(0x946539),BRASS);
+    const bronze=tint(0xa48051);
+    for(let i=0;i<8;i++){
+      const a=i*TAU/8,d=dir(a),u=dir(a+PI/2),p=[kx,g,kz];
+      const line=[at(at(p,d,.194),Y,.618),at(at(p,d,.327),Y,.438),at(at(p,d,.43),Y,.239)];
+      wire(line,.008,T.rope,CLOTH,4);
+      tube(at(line[2],d,-.163),at(line[2],d,.029),.011,.016,T.iron,IRON,4);
+      const r=at(line[1],d,.017);
+      tube(at(r,d,-.043),r,.042,.038,bronze,BRASS,6,true);
+      const toe=at(at(p,d,rnd(.588,1.066)),u,rnd(-.18,.18));
+      toe[1]=farGround(toe[0],toe[2])-.035;
+      const root=at(at(p,d,.26),Y,.086),fork=at(lerp(root,toe,.48),Y,.06);
+      tube(root,fork,.034,.023,T.bark,BARK,4);
+      tube(fork,toe,.024,.008,T.bark,BARK,4);
+      const bud=at(toe,u,.177);
+      bud[1]=farGround(bud[0],bud[2])-.015;
+      tube(fork,bud,.011,.004,T.bark,BARK,3);
+    }
+  });
   farPillar(kx,kz,.48);
   // The stake at the landing, with an iron ring.
   const sx=-91.25,sz=-105.2,sg=farGround(sx,sz);
@@ -1109,8 +1314,19 @@ function farMereStones(){
     farMereFlat(ring,surface,mul(T.ice,1.1),ICE);
     for(let k=0;k<9;k++){
       const a=ring[k],b=ring[(k+1)%9],l=hypot(b[0]-a[0],b[1]-a[1]);
-      farMereSkirt(a,b,L-.04,surface,[(b[1]-a[1])/l,(a[0]-b[0])/l],T.ice,ICE);
+      const outward=[(b[1]-a[1])/l,(a[0]-b[0])/l];
+      farMereSkirt(a,b,L-.04,surface,outward,T.ice,ICE);
+      if((k+i)%3===0)farMereFracture(a,b,outward,surface,.091+.224*farHash(i,k));
     }
+    aside(farSeed('mere/shards'+i),()=>{
+      const side=i%2?1:-1;
+      for(let k=0;k<4;k++){
+        const xx=x+side*rnd(.79,1.61),zz=z+rnd(-.38,.38);
+        if(farMereDepth(xx,zz)<farMereIceLimit(xx,zz))continue;
+        const r=rnd(.041,.162),a=[xx,zz-r],b=[xx,zz+r];
+        farMereFracture(a,b,[side,0],L+.013,r*1.67,true);
+      }
+    });
     way.push([x,z,top]);
   }
   way.push([end[0]+d[0]*.3,end[1]+d[2]*.3,farGround(end[0]+d[0]*.3,end[1]+d[2]*.3)]);

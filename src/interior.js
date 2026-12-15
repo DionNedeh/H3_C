@@ -82,9 +82,43 @@ function interior(){
     if(i%2)beam([-1.5,5.7,z],[1.5,5.7,z],.12,.06,frame);
   }
   beam([0,6.96,F],[0,6.96,B],.2,.09,frame);
+  aside(21418,()=>roomJoinery(frame));
   loft(frame);
   hearth(soot,stone);
   furnish(soot);
+}
+function roomJoinery(frame){
+  // The deep jambs end at the inner face of the wall. Keep the moulding
+  // outside the swing of the door and inside the field of growing eyes.
+  for(const d of [-1,1]){
+    const x=.642*d;
+    post(x,1.985,-.317,.098,2.365,.087,frame);
+    post(.613*d,1.98,-.361,.016,2.281,.021,oak);
+    box(x,.917,-.335,.119,.219,.103,mul(oak,.57));
+    box(x,3.096,-.333,.13,.144,.099,mul(oak,.64));
+    for(const y of [1.037,3.015])box(x,y,-.334,.127,.027,.103,agedGold,BRASS);
+    tube([x,3.098,-.383],[x,3.098,-.399],.04,.026,agedGold,BRASS,8,true);
+  }
+  box(0,3.171,-.318,1.384,.105,.094,mul(oak,.65));
+  box(0,3.238,-.326,1.422,.035,.113,frame);
+  box(0,3.138,-.374,1.134,.023,.023,mul(trim,.78));
+  box(0,.818,-.231,1.196,.036,.199,frame);
+  for(let j=-5;j<=5;j++)tube([j*.104,.836,-.29],[j*.104,.841,-.29],.009,.007,agedGold,BRASS,6,true);
+  // King posts rise from the two tie beams, with a pair of struts
+  // carrying the load of the roof to either side of each post.
+  for(const z of [-2.7,-4.5]){
+    post(0,5.492,z,.132,2.803,.11,frame);
+    for(const y of [4.207,4.446,5.696,6.626])box(0,y,z,.157,.063,.154,steel,IRON);
+    for(const d of [-1,1]){
+      const q=x=>[d*x,7.099-.866*x,z];
+      beam(q(.044),q(3.269),.128,.12,mul(oak,.49));
+      beam([d*.025,4.294,z],q(1.746),.109,.094,frame);
+      beam([d*2.391,4.075,z],q(2.083),.097,.078,frame);
+      for(const y of [4.21,4.452,6.627]){
+        tube([0,y,z+.073*d],[0,y,z+.091*d],.024,.018,agedGold,BRASS,6,true);
+      }
+    }
+  }
 }
 // A floor over the front of the room at y = 3.65, on joists, a header beam and two posts,
 // with a leaning ladder, crates, a bedroll and a small lantern by the attic window.
@@ -101,6 +135,7 @@ function loft(frame){
   const lean=(x,y)=>[x,y,-2.75+(y-.8)*.28];
   for(const x of [-2.55,-2.05])beam(lean(x,.8),lean(x,4.5),.07,.05,mul(oak,.55));
   for(let y=1.1;y<4.4;y+=.3)beam(lean(-2.55,y),lean(-2.05,y),.04,.04,mul(oak,rnd(.45,.7)));
+  aside(8431,()=>loftFittings(lean));
   box(2.2,3.835,-.9,.6,.37,.55,mul(oak,.5));
   box(2.75,3.825,-1.5,.45,.35,.4,mul(oak,.42));
   skip(2); // The old top block now gives way to a curved trunk lid.
@@ -140,6 +175,107 @@ function loft(frame){
     tube(add(l,[0,y,0]),add(l,[0,y+h,0]),r,r*.8,steel,IRON,10,true);
   for(let i=0;i<4;i++){const d=dir(i*TAU/4+.4);tube(at(add(l,[0,-.17,0]),d,.06),at(add(l,[0,.07,0]),d,.06),.006,.006,steel,IRON,4)}
   lump(l,[.045,.075,.045],[5.5,2.3,.6],GLOW,9,6,0);
+}
+function loftFittings(lean){
+  const bronze=tint(0x90603c),wood=mul(oak,.59);
+  for(const x of [-2.55,-2.05]){
+    // Iron shoes under the ladder, with closely wound lashings above.
+    beam(lean(x,.808),lean(x,.956),.078,.058,steel,IRON);
+    for(const y of [.89,3.598,4.42]){
+      const a=lean(x,y);
+      tube(at(a,Z,-.025),at(a,Z,-.048),.014,.01,bronze,BRASS,7,true);
+    }
+    for(const start of [1.331,2.529,3.422]){
+      for(let i=0;i<4;i++){
+        const h=start+i*.014;
+        tube(lean(x,h),lean(x,h+.012),.047,.047,tint(0x9b7850),CLOTH,7);
+      }
+    }
+    beam(lean(x,4.39),lean(x,4.516),.079,.063,bronze,BRASS);
+  }
+  for(const d of [-1,1]){
+    // Deep-set braces stay on the window side of the loft. Bats hang
+    // on the opposite edge of the beam, clear of the curved brackets.
+    const x=d*1.7,pt=(y,z)=>[x,y,z];
+    box(x,3.374,-1.145,.113,.124,1.562,wood);
+    let top=pt(2.744,-1.887),lip=pt(2.744,-1.831);
+    for(let j=1;j<=8;j++){
+      const a=j*PI/16;
+      const next=pt(2.744+.599*sin(a),-1.288-.599*cos(a));
+      const edge=pt(2.744+.543*sin(a),-1.288-.543*cos(a));
+      beam(top,next,.108,.081,wood,WOOD,X);
+      beam(lip,edge,.077,.039,bronze,BRASS,X);
+      top=next;lip=edge;
+    }
+    beam(pt(2.892,-1.901),pt(3.36,-1.441),.063,.049,wood,WOOD,X);
+    for(const y of [1.07,2.665,3.115]){
+      box(x,y,-1.95,.164,.036,.164,wood);
+      tube(pt(y,-2.027),pt(y,-2.045),.018,.012,bronze,BRASS,7,true);
+    }
+    // A forged peg, with the back plate bolted to the post.
+    box(x,2.594,-2.027,.068,.098,.014,steel,IRON);
+    wire([pt(2.6,-2.03),pt(2.555,-2.102),pt(2.561,-2.141),pt(2.611,-2.153)],.011,bronze,BRASS,6);
+    lump(pt(2.609,-2.153),[.016,.019,.016],agedGold,BRASS,7,4,0);
+  }
+  hangingVelvet();
+  // A little bunch of dried roses hanging upside down opposite the
+  // cloak. Let the heads fall apart at different heights.
+  const neck=[1.7,2.523,-2.123],leaf=tint(0x58603d);
+  wire([[1.7,2.556,-2.125],neck],.005,agedGold,BRASS,5);
+  for(let j=0;j<5;j++){
+    const d=dir(j*TAU/5),s=cross(Y,d),p=(x,y)=>at(at(neck,d,x),Y,y);
+    const tip=p(.079,rnd(-.354,-.225));
+    tube(p(-.019,rnd(.052,.106)),tip,.005,.003,mul(leaf,.58),BARK,5);
+    for(const k of [-1,1]){
+      const a=lerp(neck,tip,.32+.16*k),b=add(at(a,s,.062*k),mul(d,.029));
+      const end=at(b,Y,-.089),mid=lerp(a,end,.44);
+      face(a,at(mid,d,.028),end,at(mid,d,-.021),norm(cross(d,sub(end,a))),leaf,CLOTH);
+    }
+    // Rotate the flower cup from the tabletop pose so the petals
+    // point down towards the floor.
+    driedRose(tip,rnd(.033,.051),-1);
+  }
+  tube(at(neck,Y,-.018),at(neck,Y,.014),.021,.019,agedGold,BRASS,8);
+}
+// Wine velvet pinched at the peg. The lined hem and two narrow bands
+// of braid follow the folds instead of projecting through the fabric.
+function hangingVelvet(){
+  const p=(u,t)=>{
+    const x=2*u-1,w=.012+.121*smooth(0,.16,t)+.043*t;
+    const pleat=cos(TAU*(4.25*u+.18*t));
+    const z=-2.115+.018*x*x+t*.024-(.013+.021*t)*pleat;
+    return [-1.7+x*w,2.566-t*(1.286+.093*x+.036*sin(TAU*u*2)),z];
+  };
+  const edge=tint(0xb7894d),velvet=tint(0x64172a);
+  const rows=[0,.044,.102,.178,.3,.55,.83,.931,.938,.957,.969,1];
+  for(let i=1;i<=32;i++)for(let j=1;j<rows.length;j++){
+    const a=(i-1)/32,b=i/32,s=rows[j-1],t=rows[j];
+    const A=p(a,s),B=p(b,s),C=p(b,t),D=p(a,t);
+    const gold=j===8||j===10,n=norm(cross(sub(B,A),sub(D,A)));
+    face(A,B,C,D,n,gold?edge:mul(velvet,.79+.21*cos(a*TAU*4.25)),CLOTH,.012,(t-s)*1.3,a*.35,s*1.3);
+  }
+  // A second gathered fall over the hook gives the side view depth.
+  // The gold guard folds all the way round the shorter, inner hem.
+  const lining=(u,t)=>{
+    const q=p(u,t);
+    q[1]+=.255*t;
+    q[2]=min(-2.03,q[2]+(.048+.017*sin(PI*u*6))*smooth(0,.12,t)+.004);
+    return q;
+  };
+  for(let i=1;i<=16;i++)for(let j=1;j<rows.length;j++){
+    const a=(i-1)/16,b=i/16,s=rows[j-1],t=rows[j];
+    const A=lining(a,s),B=lining(b,s),C=lining(b,t),D=lining(a,t);
+    const n=norm(cross(sub(D,A),sub(B,A)));
+    face(A,B,C,D,n,j===10?edge:mul(velvet,.62),CLOTH,.021,t-s,a*.35,s);
+  }
+  // A loop of the fabric slips back over the top of the peg.
+  for(let i=0;i<8;i++){
+    const pt=(d,j)=>[-1.7+.011*d,2.563+.018*sin(PI*j/8),-2.126+.026*cos(PI*j/8)];
+    face(pt(-1,i),pt(1,i),pt(1,i+1),pt(-1,i+1),[0,sin(PI*(i+.5)/8),cos(PI*(i+.5)/8)],velvet,CLOTH);
+  }
+  const clasp=[-1.7,2.424,-2.149];
+  tube(at(clasp,Z,.045),clasp,.032,.028,agedGold,BRASS,9,true);
+  lump(clasp,[.018,.024,.013],claret,GARNET,8,5,0);
 }
 // The stone breast rises from the floor, round an open firebox facing the room, up through
 // the roof to meet the chimney outside at x = 2.595, z = -3.568.
@@ -193,6 +329,7 @@ function hearth(soot,stone){
   wire([[2.52,1.19,-3.5],[2.55,1.33,-3.5],[2.62,1.36,-3.5],[2.69,1.33,-3.5],[2.72,1.19,-3.5]],.005,tar);
   aside(10331,()=>{
     hearthArch(cz);
+    aside(5531,()=>mantelPortrait(cz));
     // Hearth dogs, corbels under the mantel and a worn edge on the shelf.
     box(1.975,1.821,cz,.04,.036,1.4,frame2());
     for(const d of [-1,1]){
@@ -229,6 +366,67 @@ function hearth(soot,stone){
       for(const f of [-.41,-.28,.28,.41])box(x-.086,y+.027,z+f*w,.006,.049,.007,agedGold,BRASS);
     }
   });
+}
+// A cut-paper mourning portrait set into a stepped oval. Draw the profile
+// in thin horizontal slices so even the little notches at the mouth survive.
+function mantelPortrait(z){
+  const p=(u,v,h)=>[2.20-h,2.438+v,z+u],N=mul(X,-1);
+  const bronze=tint(0x946334),silk=tint(0xd0a676),ink=tint(0x19121a);
+  const ellipse=(u,v,w,h,d,col,mat,count=24)=>{
+    const rim=i=>p(u+w*cos(TAU*i/count),v+h*sin(TAU*i/count),d);
+    for(let i=0;i<count;i++)for(const q of [p(u,v,d),rim(i),rim(i+1)])V(q,N,q[2],q[1],col,mat);
+  };
+  const rings=[[.296,-.027],[.302,.01],[.286,.036],[.276,.021],[.245,.018],[.235,.034],[.223,.019]];
+  const trim=[frame2(),bronze,agedGold,claret,agedGold,bronze];
+  for(let i=0;i<36;i++){
+    const pt=(j,t)=>p(rings[j][0]*cos(t),1.3*rings[j][0]*sin(t),rings[j][1]);
+    const a=TAU*i/36,b=TAU*(i+1)/36;
+    for(let j=0;j<rings.length-1;j++){
+      const A=pt(j,a),B=pt(j,b),C=pt(j+1,b);
+      face(A,B,C,pt(j+1,a),norm(cross(sub(B,A),sub(C,B))),trim[j],j===3?CLOTH:BRASS,.053,.025);
+    }
+    if(!(i%2))lump(pt(3,a),[.011,.014,.014],agedGold,BRASS,5,3,0);
+  }
+  ellipse(0,0,.224,.291,.019,silk,CLOTH,36);
+  // A high collar, a low chignon and a garnet drop on a fine wire.
+  const cuts=[
+    [-.264,-.067,.066],[-.219,-.131,.134],[-.171,-.167,.16],[-.139,-.119,.104],
+    [-.087,-.124,.054],[-.063,-.072,.047],[-.033,-.066,.057],[-.027,-.067,.105],
+    [-.013,-.075,.112],[.002,-.086,.109],[.008,-.092,.122],[.016,-.097,.113],
+    [.023,-.101,.124],[.033,-.106,.114],[.045,-.107,.114],[.051,-.111,.14],
+    [.086,-.115,.108],[.102,-.111,.111],[.132,-.105,.104],[.162,-.093,.09],
+    [.187,-.071,.073],[.202,-.035,.041]
+  ];
+  for(let i=1;i<cuts.length;i++){
+    const [a,b,c]=cuts[i-1],[d,e,f]=cuts[i];
+    face(p(b,a,.021),p(c,a,.021),p(f,d,.021),p(e,d,.021),N,ink,CLOTH);
+  }
+  ellipse(-.113,.057,.061,.075,.022,ink,CLOTH,16);
+  ellipse(-.023,.161,.103,.063,.023,ink,CLOTH,20);
+  for(const [x,y,r] of [[-.09,.182,.029],[-.112,.143,.026],[-.142,.119,.021],[-.162,.092,.018],
+    [-.136,-.002,.015],[-.122,-.023,.011],[-.108,-.036,.008]])
+    ellipse(x,y,r,r*1.2,.024,ink,CLOTH,10);
+  for(const s of [-1,1]){
+    const q=p(.068*s,.381,.009);
+    wire([p(s*.139,.329,.006),q,p(0,.439,.014)],.011,bronze,BRASS);
+    tube(p(s*.109,.342,.012),p(s*.137,.412,.02),.019,0,agedGold,BRASS,5);
+  }
+  lump(p(0,.391,.018),[.025,.054,.031],claret,GARNET,9,5,0);
+  wire([p(-.026,.066,.026),p(-.026,.031,.026)],.003,agedGold,BRASS,4);
+  ellipse(-.026,.019,.009,.017,.027,claret,GARNET,10);
+  wire([p(-.111,-.103,.027),p(.021,-.153,.027),p(.058,-.1,.027)],.004,bronze,BRASS,4);
+  for(let i=0;i<8;i++)ellipse(-.102+i*.015,-.106-i*.0057,.004,.004,.032,agedGold,BRASS,6);
+  ellipse(.021,-.154,.016,.022,.029,claret,GARNET,10);
+  // A spent taper in its shallow saucer. No extra light or animated flame.
+  const atShelf=[2.076,1.9,z+.035],wax=tint(0xc6ab85);
+  lathe(atShelf,[[.069,0],[.086,.017],[.072,.021],[.043,.013],[.029,.034],
+    [.031,.052],[.022,.058]],12,bronze,BRASS);
+  lathe(atShelf,[[.023,.053],[.025,.087],[.021,.092],[0,.083]],10,wax,CLOTH);
+  tube(at(atShelf,Y,.083),add(atShelf,[-.004,.102,.007]),.003,.001,tar,BARK,5);
+  for(const a of [1.95,2.53,3.11,4.67]){
+    const q=at(atShelf,dir(a),.023);
+    tube(at(q,Y,.087),at(q,Y,rnd(.036,.072)),.005,.002,wax,CLOTH,5);
+  }
 }
 // Tapered voussoirs project a little beyond the jamb stones. Build the
 // inner curve and each joint as real faces, so they cast shadows inside.
@@ -531,12 +729,15 @@ function furnish(soot){
     const o=windows[id],side=o.side;
     const u=side?[0,0,-1]:X,n=side?[-1,0,0]:[0,0,-1];
     const inner=side?[3.28-.07,0,o.p[2]]:[o.p[0],0,-.31-.07];
-    const rail=o.p[1]+o.h/2+.14,drop=o.h+.2,span=o.w+.24,panel=span*.26;
+    const rail=o.p[1]+o.h/2+.14,drop=o.h+.2,span=o.w+.24;
+    // Draw the outer velvet panel farther back at the occupied casement,
+    // leaving room for the tilted head as well as the upright silhouette.
+    const left=span*(id===1?.099:.26),right=span*(id===1?.218:.26);
     const col=id===1?tint(0x6b2032):tint(0x83243a);
     const start=at(at(inner,u,-span/2),Y,rail);
     tube(at(start,u,-.04),at(start,u,span+.04),.011,.011,steel,IRON,6,true);
-    curtain(start,u,n,panel,drop,4,col);
-    curtain(at(start,u,span-panel),u,n,panel,drop,4,mul(col,.92));
+    curtain(start,u,n,left,drop,id===1?2:4,col);
+    curtain(at(start,u,span-right),u,n,right,drop,4,mul(col,.92));
     aside(65833+id,()=>valance(start,u,n,span,col));
   }
   // Window 5 is half behind the chimney breast, so it was boarded over from inside.
@@ -587,65 +788,150 @@ function mugVapor(){
   batch=solid;
 }
 
-// The figure in the windows. Ellipsoids in its own frame, feet at the origin, facing +Z:
-// [center, radii, part of the head]. The head turns about figureNeck. The glass shader and
-// the dread director's sightline test both read these same numbers.
+// The figure in the windows. Feet at the origin, facing +Z. These coarse
+// volumes are only for the director's sight tests. The windows, reflections
+// and glimpses out on the lane all use the same tailored silhouette.
 const figureParts=[
-  [[0,1.625,0],[.092,.118,.104],true],
-  [[0,1.6,-.022],[.104,.14,.112],true],
-  [[0,1.47,0],[.055,.07,.055],true],
-  [[0,1.334,0],[.265,.126,.133],false],
-  [[0,1.07,0],[.243,.333,.141],false],
-  [[0,.62,0],[.236,.48,.14],false],
-  [[0,.22,0],[.265,.232,.142],false],
-  [[-.245,1,0],[.06,.36,.065],false],
-  [[.245,1,0],[.06,.36,.065],false]
+  [[0,1.625,0],[.099,.137,.124],true],
+  [[0,1.499,0],[.082,.079,.084],true],
+  [[0,1.365,0],[.265,.103,.127],false],
+  [[0,1.142,0],[.189,.241,.123],false],
+  [[0,.741,0],[.196,.325,.134],false],
+  ...[-1,1].flatMap(s=>[
+    [[s*.233,1.04,.018],[.058,.36,.068],false],
+    [[s*.111,.244,.025],[.078,.242,.132],false]
+  ])
 ];
-const figureNeck=[0,1.5,0];
+const figureNeck=[0,1.484,0];
 actors.watcher=new Actor();actors.watcherHead=new Actor();
 actors.watcher.castShadow=actors.watcherHead.castShadow=false;
-// Built from its own seed, so nothing else in the scene changes.
-function watcherFigure(){
-  const dark=tint(0x0c0b0b);
-  for(const [c,r,head] of figureParts){
-    if(!head){skip(1+16*9);continue}
-    batch=actors.watcherHead.stream;
-    lump(c,r,dark,SHADOW_FIG,16,10,0);
-  }
-  batch=actors.watcher.stream;
-  // The wet-glass mask above follows the fullness of the mantle.
-  // A single fluted mantle now connects the shoulders and a ragged hem in
-  // the reflections. Its turned-up collar frames the independently moving head.
-  aside(25583,()=>{
-    const rows=[[.014,.268,.145],[.22,.245,.143],[.67,.219,.132],[1.12,.222,.137],
-      [1.31,.261,.136],[1.378,.23,.117],[1.456,.077,.068],[1.499,.067,.06]];
-    const cloak=tint(0x150e16),n=24;
-    let last;
-    for(const [y,w,b] of rows){
-      const row=Array.from({length:n},(_,i)=>{
-        const a=TAU*i/n,fold=.015*sin(7*a+.52*y)*(1.4-y);
-        return [(w+fold)*sin(a),y<.02?y+rnd(-.011,.038):y,(b+fold)*cos(a)];
-      });
-      if(last)for(let i=0;i<n;i++){
+
+// Each row is [height, half width, depth radius, fore/aft shift, side shift].
+// Derive smooth normals from neighbours on the finished surface. The seam
+// wraps, and both ends close with triangle fans, including wrists and soles.
+function watcherForm(head,emit,detailed=true){
+  const wool=tint(0x17141b),velvet=tint(0x24161d),skin=tint(0x191519),hair=tint(0x100f15);
+  function form(profile,sides,col,shape=null,face=false){
+    const n=detailed?sides:max(6,Math.ceil(sides*.46));
+    const rows=profile.map(([y,w,r,z=0,x=0])=>Array.from({length:n},(_,i)=>{
+      const t=TAU*i/n,u=sin(t),v=cos(t),p=[x+w*u,y,z+r*v];
+      if(shape)shape(p,t,u,v);
+      return p;
+    }));
+    const top=rows.length-1;
+    const normals=rows.map((row,j)=>row.map((p,i)=>{
+      const around=sub(row[(i+1)%n],row[(i+n-1)%n]);
+      const along=sub(rows[min(top,j+1)][i],rows[max(0,j-1)][i]);
+      return norm(cross(around,along));
+    }));
+    const corner=(j,i)=>{
+      const p=rows[j][i];
+      // Face coordinates are local to the moving head. Keep the light
+      // confined to the sockets even when the figure turns in profile.
+      emit(p,normals[j][i],col,face&&p[2]>.013);
+    };
+    for(let i=0;i<n;i++){
+      const k=(i+1)%n;
+      for(let j=0;j<top;j++){
+        corner(j,i);corner(j,k);corner(j+1,k);
+        corner(j,i);corner(j+1,k);corner(j+1,i);
+      }
+    }
+    for(const j of [0,top]){
+      const row=rows[j],center=mul(row.reduce(add),1/n),up=j?Y:[0,-1,0];
+      for(let i=0;i<n;i++){
         const k=(i+1)%n;
-        const normal=norm(cross(sub(row[k],row[i]),sub(row[i],last[i])));
-        face(last[i],last[k],row[k],row[i],normal,cloak,SHADOW_FIG);
+        emit(center,up,col,false);emit(row[j?i:k],up,col,false);emit(row[j?k:i],up,col,false);
       }
-      last=row;
     }
+  }
+  if(head){
+    // Mandible, cheeks, sockets, brow, temples and swept crown. The front
+    // of the skull and the jaw share their rings with the back of the head.
+    form([
+      [1.492,.037,.046,.031],[1.505,.051,.069,.022],[1.524,.065,.083,.014],
+      [1.551,.077,.094,.006],[1.582,.083,.103],[1.602,.086,.107,-.002],
+      [1.625,.084,.106,-.004],[1.644,.086,.112,-.004],[1.667,.087,.113,-.006],
+      [1.685,.087,.111,-.008],[1.7,.084,.106,-.01],[1.714,.079,.097,-.012],
+      [1.727,.071,.087,-.015],[1.739,.061,.074,-.017],[1.749,.048,.057,-.019],
+      [1.756,.033,.039,-.02],[1.76,.016,.019,-.02],[1.761,.005,.006,-.02]
+    ],32,skin,(p,t,u,v)=>{
+      const y=p[1];
+      if(v>0){
+        const nose=exp(-u*u*25)*smooth(1.555,1.584,y)*(1-smooth(1.59,1.654,y));
+        const socket=exp(-((abs(u)-.394)**2)*23-((y-1.622)**2)*2300);
+        p[2]+=.025*nose-.012*socket+.004*v*smooth(1.53,1.55,y)*(1-smooth(1.55,1.56,y));
+      }
+      const sweep=smooth(1.616,1.721,y);
+      p[0]-=.007*sweep;p[1]+=.053*p[0]*sweep;p[2]-=.004*sweep*cos(t*5);
+    },true);
     for(const s of [-1,1]){
-      tube([s*.242,.65,0],[s*.246,1.294,0],.059,.062,dark,SHADOW_FIG,8,true);
-      lump([s*.236,1.29,0],[.07,.091,.069],dark,SHADOW_FIG,8,5,0);
-      face([0,1.334,.136],[s*.155,1.392,.084],[s*.178,1.572,-.062],
-        [s*.074,1.471,.017],norm([.7*s,.35,1]),tint(0x2d131a),SHADOW_FIG);
-      for(let j=0;j<4;j++){
-        const x=s*(.21+.017*j);
-        tube([x,.68,.017],[x-s*.015,.556+.042*abs(j-1),.064],.011,.003,dark,SHADOW_FIG,5);
-      }
+      form([[1.552,.006,.008,-.013,s*.079],[1.576,.012,.017,-.012,s*.084],
+        [1.607,.013,.016,-.014,s*.086],[1.619,.006,.01,-.015,s*.085]],8,skin);
+      // A lock swept back over each ear, narrowing towards the nape.
+      form([[1.484,.009,.012,-.061,s*.057],[1.527,.025,.039,-.062,s*.059],
+        [1.592,.031,.062,-.052,s*.062],[1.656,.024,.063,-.021,s*.069],
+        [1.681,.025,.064,-.017,s*.066],[1.704,.024,.058,-.018,s*.061],
+        [1.732,.016,.042,-.019,s*.048]],12,hair);
     }
-    lump([0,1.329,.135],[.023,.034,.009],tint(0x603325),SHADOW_FIG,8,4,0);
-  });
-  batch=solid;
+    return;
+  }
+  // Boots are planted separately. The rear leg carries the weight.
+  for(const s of [-1,1]){
+    const d=s*.035,x=s*.105;
+    form([[.002,.052,.108,d+.031,x],[.02,.056,.115,d+.031,x],
+      [.053,.055,.112,d+.03,x],[.083,.047,.074,d+.008,x],[.131,.044,.056,d,x],
+      [.245,.055,.066,d-.008,s*.1],[.34,.069,.079,d-.012,s*.094],
+      [.438,.063,.071,d,s*.09],[.506,.065,.073,d+.008,s*.089],
+      [.699,.077,.092,0,s*.085]],12,wool);
+  }
+  // Long frock coat, crimped at the hem, fitted at the waist. The steep
+  // outer shoulder is continuous into the raised collar behind the jaw.
+  form([[.398,.198,.137,-.014],[.426,.205,.143,-.014],[.58,.195,.136,-.008],
+    [.816,.176,.131,-.005],[.936,.163,.119],[1.032,.148,.105],
+    [1.109,.153,.114],[1.21,.177,.128],[1.289,.2,.124],
+    [1.337,.235,.111],[1.368,.232,.101],[1.391,.197,.095],
+    [1.412,.137,.083],[1.436,.086,.075],[1.471,.073,.067],
+    [1.506,.065,.059],[1.545,.059,.055]],28,wool,(p,t,u,v)=>{
+      const fall=1-smooth(.39,1.042,p[1]),fold=fall*(.012*cos(10*t+.34*p[1])+.006*sin(7*t));
+      p[0]+=u*fold;p[2]+=v*fold;
+      p[1]+=fall**4*(.012*cos(5*t)+.055*v)-.017*abs(u)*smooth(1.29,1.39,p[1]);
+    });
+  // A standing collar and the rolled edges of the lapels.
+  form([[1.358,.098,.086],[1.41,.115,.099,-.012],[1.445,.108,.088,-.018],
+    [1.479,.117,.085,-.022]],20,velvet,(p,t,u,v)=>{
+      p[1]+=(.048*abs(u)-.058*v)*smooth(1.36,1.48,p[1]);
+    });
+  for(const s of [-1,1]){
+    const x=s*.237,d=s*.012;
+    // Set-in sleeves. Bend at the elbows and relax the wrist forward.
+    form([[.781,.045,.052,.043+d,s*.229],[.798,.048,.056,.042+d,s*.23],
+      [.895,.046,.057,.016+d,x],[.994,.055,.065,-.008+d,x],
+      [1.054,.056,.065,-.023+d,x],[1.095,.055,.062,-.019+d,x],
+      [1.2,.059,.07,-.014,s*.23],[1.294,.066,.081,0,s*.218],
+      [1.322,.063,.08,0,s*.212],[1.344,.058,.076,0,s*.204],
+      [1.36,.05,.069,0,s*.198],[1.372,.041,.058,0,s*.188],
+      [1.384,.024,.036,0,s*.166]],16,wool);
+    form([[.666,.019,.034,.063+d,s*.228],[.704,.026,.043,.061+d,s*.225],
+      [.75,.027,.038,.052+d,s*.226],[.806,.025,.032,.04+d,s*.23]],10,skin);
+    if(detailed){
+      for(let j=0;j<4;j++){
+        const z=.035+.018*j+d,y=.598+.011*abs(j-1);
+        form([[y,.006,.006,z+.008,s*.219],[y+.03,.009,.009,z+.004,s*.23],
+          [.686,.01,.01,z,s*.231]],6,skin);
+      }
+      form([[.672,.009,.009,.111+d,s*.199],[.699,.013,.013,.104+d,s*.199],
+        [.74,.013,.014,.077+d,s*.213]],7,skin);
+      form([[1.178,.007,.005,.126,s*.013],[1.314,.022,.008,.112,s*.069],
+        [1.364,.024,.008,.089,s*.105],[1.414,.014,.009,.062,s*.087]],8,velvet);
+    }
+  }
+}
+function watcherFigure(){
+  for(const head of [false,true]){
+    const stream=(head?actors.watcherHead:actors.watcher).stream;
+    watcherForm(head,(p,n,col,front)=>stream.vertex(p,n,p[0],p[1],col,front?WATCHER_FACE:WATCHER));
+  }
 }
 // The barred door's moving parts. They are made when the room is built, after every other
 // actor, so the order the rest are drawn in stays as it was.

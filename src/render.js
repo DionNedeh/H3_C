@@ -330,7 +330,7 @@ function renderer(canvas){
       mirrorMap:mirror.color,mirrorMode:inside?2:1,mirrorLevel:0,region:0,side,portalOpen:portalActive,
       depthK:[near*farPlane,farPlane,farPlane-near],
       eyes:scene.eyes,guide:1-far.door,eclipse:scene.eclipse,
-      figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
+      breath:scene.breath,ring:scene.ring,
       rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,
       dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse};
     // Phase 8 (far-director.js): the far side's director adds its own, and puts the table
@@ -437,7 +437,12 @@ function renderer(canvas){
       if(show.front)eyes(params);
       if(show.far&&params.side===0)farSide.drawGlass(useGlass,params,show.planes);
       if(show.front){
+        // Opaque pixels store how much light scatters in front of them.
+        // This keeps the exact moving silhouette, even in the puddles,
+        // without another render target or a second version of the body.
+        gl.blendFuncSeparate(gl.DST_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
         useGlass(params);glass.draw(gl);
+        gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
         for(const a of veils)if(shows(a,r)){usePresence({...params,uModel:placed(a,r)});a.stream.draw(gl)}
       }
       if(show.far&&params.side===1)farSide.drawGlass(useGlass,params,show.planes);

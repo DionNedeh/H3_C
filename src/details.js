@@ -111,7 +111,9 @@ function understory(){
   function twig(p,angle,L,r,depth){
     let phi=angle+rnd(-.41,.41);
     let b=at(p,dir(phi,rnd(.34,1.957)),L);
-    tube(p,b,r,r*.516,dark,BARK,4);
+    // The terminal sprays taper right to a point. Each tip needs only
+    // four triangles and keeps the branch seeds in exactly the same order.
+    tube(p,b,r,depth?r*.516:0,dark,BARK,4);
     if(depth>0){
       twig(b,phi,L*rnd(.563,.84),r*.56,depth-1);
       for(let d of [-1,1])twig(lerp(p,b,rnd(.467,.941)),phi+d*rnd(.53,1.766),L*rnd(.378,.853),r*.43,depth-1);
@@ -178,16 +180,42 @@ function bird(foot,look,col){
   const f=norm([look[0]-foot[0],0,look[2]-foot[2]]),s=cross(Y,f);
   const p=(x,y,z)=>add(foot,add(add(mul(s,x),mul(Y,y)),mul(f,z)));
   const body=p(0,.085,0);
-  // Each ellipsoid's radii follow its own axes, so the body is built along f by stacking.
-  for(let i=-2;i<=2;i++){
-    const t=i/2.5,r=.062*sqrt(max(.05,1-t*t));
-    lump(p(0,.085+.012*t,.075*t),[r*.9,r*1.05,r*.9],col,SHADOW_FIG,8,5,0);
+  // Ease the contour from the tail coverts to the throat and crown.
+  // Each section gives distance along the bird, bottom, top, half-width.
+  function sweep(rows,k){
+    const point=([z,low,high,r],i)=>{
+      const a=TAU*i/k;
+      return p(r*cos(a),mix(low,high,.5+.5*sin(a)),z);
+    };
+    for(let j=1;j<rows.length;j++)for(let i=0;i<k;i++){
+      const a=rows[j-1],b=rows[j],q=point(a,i),r=point(a,i+1),t=point(b,i+1),w=point(b,i);
+      const n=norm(cross(sub(t,q),sub(w,r)));
+      if(a[3]&&b[3])face(q,r,t,w,n,col,SHADOW_FIG);
+      else for(const pt of a[3]?[q,r,t]:[q,t,w])V(pt,n,0,0,col,SHADOW_FIG);
+    }
   }
-  lump(p(0,.165,.085),[.04,.043,.045],col,SHADOW_FIG,8,5,0);
-  tube(p(0,.162,.12),p(0,.152,.165),.012,.002,col,SHADOW_FIG,5);
-  // The tail, two flat feathers drooping behind.
-  for(const d of [-1,1])beam(p(.012*d,.07,-.1),p(.03*d,.025,-.23),.008,.035,col,SHADOW_FIG);
-  for(const d of [-1,1])tube(p(.025*d,.04,0),p(.025*d,0,.01),.005,.004,col,SHADOW_FIG,4);
+  sweep([[-.136,.073,.073,0],[-.091,.056,.115,.037],[-.035,.037,.149,.055],
+    [.03,.033,.172,.06],[.068,.048,.208,.051],[.094,.07,.218,.047],
+    [.116,.109,.212,.038],[.131,.153,.199,.026],[.138,.177,.177,0]],10);
+  sweep([[.112,.176,.176,0],[.125,.151,.193,.022],[.171,.154,.176,.012],[.194,.146,.146,0]],6);
+  for(const d of [-1,1]){
+    // Folded flight feathers with staggered ends, and a fanned tail.
+    for(let i=0;i<4;i++){
+      const a=p(.041*d,.109+i*.01,.068),b=p(.067*d,.077+i*.014,-.018);
+      const c=p((.048-i*.004)*d,.053+i*.004,-.116-i*.014),e=p(.046*d,.108+i*.011,-.025);
+      const normal=mul(s,d);
+      for(const pt of [a,b,c,a,c,e])V(pt,normal,0,0,col,SHADOW_FIG);
+    }
+    const leg=p(.025*d,.002,.007);
+    tube(p(.025*d,.058,-.012),leg,.009,.005,col,SHADOW_FIG,5);
+    for(const toe of [-1,1])tube(leg,p(.035*d,-.017,.009+.034*toe),.006,.001,col,SHADOW_FIG,4);
+  }
+  for(let j=-2;j<=2;j++){
+    const a=.012*j,b=.018*j;
+    const t=.014*abs(j);
+    face(p(a-.011,.075,-.096),p(a+.011,.075,-.096),
+      p(b+.012,.029+t,-.249+t),p(b-.012,.029+t,-.249+t),norm(at(Y,f,-.31)),col,SHADOW_FIG);
+  }
   return body;
 }
 function birds(){
@@ -216,10 +244,12 @@ function fogPresence(){
   const col=tint(0x101418);
   // It stands facing the trail, a little taller and narrower than a person.
   const f=norm([-presenceAt[0]+1,0,-presenceAt[2]+6]),s=cross(Y,f);
-  for(const [c,r] of figureParts){
-    const q=add(presenceAt,add(add(mul(s,c[0]*.85),mul(Y,c[1]*1.24)),mul(f,c[2])));
-    lump(q,[r[0]*.9,r[1]*1.3,r[2]*.95],col,SHADOW_FIG,14,9,.12);
-  }
+  for(const head of [false,true])watcherForm(head,(p,n)=>{
+    const q=add(presenceAt,add(add(mul(s,p[0]*.85),mul(Y,p[1]*1.24)),mul(f,p[2])));
+    const N=norm(add(add(mul(s,n[0]/.85),mul(Y,n[1]/1.24)),mul(f,n[2])));
+    V(q,N,p[0],p[1],col,SHADOW_FIG);
+  },false);
+  skip(9*(1+14*8)); // Preserve the five curls of mist around the feet.
   // A trailing hem of mist at its feet.
   for(let i=0;i<5;i++){
     const a=rnd(0,TAU),d=rnd(.1,.35);
