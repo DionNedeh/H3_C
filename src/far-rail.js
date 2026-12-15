@@ -24,7 +24,8 @@
 // its south side, and a post-and-wire fence marks its bounds.
 //
 // farRail.signal(amount) moves the home signal: 0 is danger (arm level, red light), 1 is
-// clear (arm lowered, green light). It is the hook later phases may use.
+// clear (arm lowered, green light). The build also hangs it on far.signal as
+// {lamp, at, set(aspect)}, the shape far-director.js (phase 8) looks for.
 
 const farRail=(()=>{
   // ---- The line: where it runs and how high.
@@ -1284,6 +1285,8 @@ const farRail=(()=>{
     beam([x-.14,y+1.4,z+.05],[x-.14,y+1.25,z+.7],.04,.03,iron,IRON);
     box(x-.14,y+1.22,z+.72,.08,.12,.12,iron,IRON);
     farPillar(x,z,.25);
+    // The hook far-director.js looks for: aspect 0 as built (danger), 1 the other (clear).
+    far.signal={lamp:state.light,at:[x,y,z],set:aspect=>signal(aspect)};
     signal(0);
   }
   // The distant signal: a shorter post, a fishtailed arm fixed at caution, its lamp out.
