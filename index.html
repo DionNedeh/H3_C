@@ -68,6 +68,17 @@ function perspective(fov,aspect,near=.055,far=135){
 function ortho(x,y,n,f){
   return [1/x,0,0,0,0,1/y,0,0,0,0,2/(n-f),0,0,0,(n+f)/(n-f),1];
 }
+// A model matrix that turns by angle a about the vertical line through p.
+// Positive angles turn +X toward +Z.
+function turnAbout(p,a){
+  const c=cos(a),s=sin(a);
+  return new Float32Array([c,0,s,0, 0,1,0,0, -s,0,c,0, p[0]-c*p[0]+s*p[2],0,p[2]-s*p[0]-c*p[2],1]);
+}
+// Every builder draws from the one random sequence, so adding or removing a single call
+// reshapes everything built after it. New geometry is built aside, from its own seed,
+// and removed geometry skips the numbers it used to draw. Presets stay as they were.
+function aside(start,build){const saved=seed;seed=start;build();seed=saved}
+function skip(n){for(let i=0;i<n;i++)rnd()}
 
 // Position, shading normal, surface coordinates, linear reflectance and material.
 const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
@@ -102,6 +113,15 @@ class Stream {
 }
 const solid=new Stream(),plants=new Stream(),woods=new Stream(),pond=new Stream(),terrain=new Stream();
 let batch=solid;
+// A movable prop: its own small stream, uploaded once and placed each frame by uModel.
+// Actors are not baked into the shadow maps.
+class Actor {
+  constructor(){
+    this.stream=new Stream();this.model=turnAbout([0,0,0],0);
+    this.drawInMain=true;this.drawInMirror=true;
+  }
+}
+const actors={};
 function V(p,n,u,v,c,m){batch.vertex(p,n,u,v,c,m)}
 function face(a,b,c,d,n,col,m,u=1,v=1,s=0,t=0){
   V(a,n,s,t,col,m);V(b,n,s+u,t,col,m);V(c,n,s+u,t+v,col,m);
@@ -176,12 +196,66 @@ function lump(p,r,col,mat=ROCK,k=9,bands=6,jag=.08){
 function wire(points,r,c,m=IRON,k=5){
   for(let i=1;i<points.length;i++)tube(points[i-1],points[i],r,r,c,m,k);
 }
+// A wall slab with rectangular openings, built as boxes that meet edge to edge.
+// u runs along the wall, n through it. Openings are [along, up, width, height] from the center.
+function wallWithOpening(center,u,n,length,height,depth,openings,col,m=WOOD){
+  const L=length/2,H=height/2,cuts=[-L,L];
+  for(const [a,,w] of openings)cuts.push(clamp(a-w/2,-L,L),clamp(a+w/2,-L,L));
+  cuts.sort((p,q)=>p-q);
+  for(let i=1;i<cuts.length;i++){
+    const a=cuts[i-1],b=cuts[i],mid=(a+b)/2;
+    if(b-a<1e-4)continue;
+    let spans=[[-H,H]];
+    for(const [oa,ob,w,h] of openings)if(abs(mid-oa)<w/2)
+      spans=spans.flatMap(([s,e])=>[[s,min(e,ob-h/2)],[max(s,ob+h/2),e]]).filter(([s,e])=>e-s>1e-4);
+    for(const [s,e] of spans)block(at(at(center,u,mid),Y,(s+e)/2),mul(u,b-a),mul(Y,e-s),mul(n,depth),col,m);
+  }
+}
+// One board from a to b with stretches removed where it crosses an opening.
+// holes are [from, to] as fractions of its length. The random sequence moves on
+// exactly as it would for the whole board, so later geometry is unchanged.
+function board(a,b,v,w,col,holes=[],m=WOOD){
+  let pieces=[[0,1]];
+  for(const [h0,h1] of holes)
+    pieces=pieces.flatMap(([s,e])=>[[s,min(e,h0)],[max(s,h1),e]]).filter(([s,e])=>e-s>.002);
+  const start=seed,u=sub(b,a);
+  if(!pieces.length)return skip(2);
+  pieces.forEach(([s,e],i)=>{
+    const piece=()=>block(lerp(a,b,(s+e)/2),mul(u,e-s),v,w,col,m);
+    if(i)aside(start,piece);else piece();
+  });
+}
 </script>
 <script>
 // cabin.js
 'use strict';
 const lamp=[-.93,2.55,.91];
 const dark=tint(0x372c24), tar=tint(0x241f1c), steel=tint(0x433d36), rust=tint(0x684532), oak=tint(0x826247), trim=tint(0x967b60);
+// Window openings: the glass center on the outside face, its width and height, and the wall.
+// side 0 is the front (+Z), 1 the right wall (+X), -1 the left wall (-X).
+const windows=[null,
+  {p:[-2.208,2.073,.1],w:1.38,h:1.624,side:0},
+  {p:[2.206,2.073,.1],w:1.374,h:1.624,side:0},
+  {p:[0,5.152,.112],w:1.135,h:1.345,side:0},
+  {p:[3.66,2.07,-1.89],w:1.21,h:1.47,side:1},
+  {p:[3.66,2.07,-4.39],w:1.085,h:1.41,side:1},
+  {p:[-3.66,2.25,-3.1],w:.62,h:1.18,side:-1}
+];
+// The front door turns on its hinge. At rest it stands open by its original 44.2 degrees.
+const doorHinge=[.558,.8,-.026],doorRest=atan2(.699,.72);
+actors.door=new Actor();
+function swingDoor(angle){actors.door.model=turnAbout(doorHinge,angle-doorRest)}
+// Stretches of a straight board, from a to b, that cross a window opening.
+// The board spans y-.105..y+.105 around its middle row; a sliver under 4 cm stays whole.
+function holes(a,b,axis,ids){
+  const out=[],y=(a[1]+b[1])/2,len=b[axis]-a[axis];
+  for(const id of ids){
+    const o=windows[id],y0=o.p[1]-o.h/2,y1=o.p[1]+o.h/2;
+    if(min(y+.105,y1)-max(y-.105,y0)<.04)continue;
+    out.push([(o.p[axis]-o.w/2-a[axis])/len,(o.p[axis]+o.w/2-a[axis])/len]);
+  }
+  return out;
+}
 function cabin(){
   seed=1611;batch=solid;
   // Rubble footing, piers, sill and rim joists.
@@ -229,22 +303,22 @@ function cabin(){
       post(x*(1+j*.014),.8+j*.139,3.019-.287*j,.044,.63,.046,oak);
     }
   }
-  // Solid inner wall and timber cladding. The front entrance is open.
-  for(const d of [-1,1]){
-    box(2.082*d,2.37,-.19,2.984,3.34,.24,tar);
-    box(3.39*d,2.37,-2.87,.22,3.34,5.65,tar);
-  }
+  // Inner walls framed around the window openings, and timber cladding. The front entrance is open.
+  aside(3001,walls);skip(8);
   box(0,3.61,-.15,1.29,.94,.17,dark);
   box(0,2.32,-5.63,6.97,3.41,.12,dark);
-  box(0,2.34,-2.8,6,3.43,.12,tint(0x15100e));
-  box(0,.73,-1.16,2.4,.086,2.33,dark);
+  skip(4); // The blocker wall and stub floor that once stood behind the door.
   for(let j=0;j<17;j++){
     let y=.81+j*.196;
     for(const d of [-1,1]){
       let cut=y<3.21?.608:0;
       let end=3.55+rnd(-.015,.021),p=mul(tint(0x785944),rnd(.55,1.18));
-      block([d*(cut+end)*.5,y,0],[end-cut,rnd(-.009,.009),0],[0,.21,-.035],[0,.012,.09],p);
-      block([d*3.542,y,-2.893],[0,rnd(-.009,.009),5.77],[-d*.032,.212,0],[.093,.013,0],mul(oak,rnd(.47,1.13)));
+      let c=[d*(cut+end)*.5,y,0],u=[end-cut,rnd(-.009,.009),0];
+      let a=at(c,u,-.5),b=at(c,u,.5);
+      board(a,b,[0,.21,-.035],[0,.012,.09],p,holes(a,b,0,[d<0?1:2]));
+      c=[d*3.542,y,-2.893];u=[0,rnd(-.009,.009),5.77];
+      a=at(c,u,-.5);b=at(c,u,.5);
+      board(a,b,[-d*.032,.212,0],[.093,.013,0],mul(oak,rnd(.47,1.13)),holes(a,b,2,d<0?[6]:[4,5]));
       for(let x of [3.24,1.18])tube([d*x,y-.04,.049],[d*x,y-.04,.061],.01,.009,rust,IRON,5,true);
     }
   }
@@ -254,28 +328,96 @@ function cabin(){
     // Vertical gable boards, split and stained.
     for(let i=-19;i<=19;i++){
       let x=i*.181,h=3.127-abs(x)*.857;
-      post(x,4.0+h/2,d>0?.012:-5.729,.178,h,.115,mul(tint(0x795b46),rnd(.47,1.23)));
-      if(i%3===0&&d>0) post(x+.089,4.0+h*.5,.074,.036,h,.027,dark);
+      const col=mul(tint(0x795b46),rnd(.47,1.23));
+      if(d>0)gable(x,.012,.178,h,.115,col);
+      else post(x,4.0+h/2,-5.729,.178,h,.115,col);
+      if(i%3===0&&d>0)gable(x+.089,.074,.036,h,.027,dark);
     }
   }
   door();
-  sash([-2.208,2.073,.1],1.38,1.624,0,1);
-  sash([2.206,2.073,.1],1.374,1.624,0,2);
-  sash([0,5.152,.112],1.135,1.345,0,3);
-  sash([3.66,2.07,-1.89],1.21,1.47,1,4);
-  sash([3.66,2.07,-4.39],1.085,1.41,1,5);
+  for(let id=1;id<=5;id++){const o=windows[id];sash(o.p,o.w,o.h,o.side,id)}
+  aside(4127,shell);
   porch();roof();chimney();lantern();chair();logs();
 }
+// A front gable board, cut around the attic window.
+function gable(x,z,width,h,depth,col){
+  const o=windows[3],a=[x,4,z],b=[x,4+h,z];
+  const cuts=abs(x-o.p[0])<o.w/2+width/2?[[(o.p[1]-o.h/2-4)/h,(o.p[1]+o.h/2-4)/h]]:[];
+  board(a,b,[width,0,0],[0,0,depth],col,cuts);
+}
+function walls(){
+  const open=(id,c,axis)=>{const o=windows[id];return [o.p[axis]-c,o.p[1]-2.37,o.w,o.h]};
+  for(const d of [-1,1]){
+    wallWithOpening([2.082*d,2.37,-.19],X,Z,2.984,3.34,.24,[open(d<0?1:2,2.082*d,0)],tar);
+    wallWithOpening([3.39*d,2.37,-2.87],Z,X,5.65,3.34,.22,d<0?[open(6,-2.87,2)]:[open(4,-2.87,2),open(5,-2.87,2)],tar);
+  }
+}
+// Everything new to the shell: the floor, the rear and left finish, the eave infill,
+// the window linings and the moonward casement. Built from its own seed.
+function shell(){
+  // Wide floor planks running front to back, butted at random. Under the doorway they run out to the sill.
+  const count=33,pw=6.56/count;
+  for(let i=0;i<count;i++){
+    let x=-3.28+pw*(i+.5),z1=abs(x)<.62?-.24:-.31,joint=rnd(-4.6,-1.2);
+    for(const [a,b] of [[-5.57,joint],[joint,z1]])
+      block([x,.77+rnd(-.003,.003),(a+b)/2],[0,0,b-a-.004],[pw-.007,0,0],[0,.06,0],mul(oak,rnd(.32,.6)));
+  }
+  // Rear clapboards, in two lengths per course.
+  for(let j=0;j<16;j++){
+    let y=.81+j*.196,joint=rnd(-1.6,1.6);
+    for(const [a,b] of [[-3.44,joint],[joint,3.44]])
+      block([(a+b)/2,y,-5.735],[b-a-.006,rnd(-.009,.009),0],[0,.21,.035],[0,.012,-.09],mul(tint(0x785944),rnd(.5,1.15)));
+  }
+  // Rubble footing along the left and rear walls, matching the right and front.
+  for(let j=0;j<3;j++){
+    for(let z=-5.7;z<-.04;){
+      let w=min(-z,rnd(.27,.83));
+      box(-3.5,.1+.21*j,z+w/2,rnd(.1,.2),.205,w-.015,tint(0x635d54,rnd(.47,1.4)),ROCK);
+      z+=w;
+    }
+    for(let x=-3.56;x<3.46;){
+      let w=min(3.57-x,rnd(.32,.75));
+      box(x+w*.5,.11+.21*j,-5.69,w-.012,.21,rnd(.09,.21),tint(0x625d51,rnd(.5,1.3)),ROCK);
+      x+=w;
+    }
+  }
+  // Boards close the gap between the side walls and the roof.
+  for(const d of [-1,1])box(d*3.3,4.155,-2.87,.04,.35,5.6,tar);
+  for(const id of [1,2,4,5,6])lining(id);
+  const o=windows[6];sash(o.p,o.w,o.h,o.side,6);
+}
+// Boards that line a window opening, and the casing and stool on the room side.
+function lining(id){
+  const o=windows[id],a=o.w/2,b=o.h/2;
+  const u=o.side?mul(Z,o.side):mul(X,-1),n=o.side?[-o.side,0,0]:mul(Z,-1);
+  const face=o.side?[o.side*3.28,o.p[1],o.p[2]]:[o.p[0],o.p[1],-.31],depth=o.side?.284:.31;
+  const pt=(x,y,z)=>at(at(at(face,u,x),Y,y),n,z);
+  const reveal=mul(oak,.38),col=mul(trim,.5);
+  for(const d of [-1,1]){
+    block(pt(d*(a-.01),0,-depth/2),mul(Y,o.h),mul(u,.02),mul(n,depth),reveal);
+    block(pt(0,d*(b-.01),-depth/2),mul(u,o.w),mul(Y,.02),mul(n,depth),reveal);
+    block(pt(d*(a+.035),0,.012),mul(Y,o.h+.16),mul(u,.09),mul(n,.024),col);
+    block(pt(0,d*(b+.035),.012),mul(u,o.w+.16),mul(Y,.09),mul(n,.024),col);
+  }
+  block(pt(0,-b+.012,.045),mul(u,o.w+.12),mul(Y,.034),mul(n,.11),mul(col,1.15));
+}
 function sash(p,w,h,side,id){
-  let u=side?mul(Z,-1):X, n=side?X:Z;
+  let u=side?mul(Z,-side):X, n=side?mul(X,side):Z;
   const pt=(x,y,z)=>at(at(at(p,u,x),Y,y),n,z);
   function bar(x,y,z,l,b,d,c,m=WOOD){
     block(pt(x,y,z),l>b?mul(u,l):mul(Y,b),l>b?mul(Y,b):mul(u,l),mul(n,d),c,m);
   }
-  let a=w/2,b=h/2,attic=id===3,lit=id!==5;
-  bar(0,0,-.046,w+.21,h+.21,.1,tar);
+  let a=w/2,b=h/2,attic=id===3,lit=id<5;
+  // A frame round the opening, standing where a solid backing panel used to.
+  // Its four pieces take that panel's one place in the random sequence.
+  const start=seed;
+  bar(0,b+.0525,-.046,w+.21,.105,.1,tar);
+  aside(start,()=>{
+    bar(0,-b-.0525,-.046,w+.21,.105,.1,tar);
+    for(let d of [-1,1])bar(d*(a+.0525),0,-.046,.105,h,.1,tar);
+  });
   // Window-specific UV offsets encode dirt, curtain and silhouette patterns.
-  const light=[null,[2.66,.848,.204],[1.46,.394,.081],[.381,.092,.023],[1.483,.427,.125],[.09,.11,.14]][id];
+  const light=[null,[2.66,.848,.204],[1.46,.394,.081],[.381,.092,.023],[1.483,.427,.125],[.09,.11,.14],[.07,.09,.115]][id];
   face(pt(-a,-b,.015),pt(a,-b,.015),pt(a,b,.015),pt(-a,b,.015),n,light,lit?WINDOW:GLASS,1,1,id*2,0);
   for(let d of [-1,1]){
     bar(d*(a+.058),0,.058,.11,h+.23,.083,mul(trim,.87));
@@ -292,7 +434,7 @@ function sash(p,w,h,side,id){
     if(!attic||d<0)bar(0,d*h*.247,.045,w,.027,.044,tar);
   }
   // Weather-beaten salvage boards and iron nail heads.
-  const repairs=[0,[[-.66,-.127,.197]],[[.22,.56,.18],[-.63,-.21,.153]],[[.26,-.17,.153]],[],[[.35,.09,.18],[-.3,-.38,.24]]][id];
+  const repairs=[0,[[-.66,-.127,.197]],[[.22,.56,.18],[-.63,-.21,.153]],[[.26,-.17,.153]],[],[[.35,.09,.18],[-.3,-.38,.24]],[[.3,.12,.17],[-.26,-.4,.2]]][id];
   for(const [y1,y2,height] of repairs){
     let z=rnd(.145,.175);
     beam(pt(-a-.16,y1,z),pt(a+.14,y2,z),height,.057,mul(oak,rnd(.5,1.16)));
@@ -309,15 +451,17 @@ function door(){
   }
   box(0,3.198,.024,1.535,.166,.238,trim);
   box(0,.8,.024,1.37,.051,.315,oak);
-  let hinge=[.558,.8,-.026],u=norm([-.72,0,-.699]),n=cross(Y,u);
+  // The leaf is built at rest in its own stream and turned on the hinge each frame.
+  let hinge=doorHinge,u=norm([-.72,0,-.699]),n=cross(Y,u);
   const p=(x,y,z)=>at(at(at(hinge,u,x),Y,y),n,z);
+  batch=actors.door.stream;
   for(let i=0;i<7;i++)block(p(.0795+i*.159,1.154,0),mul(Y,2.302),mul(u,.157),mul(n,.068),mul(oak,rnd(.47,.85)));
   for(let y of [.16,1.032,2.144])block(p(.553,y,.057),mul(u,1.093),mul(Y,.145),mul(n,.069),dark);
   for(let x of [.069,1.036])block(p(x,1.15,.053),mul(Y,2.298),mul(u,.128),mul(n,.062),dark);
   for(let y of [.29,1.94])block(p(.135,y,.093),mul(u,.29),mul(Y,.054),mul(n,.043),steel,IRON);
   lump(p(.987,1,.154),[.054,.054,.055],tint(0xa0703e),BRASS,12,8,0);
-  box(-.538,1.965,-.36,.014,2.314,.031,[1.45,.245,.029],GLOW);
-  box(-.26,.796,-.38,.53,.008,.052,[1,.13,.01],GLOW);
+  batch=solid;
+  skip(4); // Two glowing strips that once faked lamplight in the crack behind the door.
 }
 
 function porch(){
@@ -481,7 +625,7 @@ function land(){
   batch=terrain;
   let xs=[],zs=[];
   for(let x=-63;x<=63;) {xs.push(x);x+=abs(x)<8?.094:abs(x)<14?.26:1.25}
-  for(let z=-66;z<=25;) {zs.push(z);z+=(z>-2&&z<15)?.097:z>-9?.34:1.21}
+  for(let z=-66;z<=46;) {zs.push(z);z+=(z>-2&&z<15)?.097:z>-9?.34:1.21}
   let row;
   for(let z of zs){
     let line=[];
@@ -628,8 +772,11 @@ function treeLine(){
     pine(x,z,h,h*.021);
 }
 
+// Where each fence post stands, and the last rail ends, for walking and for the fence behind the viewer.
+const fencePosts=[],fenceTail={};
 function splitRail(){
   batch=solid;
+  fencePosts.length=0;
   for(let d of [-1,1]){
     let last=[];
     for(let i=0;i<6;i++){
@@ -645,7 +792,9 @@ function splitRail(){
         }
         last[j]=u;
       }
+      fencePosts.push([a[0],a[2],d]);
     }
+    fenceTail[d]=last;
   }
 }
 function brush(){
@@ -703,7 +852,95 @@ function brush(){
     }
   }
 }
-function forest(){land();treeLine();splitRail();brush()}
+// The woods behind the trail head, so the scene holds up all the way round.
+// Built from its own seeds, after everything else, so the views ahead are unchanged.
+function rearForest(){
+  seed=40213;
+  const clear=(x,z,w)=>abs(x-trail(z))<w;
+  for(let i=0;i<300;i++){
+    let a=rnd(0,PI),r=rnd(14,44),x=r*cos(a)*1.25,z=14+r*sin(a);
+    if(z>=12&&!clear(x,z,4))pine(x,z,rnd(12,30),.33,2);
+  }
+  for(let i=0;i<110;i++){
+    let x=rnd(-24,28),z=rnd(12.5,34);
+    if(clear(x,z,3.4))continue;
+    pine(x,z,rnd(11,24),rnd(.135,.447),1);
+  }
+  for(let [x,z,h,r] of [[-4.6,14.2,18,.33],[12.4,15.6,21,.4],[3.1,17.9,17,.29],[15.9,19.4,22,.43],[-6.9,17.1,20,.36],[18.7,13.1,19,.34]])
+    if(!clear(x,z,2.6))pine(x,z,h,r);
+  deadwood(-2.9,13.1,12.4,.34,.11);
+  deadwood(14.2,22.6,14.2,.39,-.09,1);
+  for(let i=0;i<14;i++){
+    let z=rnd(12.6,21),x=trail(z)+pick([-1,1])*rnd(3.6,12);
+    if(i%3===0)deadwood(x,z,rnd(3.01,6.21),rnd(.039,.116),rnd(-.16,.16),1);
+    else pine(x,z,rnd(2.61,6.46),rnd(.031,.134),1);
+  }
+}
+// Five more fence sections each side, carried on from where the fence used to stop.
+function rearFence(){
+  seed=51647;
+  batch=solid;
+  for(let d of [-1,1]){
+    let last=fenceTail[d];
+    for(let i=6;i<11;i++){
+      let z=3.489+i*1.724, x=trail(z)+d*(2.744+.18*min(i,7))+rnd(-.225,.225);
+      let a=[x,ground(x,z)-.22,z],b=add(a,[rnd(-.21,.185),rnd(1.058,1.45),rnd(-.164,.164)]);
+      beam(a,b,.135,.156,mul(oak,rnd(.41,.707)),WOOD,X,rnd(-.25,.25));
+      for(let j=0;j<2;j++){
+        let u=lerp(a,b,j?.821:.504);u[0]-=d*.091;
+        if(i!==8||!j||d>0)beam(lerp(last[j],u,-.086),lerp(last[j],u,1.084),rnd(.108,.143),.069,mul(oak,rnd(.393,.617)),WOOD,Y,rnd(-.146,.103));
+        last[j]=u;
+      }
+      fencePosts.push([a[0],a[2],d]);
+    }
+  }
+}
+// Ground cover behind the trail head: litter, moss rocks, grass and sprigs, thinner than in front.
+function rearBrush(){
+  seed=62417;
+  batch=solid;
+  for(let i=0;i<1600;i++){
+    let z=rnd(13.3,30),x=trail(z)+rnd(-7,7),r=rnd(.012,.098),d=road(x,z);
+    if(rnd()>.18+d*.263||d<1.234&&r>.058)continue;
+    let h=ground(x,z);if(h<0)continue;
+    const n=dir(rnd(0,TAU));
+    if(i%4===0)lump([x,h,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
+    else{
+      let a=[x,h+.024,z],b=at(a,n,r*1.68),axis=cross(Y,n);
+      let col=mul(pick([tint(0x885528),tint(0x8b642e),tint(0x4b301d),tint(0x5d472c)]),rnd(.62,1.114));
+      let w=mul(axis,.48*r),mid=at(lerp(a,b,.5),Y,.37*r);
+      for(let k of [-1,1]){V(a,Y,0,0,col,LEAF);V(b,Y,1,0,col,LEAF);V(at(mid,w,k),norm(at(Y,axis,k*.516)),.5,1,col,LEAF)}
+    }
+  }
+  for(let i=0;i<130;i++){
+    let z=rnd(13.3,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
+    if(road(x,z)<2.41)continue;
+    let r=rnd(.084,.637),h=r*rnd(.494,1.114);
+    lump([x,ground(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
+  }
+  batch=plants;
+  for(let i=0;i<4200;i++){
+    let z=rnd(13.55,30),x=trail(z)+rnd(-10,10);
+    if(road(x,z)<rnd(1.04,2.171))continue;
+    let h=ground(x,z);if(h<.045)continue;
+    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53));
+    let base=[x,h-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
+    for(let j=0;j<7;j++){
+      let a=rnd(0,TAU),p=at(base,dir(a),rnd(0,.165));
+      let L=size*rnd(.421,1.231),u=dir(a+1.571),v=norm(dir(a,1.226)),q=at(p,dir(a,rnd(.784,2.317)),L*.604),w=rnd(.004,.024);
+      V(at(p,u,-w),v,0,0,mul(col,.221),GRASS);V(at(p,u,w),v,1,0,mul(col,.26),GRASS);V(q,Y,.5,1,col,GRASS);
+    }
+  }
+  for(let i=0;i<300;i++){
+    let z=rnd(13.2,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
+    let y=ground(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749);
+    for(let j=0;j<8;j++){
+      let a=rnd(0,TAU),p=[x,y-.093,z],end=at(p,dir(a,rnd(.475,1.7)),r*rnd(.561,1.12));
+      card(p,end,mul(dir(a+1.57),r),c,SPRIG,norm(dir(a,.835)),1.25);
+    }
+  }
+}
+function forest(){land();treeLine();splitRail();brush();aside(seed,()=>{rearForest();rearFence();rearBrush()})}
 </script>
 <script>
 // details.js
@@ -961,17 +1198,18 @@ layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec2 st;
 layout(location=3) in vec4 paint;
-uniform mat4 vp;
+uniform mat4 vp,uModel;
 uniform float clock;
 out vec3 P,Nw,C;
 out vec2 uv;
 flat out int mat;
 void main(){
   mat=int(paint.w+.1);
-  P=position;Nw=normal;C=paint.rgb;uv=st;
+  // uModel places moving parts such as the door; everything else draws with the identity.
+  P=(uModel*vec4(position,1.)).xyz;Nw=mat3(uModel)*normal;C=paint.rgb;uv=st;
   if(mat>=13 && mat<=17){
     float f=mat==13?.035:mat==16?.072:.046;
-    P.xz+=vec2(1.,.36)*st.y*f*(sin(1.6*clock+position.x*.61+position.z*.27)+.33*sin(clock*3.6+position.z*1.61));
+    P.xz+=vec2(1.,.36)*st.y*f*(sin(1.6*clock+P.x*.61+P.z*.27)+.33*sin(clock*3.6+P.z*1.61));
   }
   gl_Position=vp*vec4(P,1.);
 }`;
@@ -1000,6 +1238,8 @@ const air=`
 uniform vec3 eye,moon,bulb;
 uniform float clock,fire;
 uniform int reflected;
+// The cabin's single room, from the inside face of the walls up under the roof.
+bool indoors(vec3 p){return p.z<-.04&&p.z>-5.57&&abs(p.x)<3.28&&p.y<7.18-abs(p.x)*.866;}
 vec3 mistColor(vec3 d){
   float l=pow(max(0.,dot(d,moon)),6.);
   return mix(vec3(.069,.144,.182),vec3(.285,.442,.512),l);
@@ -1012,7 +1252,7 @@ vec3 mist(vec3 radiance,vec3 p,vec3 d,float dist){
   depth+=smoothstep(10.,24.,dist)*lowMist*2.67;
   depth*=1.12-.63*smoothstep(3.,28.,p.y);
   depth*=.75+.55*sheet;
-  if(p.z<-.047&&p.z>-3.12&&abs(p.x)<3.28&&p.y<4.2)depth*=.015;
+  if(indoors(p))depth*=.015;
   return mix(mistColor(d),radiance,exp(-depth));
 }
 `;
@@ -1093,6 +1333,14 @@ vec3 behindGlass(){
   transmittance*=dust*smoothstep(.005,.16,min(1.-q.y,q.y)+.145*stain);
   return C*transmittance*fire+vec3(.015,.024,.031)*grime;
 }
+// A pane seen from inside the room: the wet night beyond, dimmed by the same grime.
+vec3 nightPane(vec3 d){
+  float id=floor(uv.x*.5+.01);
+  vec2 q=vec2(uv.x-2.*id,uv.y);
+  float stain=fb(q*6.34+id);
+  float grime=N(q*vec2(140.,29.))*.36+.64*fb(q*vec2(34.,8.)+57.);
+  return mistColor(d)*(.32+.25*stain)*(1.-.55*grime)+vec3(.012,.016,.018)*grime;
+}
 vec3 poolLight(vec3 p,vec3 n,vec3 v,vec3 src,vec3 energy,float gloss,float spec){
   vec3 l=src-p;
   float r2=dot(l,l);
@@ -1114,7 +1362,7 @@ void main(){
     color=vec4(C*fire,1.);return;
   }
   if(mat==6){
-    color=vec4(mist(behindGlass(),P,-v,dist),1.);return;
+    color=vec4(mist(dot(n,v)<0.?nightPane(-v):behindGlass(),P,-v,dist),1.);return;
   }
   if(mat==8){
     vec2 q=P.xz;
@@ -1186,7 +1434,7 @@ void main(){
   if(vegetation)ao=mix(ao,1.,.25);
   float diffuseSky=.526+.431*n.y;
   vec3 ambient=vec3(.184,.297,.391)*diffuseSky*ao;
-  if(P.z<-.047&&P.z>-3.12&&abs(P.x)<3.24&&P.y<4.2)ambient*=.065;
+  if(indoors(P))ambient*=.065;
   float ndl=dot(n,moon);
   float lunar=dist>40.?.21:visibility(lunarShadow,lightVP,P+Nw*.013,.00023,.000417);
   float hemi=vegetation?(.238+.617*abs(ndl)):max(ndl,0.);
@@ -1216,6 +1464,8 @@ void main(){
     warm+=poolLight(P,n,v,vec3(-2.21,2.,.32),fireColor*1.296*w,gloss,spec*1.71);
     warm+=poolLight(P,n,v,vec3(2.21,2.,.32),fireColor*.827*w,gloss,spec*1.71);
     warm+=poolLight(P,n,v,vec3(3.82,2.,-1.887),fireColor*.552*side,gloss,spec);
+    // A low ember glow keeps the room readable until the hearth and lamp arrive.
+    if(indoors(P))warm+=poolLight(P,n,v,vec3(-.62,1.98,-2.95),fireColor*.42,gloss,spec);
     lit+=albedo*warm;
     if(wood&&P.z>1.51&&n.y>.01){
       float wet=pow(max(0.,dot(n,normalize(v+normalize(bulb-P)))),29.);
@@ -1360,6 +1610,13 @@ void main(){
   float time=clock+24.;
   vec3 speed=vec3(1.85+.48*k,-8.-2.*b,.48);
   vec3 p=mod(r*vec3(29.,16.,30.)+time*speed,vec3(29.,16.,30.))-vec3(13.,0.,13.);
+  // The second half of the streaks fills a box that follows the viewer, wherever the
+  // first, fixed box around the cabin leaves off, so rain falls in every direction.
+  if(gl_InstanceID>=18200){
+    vec3 o=vec3(eye.x-14.5,0.,eye.z-15.);
+    p=mod(r*vec3(29.,16.,30.)+time*speed-o,vec3(29.,16.,30.))+o;
+    if(p.x>=-13.&&p.x<16.&&p.z>=-13.&&p.z<17.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  }
   bool drip=gl_InstanceID<185;
   if(drip){
     float age=fract(r.z+time*(.52+r.x*.47));
@@ -1517,15 +1774,19 @@ function renderer(canvas){
   const porch=target(1536,1536,true);
   cabin();forest();creepers();understory();
   for(let group of [terrain,solid,plants,woods,pond])group.upload(gl);
+  const moving=Object.values(actors),ident=turnAbout([0,0,0],0);
+  for(const a of moving)a.stream.upload(gl);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
   for(let [buf,vp] of [[lunar,lightVP],[porch,porchVP]]){
     bind(buf);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    useDepth({leaves,vp,clock:0});
+    useDepth({leaves,vp,clock:0,uModel:ident});
     solid.draw(gl);
     if(buf===lunar){terrain.draw(gl);plants.draw(gl);woods.draw(gl)}
+    // Moving parts cast their shadows where they stand at load: the door at rest.
+    for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
   }
-  const base={moon,bulb:lamp,relief,randomMap,leaves,lunarShadow:lunar.depth,porchShadow:porch.depth,lightVP,porchVP};
+  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,lunarShadow:lunar.depth,porchShadow:porch.depth,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
   function halton(i,b){
     let value=0,f=1;
@@ -1568,6 +1829,9 @@ function renderer(canvas){
       if(!params.reflected)terrain.draw(gl);
       plants.draw(gl);woods.draw(gl);
       if(!params.reflected)pond.draw(gl);
+      for(const a of moving)if(params.reflected?a.drawInMirror:a.drawInMain){
+        useScene({...params,uModel:a.model});a.stream.draw(gl);
+      }
     }
     world(mirror,{...all,reflected:1,mirrorMap:randomMap,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]});
     world(main,all);
@@ -1579,7 +1843,7 @@ function renderer(canvas){
     bind(null);useDisplay({resolved:next.color});drawQuad();
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     useRain({...all,depthMap:main.depth});
-    gl.drawArraysInstanced(gl.TRIANGLES,0,6,18200);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,6,36400);
     gl.disable(gl.BLEND);
     [prev,next]=[next,prev];previous=vp;sample++;
   }
@@ -1806,6 +2070,84 @@ function ambience(){
 }
 </script>
 <script>
+// walk.js
+'use strict';
+// Walking: where the viewer may stand, what they bump into, the floor under them,
+// and the front door, which swings open as they come near.
+// Distances are for the viewer's center; the body is a circle of radius BODY.
+const BODY=.26;
+// Places the viewer can be. Each test takes a point and says whether it is inside.
+const rect=(x0,x1,z0,z1)=>(x,z)=>x>=x0&&x<=x1&&z>=z0&&z<=z1;
+const walkZones=[
+  // The trail, from the steps out to where the woods close in.
+  (x,z)=>z>=1.9&&z<=15.146&&abs(x-trail(z)*smooth(3.45,7.741,z))<=.719+1.092*smooth(3.435,4.988,z),
+  rect(-3.16,3.16,.40,1.53),   // the porch, inside its railings
+  rect(-.72,.72,1.5,1.95),     // the gap in the porch rail at the top of the steps
+  rect(-.30,.30,-.62,.45),     // the doorway
+  rect(-3.02,3.02,-5.31,-.57), // the room
+  rect(1.42,4.4,2.2,3.95),     // the yard right of the steps
+  rect(.5,1.8,3.72,4.4),       // round the foot of the right handrail, back to the trail
+  rect(3.86,5.75,-4.6,3.7),    // the clearing down the right side of the cabin
+  rect(5.6,6.55,-3.4,-1)       // round the far side of the dead tree there
+];
+// Things in the way, as circles [x, z, radius] and boxes [x0, x1, z0, z1].
+const solidCircles=[
+  [lamp[0],lamp[2],.16],[2.61,.907,.5],[3.71,2.0,.12],
+  [5.46,-2.19,.36],[6.106,1.34,.42],[5.87,2.574,.12],[6.435,4.308,.2]
+];
+const solidBoxes=[
+  [-3.082,-1.334,-.2,.33],[1.332,3.08,-.2,.33],
+  [3.4,3.89,-2.679,-1.101],[3.4,3.89,-5.117,-3.663],[3.5,4.56,-3.66,-1.49]
+];
+// Distance from point p to the segment a-b, in the ground plane.
+function segmentDistance(px,pz,ax,az,bx,bz){
+  const dx=bx-ax,dz=bz-az,t=clamp(((px-ax)*dx+(pz-az)*dz)/(dx*dx+dz*dz||1));
+  return hypot(px-ax-dx*t,pz-az-dz*t);
+}
+const doorSwing={angle:doorRest,open:doorRest+.86,length:1.11};
+function doorTip(angle){return [doorHinge[0]-cos(angle)*doorSwing.length,doorHinge[2]-sin(angle)*doorSwing.length]}
+// The posts of each fence, left and right, in order from the cabin outward.
+let fences=null;
+const fenceLines=()=>fences??=[-1,1].map(d=>fencePosts.filter(p=>p[2]===d).sort((p,q)=>p[1]-q[1]));
+function blocked(x,z,doorAngle=doorSwing.angle){
+  for(const [cx,cz,r] of solidCircles)if(hypot(x-cx,z-cz)<r+BODY)return true;
+  for(const [x0,x1,z0,z1] of solidBoxes)if(x>x0-BODY&&x<x1+BODY&&z>z0-BODY&&z<z1+BODY)return true;
+  // Fence posts, and the rails between neighbours on the same side.
+  for(const line of fenceLines())for(let i=0;i<line.length;i++){
+    const [px,pz]=line[i],next=line[i+1];
+    if(hypot(x-px,z-pz)<.1+BODY)return true;
+    if(next&&segmentDistance(x,z,px,pz,next[0],next[1])<.08+BODY)return true;
+  }
+  const [tx,tz]=doorTip(doorAngle);
+  return segmentDistance(x,z,doorHinge[0],doorHinge[2],tx,tz)<.06+BODY;
+}
+const standable=(x,z)=>walkZones.some(inside=>inside(x,z))&&!blocked(x,z);
+// Move by (dx, dz), sliding along whatever stops the full step.
+function walkTo(x,z,dx,dz){
+  for(const [a,b] of [[x+dx,z+dz],[x+dx,z],[x,z+dz]])if(standable(a,b))return [a,b];
+  return [x,z];
+}
+// Floor height under the viewer: the ground, the steps up to the porch, or the boards.
+function floorAt(x,z){
+  if(z<-.31&&abs(x)<3.28)return .8;
+  if(abs(x)<1.05&&z<3.566)return mix(max(0,ground(x,z)),.827,clamp((3.566-z)/1.546));
+  if(z<1.95&&abs(x)<3.6)return .827;
+  return max(0,ground(x,z));
+}
+// The door swings wide while the viewer is close or inside, and back when they leave.
+// It never swings into them.
+function swingDoorToward(x,z,dt){
+  const near=hypot(x*.8,z-.2)<1.6||z<-.1&&abs(x)<3.28;
+  const want=near?doorSwing.open:doorRest;
+  const next=doorSwing.angle+(want-doorSwing.angle)*(1-exp(-dt*3.2));
+  if(abs(next-doorSwing.angle)<1e-5)return false;
+  if(blocked(x,z,next)&&!blocked(x,z,doorSwing.angle))return false;
+  doorSwing.angle=next;swingDoor(next);
+  return true;
+}
+function restDoor(){doorSwing.angle=doorRest;swingDoor(doorRest)}
+</script>
+<script>
 // main.js
 'use strict';
 const canvas=document.getElementById('night'),options=new URLSearchParams(location.search);
@@ -1828,23 +2170,20 @@ function selectView(i){
   const d=norm(sub(cam.focus,cam.eye));
   yaw=atan2(d[0],-d[2]);pitch=Math.asin(d[1]);fov=cam.fov;
   changed=cut=true;walk=0;
+  restDoor();
 }
 function pan(dx,dy){
-  yaw=clamp(yaw+dx*fov/innerHeight,-1.42,1.152);
-  pitch=clamp(pitch-dy*fov/innerHeight,-.889,1.184);
+  // Turn all the way round; look up and down short of straight.
+  yaw=(yaw+dx*fov/innerHeight)%TAU;
+  pitch=clamp(pitch-dy*fov/innerHeight,-1.25,1.25);
   changed=true;
 }
 function zoom(f){fov=clamp(fov*f,.338,1.233);changed=true}
 function step(side,forward){
-  let a=x+forward*sin(yaw)+side*cos(yaw),b=z-forward*cos(yaw)+side*sin(yaw);
-  b=clamp(b,1.141,15.146);
-  let center=trail(b)*smooth(3.45,7.741,b);
-  let half=.719+1.092*smooth(3.435,4.988,b);
-  a=clamp(a,center-half,center+half);
+  const [a,b]=walkTo(x,z,forward*sin(yaw)+side*cos(yaw),-forward*cos(yaw)+side*sin(yaw));
   const dist=hypot(x-a,z-b);
   x=a;z=b;walk+=dist;
-  const h=clamp((3.566-z)/1.546);
-  eyeHeight=mix(eyeHeight,1.42+max(0,ground(x,z))*(1-h)+.76*h,clamp(2.8*dist));
+  eyeHeight=mix(eyeHeight,1.42+floorAt(x,z),clamp(2.8*dist));
   changed=true;
 }
 selectView(Number(options.get('view'))-1);
@@ -1911,6 +2250,7 @@ function frame(now){
     const speed=dt*(keys.has('shift')?2.75:1.67)/hypot(side,forward);
     step(side*speed,forward*speed);
   }
+  if(swingDoorToward(x,z,dt))changed=true;
   if(sound)sound.update(listener(walking),dt);
   if(!paused){
     t+=dt;

@@ -112,15 +112,19 @@ function renderer(canvas){
   const porch=target(1536,1536,true);
   cabin();forest();creepers();understory();
   for(let group of [terrain,solid,plants,woods,pond])group.upload(gl);
+  const moving=Object.values(actors),ident=turnAbout([0,0,0],0);
+  for(const a of moving)a.stream.upload(gl);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
   for(let [buf,vp] of [[lunar,lightVP],[porch,porchVP]]){
     bind(buf);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    useDepth({leaves,vp,clock:0});
+    useDepth({leaves,vp,clock:0,uModel:ident});
     solid.draw(gl);
     if(buf===lunar){terrain.draw(gl);plants.draw(gl);woods.draw(gl)}
+    // Moving parts cast their shadows where they stand at load: the door at rest.
+    for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
   }
-  const base={moon,bulb:lamp,relief,randomMap,leaves,lunarShadow:lunar.depth,porchShadow:porch.depth,lightVP,porchVP};
+  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,lunarShadow:lunar.depth,porchShadow:porch.depth,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
   function halton(i,b){
     let value=0,f=1;
@@ -163,6 +167,9 @@ function renderer(canvas){
       if(!params.reflected)terrain.draw(gl);
       plants.draw(gl);woods.draw(gl);
       if(!params.reflected)pond.draw(gl);
+      for(const a of moving)if(params.reflected?a.drawInMirror:a.drawInMain){
+        useScene({...params,uModel:a.model});a.stream.draw(gl);
+      }
     }
     world(mirror,{...all,reflected:1,mirrorMap:randomMap,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]});
     world(main,all);
@@ -174,7 +181,7 @@ function renderer(canvas){
     bind(null);useDisplay({resolved:next.color});drawQuad();
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     useRain({...all,depthMap:main.depth});
-    gl.drawArraysInstanced(gl.TRIANGLES,0,6,18200);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,6,36400);
     gl.disable(gl.BLEND);
     [prev,next]=[next,prev];previous=vp;sample++;
   }

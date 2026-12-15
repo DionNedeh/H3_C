@@ -25,7 +25,7 @@ function land(){
   batch=terrain;
   let xs=[],zs=[];
   for(let x=-63;x<=63;) {xs.push(x);x+=abs(x)<8?.094:abs(x)<14?.26:1.25}
-  for(let z=-66;z<=25;) {zs.push(z);z+=(z>-2&&z<15)?.097:z>-9?.34:1.21}
+  for(let z=-66;z<=46;) {zs.push(z);z+=(z>-2&&z<15)?.097:z>-9?.34:1.21}
   let row;
   for(let z of zs){
     let line=[];
@@ -172,8 +172,11 @@ function treeLine(){
     pine(x,z,h,h*.021);
 }
 
+// Where each fence post stands, and the last rail ends, for walking and for the fence behind the viewer.
+const fencePosts=[],fenceTail={};
 function splitRail(){
   batch=solid;
+  fencePosts.length=0;
   for(let d of [-1,1]){
     let last=[];
     for(let i=0;i<6;i++){
@@ -189,7 +192,9 @@ function splitRail(){
         }
         last[j]=u;
       }
+      fencePosts.push([a[0],a[2],d]);
     }
+    fenceTail[d]=last;
   }
 }
 function brush(){
@@ -247,4 +252,92 @@ function brush(){
     }
   }
 }
-function forest(){land();treeLine();splitRail();brush()}
+// The woods behind the trail head, so the scene holds up all the way round.
+// Built from its own seeds, after everything else, so the views ahead are unchanged.
+function rearForest(){
+  seed=40213;
+  const clear=(x,z,w)=>abs(x-trail(z))<w;
+  for(let i=0;i<300;i++){
+    let a=rnd(0,PI),r=rnd(14,44),x=r*cos(a)*1.25,z=14+r*sin(a);
+    if(z>=12&&!clear(x,z,4))pine(x,z,rnd(12,30),.33,2);
+  }
+  for(let i=0;i<110;i++){
+    let x=rnd(-24,28),z=rnd(12.5,34);
+    if(clear(x,z,3.4))continue;
+    pine(x,z,rnd(11,24),rnd(.135,.447),1);
+  }
+  for(let [x,z,h,r] of [[-4.6,14.2,18,.33],[12.4,15.6,21,.4],[3.1,17.9,17,.29],[15.9,19.4,22,.43],[-6.9,17.1,20,.36],[18.7,13.1,19,.34]])
+    if(!clear(x,z,2.6))pine(x,z,h,r);
+  deadwood(-2.9,13.1,12.4,.34,.11);
+  deadwood(14.2,22.6,14.2,.39,-.09,1);
+  for(let i=0;i<14;i++){
+    let z=rnd(12.6,21),x=trail(z)+pick([-1,1])*rnd(3.6,12);
+    if(i%3===0)deadwood(x,z,rnd(3.01,6.21),rnd(.039,.116),rnd(-.16,.16),1);
+    else pine(x,z,rnd(2.61,6.46),rnd(.031,.134),1);
+  }
+}
+// Five more fence sections each side, carried on from where the fence used to stop.
+function rearFence(){
+  seed=51647;
+  batch=solid;
+  for(let d of [-1,1]){
+    let last=fenceTail[d];
+    for(let i=6;i<11;i++){
+      let z=3.489+i*1.724, x=trail(z)+d*(2.744+.18*min(i,7))+rnd(-.225,.225);
+      let a=[x,ground(x,z)-.22,z],b=add(a,[rnd(-.21,.185),rnd(1.058,1.45),rnd(-.164,.164)]);
+      beam(a,b,.135,.156,mul(oak,rnd(.41,.707)),WOOD,X,rnd(-.25,.25));
+      for(let j=0;j<2;j++){
+        let u=lerp(a,b,j?.821:.504);u[0]-=d*.091;
+        if(i!==8||!j||d>0)beam(lerp(last[j],u,-.086),lerp(last[j],u,1.084),rnd(.108,.143),.069,mul(oak,rnd(.393,.617)),WOOD,Y,rnd(-.146,.103));
+        last[j]=u;
+      }
+      fencePosts.push([a[0],a[2],d]);
+    }
+  }
+}
+// Ground cover behind the trail head: litter, moss rocks, grass and sprigs, thinner than in front.
+function rearBrush(){
+  seed=62417;
+  batch=solid;
+  for(let i=0;i<1600;i++){
+    let z=rnd(13.3,30),x=trail(z)+rnd(-7,7),r=rnd(.012,.098),d=road(x,z);
+    if(rnd()>.18+d*.263||d<1.234&&r>.058)continue;
+    let h=ground(x,z);if(h<0)continue;
+    const n=dir(rnd(0,TAU));
+    if(i%4===0)lump([x,h,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
+    else{
+      let a=[x,h+.024,z],b=at(a,n,r*1.68),axis=cross(Y,n);
+      let col=mul(pick([tint(0x885528),tint(0x8b642e),tint(0x4b301d),tint(0x5d472c)]),rnd(.62,1.114));
+      let w=mul(axis,.48*r),mid=at(lerp(a,b,.5),Y,.37*r);
+      for(let k of [-1,1]){V(a,Y,0,0,col,LEAF);V(b,Y,1,0,col,LEAF);V(at(mid,w,k),norm(at(Y,axis,k*.516)),.5,1,col,LEAF)}
+    }
+  }
+  for(let i=0;i<130;i++){
+    let z=rnd(13.3,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
+    if(road(x,z)<2.41)continue;
+    let r=rnd(.084,.637),h=r*rnd(.494,1.114);
+    lump([x,ground(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
+  }
+  batch=plants;
+  for(let i=0;i<4200;i++){
+    let z=rnd(13.55,30),x=trail(z)+rnd(-10,10);
+    if(road(x,z)<rnd(1.04,2.171))continue;
+    let h=ground(x,z);if(h<.045)continue;
+    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53));
+    let base=[x,h-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
+    for(let j=0;j<7;j++){
+      let a=rnd(0,TAU),p=at(base,dir(a),rnd(0,.165));
+      let L=size*rnd(.421,1.231),u=dir(a+1.571),v=norm(dir(a,1.226)),q=at(p,dir(a,rnd(.784,2.317)),L*.604),w=rnd(.004,.024);
+      V(at(p,u,-w),v,0,0,mul(col,.221),GRASS);V(at(p,u,w),v,1,0,mul(col,.26),GRASS);V(q,Y,.5,1,col,GRASS);
+    }
+  }
+  for(let i=0;i<300;i++){
+    let z=rnd(13.2,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
+    let y=ground(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749);
+    for(let j=0;j<8;j++){
+      let a=rnd(0,TAU),p=[x,y-.093,z],end=at(p,dir(a,rnd(.475,1.7)),r*rnd(.561,1.12));
+      card(p,end,mul(dir(a+1.57),r),c,SPRIG,norm(dir(a,.835)),1.25);
+    }
+  }
+}
+function forest(){land();treeLine();splitRail();brush();aside(seed,()=>{rearForest();rearFence();rearBrush()})}

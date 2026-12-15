@@ -19,23 +19,20 @@ function selectView(i){
   const d=norm(sub(cam.focus,cam.eye));
   yaw=atan2(d[0],-d[2]);pitch=Math.asin(d[1]);fov=cam.fov;
   changed=cut=true;walk=0;
+  restDoor();
 }
 function pan(dx,dy){
-  yaw=clamp(yaw+dx*fov/innerHeight,-1.42,1.152);
-  pitch=clamp(pitch-dy*fov/innerHeight,-.889,1.184);
+  // Turn all the way round; look up and down short of straight.
+  yaw=(yaw+dx*fov/innerHeight)%TAU;
+  pitch=clamp(pitch-dy*fov/innerHeight,-1.25,1.25);
   changed=true;
 }
 function zoom(f){fov=clamp(fov*f,.338,1.233);changed=true}
 function step(side,forward){
-  let a=x+forward*sin(yaw)+side*cos(yaw),b=z-forward*cos(yaw)+side*sin(yaw);
-  b=clamp(b,1.141,15.146);
-  let center=trail(b)*smooth(3.45,7.741,b);
-  let half=.719+1.092*smooth(3.435,4.988,b);
-  a=clamp(a,center-half,center+half);
+  const [a,b]=walkTo(x,z,forward*sin(yaw)+side*cos(yaw),-forward*cos(yaw)+side*sin(yaw));
   const dist=hypot(x-a,z-b);
   x=a;z=b;walk+=dist;
-  const h=clamp((3.566-z)/1.546);
-  eyeHeight=mix(eyeHeight,1.42+max(0,ground(x,z))*(1-h)+.76*h,clamp(2.8*dist));
+  eyeHeight=mix(eyeHeight,1.42+floorAt(x,z),clamp(2.8*dist));
   changed=true;
 }
 selectView(Number(options.get('view'))-1);
@@ -102,6 +99,7 @@ function frame(now){
     const speed=dt*(keys.has('shift')?2.75:1.67)/hypot(side,forward);
     step(side*speed,forward*speed);
   }
+  if(swingDoorToward(x,z,dt))changed=true;
   if(sound)sound.update(listener(walking),dt);
   if(!paused){
     t+=dt;

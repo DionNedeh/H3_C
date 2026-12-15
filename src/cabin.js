@@ -1,6 +1,31 @@
 'use strict';
 const lamp=[-.93,2.55,.91];
 const dark=tint(0x372c24), tar=tint(0x241f1c), steel=tint(0x433d36), rust=tint(0x684532), oak=tint(0x826247), trim=tint(0x967b60);
+// Window openings: the glass center on the outside face, its width and height, and the wall.
+// side 0 is the front (+Z), 1 the right wall (+X), -1 the left wall (-X).
+const windows=[null,
+  {p:[-2.208,2.073,.1],w:1.38,h:1.624,side:0},
+  {p:[2.206,2.073,.1],w:1.374,h:1.624,side:0},
+  {p:[0,5.152,.112],w:1.135,h:1.345,side:0},
+  {p:[3.66,2.07,-1.89],w:1.21,h:1.47,side:1},
+  {p:[3.66,2.07,-4.39],w:1.085,h:1.41,side:1},
+  {p:[-3.66,2.25,-3.1],w:.62,h:1.18,side:-1}
+];
+// The front door turns on its hinge. At rest it stands open by its original 44.2 degrees.
+const doorHinge=[.558,.8,-.026],doorRest=atan2(.699,.72);
+actors.door=new Actor();
+function swingDoor(angle){actors.door.model=turnAbout(doorHinge,angle-doorRest)}
+// Stretches of a straight board, from a to b, that cross a window opening.
+// The board spans y-.105..y+.105 around its middle row; a sliver under 4 cm stays whole.
+function holes(a,b,axis,ids){
+  const out=[],y=(a[1]+b[1])/2,len=b[axis]-a[axis];
+  for(const id of ids){
+    const o=windows[id],y0=o.p[1]-o.h/2,y1=o.p[1]+o.h/2;
+    if(min(y+.105,y1)-max(y-.105,y0)<.04)continue;
+    out.push([(o.p[axis]-o.w/2-a[axis])/len,(o.p[axis]+o.w/2-a[axis])/len]);
+  }
+  return out;
+}
 function cabin(){
   seed=1611;batch=solid;
   // Rubble footing, piers, sill and rim joists.
@@ -48,22 +73,22 @@ function cabin(){
       post(x*(1+j*.014),.8+j*.139,3.019-.287*j,.044,.63,.046,oak);
     }
   }
-  // Solid inner wall and timber cladding. The front entrance is open.
-  for(const d of [-1,1]){
-    box(2.082*d,2.37,-.19,2.984,3.34,.24,tar);
-    box(3.39*d,2.37,-2.87,.22,3.34,5.65,tar);
-  }
+  // Inner walls framed around the window openings, and timber cladding. The front entrance is open.
+  aside(3001,walls);skip(8);
   box(0,3.61,-.15,1.29,.94,.17,dark);
   box(0,2.32,-5.63,6.97,3.41,.12,dark);
-  box(0,2.34,-2.8,6,3.43,.12,tint(0x15100e));
-  box(0,.73,-1.16,2.4,.086,2.33,dark);
+  skip(4); // The blocker wall and stub floor that once stood behind the door.
   for(let j=0;j<17;j++){
     let y=.81+j*.196;
     for(const d of [-1,1]){
       let cut=y<3.21?.608:0;
       let end=3.55+rnd(-.015,.021),p=mul(tint(0x785944),rnd(.55,1.18));
-      block([d*(cut+end)*.5,y,0],[end-cut,rnd(-.009,.009),0],[0,.21,-.035],[0,.012,.09],p);
-      block([d*3.542,y,-2.893],[0,rnd(-.009,.009),5.77],[-d*.032,.212,0],[.093,.013,0],mul(oak,rnd(.47,1.13)));
+      let c=[d*(cut+end)*.5,y,0],u=[end-cut,rnd(-.009,.009),0];
+      let a=at(c,u,-.5),b=at(c,u,.5);
+      board(a,b,[0,.21,-.035],[0,.012,.09],p,holes(a,b,0,[d<0?1:2]));
+      c=[d*3.542,y,-2.893];u=[0,rnd(-.009,.009),5.77];
+      a=at(c,u,-.5);b=at(c,u,.5);
+      board(a,b,[-d*.032,.212,0],[.093,.013,0],mul(oak,rnd(.47,1.13)),holes(a,b,2,d<0?[6]:[4,5]));
       for(let x of [3.24,1.18])tube([d*x,y-.04,.049],[d*x,y-.04,.061],.01,.009,rust,IRON,5,true);
     }
   }
@@ -73,28 +98,96 @@ function cabin(){
     // Vertical gable boards, split and stained.
     for(let i=-19;i<=19;i++){
       let x=i*.181,h=3.127-abs(x)*.857;
-      post(x,4.0+h/2,d>0?.012:-5.729,.178,h,.115,mul(tint(0x795b46),rnd(.47,1.23)));
-      if(i%3===0&&d>0) post(x+.089,4.0+h*.5,.074,.036,h,.027,dark);
+      const col=mul(tint(0x795b46),rnd(.47,1.23));
+      if(d>0)gable(x,.012,.178,h,.115,col);
+      else post(x,4.0+h/2,-5.729,.178,h,.115,col);
+      if(i%3===0&&d>0)gable(x+.089,.074,.036,h,.027,dark);
     }
   }
   door();
-  sash([-2.208,2.073,.1],1.38,1.624,0,1);
-  sash([2.206,2.073,.1],1.374,1.624,0,2);
-  sash([0,5.152,.112],1.135,1.345,0,3);
-  sash([3.66,2.07,-1.89],1.21,1.47,1,4);
-  sash([3.66,2.07,-4.39],1.085,1.41,1,5);
+  for(let id=1;id<=5;id++){const o=windows[id];sash(o.p,o.w,o.h,o.side,id)}
+  aside(4127,shell);
   porch();roof();chimney();lantern();chair();logs();
 }
+// A front gable board, cut around the attic window.
+function gable(x,z,width,h,depth,col){
+  const o=windows[3],a=[x,4,z],b=[x,4+h,z];
+  const cuts=abs(x-o.p[0])<o.w/2+width/2?[[(o.p[1]-o.h/2-4)/h,(o.p[1]+o.h/2-4)/h]]:[];
+  board(a,b,[width,0,0],[0,0,depth],col,cuts);
+}
+function walls(){
+  const open=(id,c,axis)=>{const o=windows[id];return [o.p[axis]-c,o.p[1]-2.37,o.w,o.h]};
+  for(const d of [-1,1]){
+    wallWithOpening([2.082*d,2.37,-.19],X,Z,2.984,3.34,.24,[open(d<0?1:2,2.082*d,0)],tar);
+    wallWithOpening([3.39*d,2.37,-2.87],Z,X,5.65,3.34,.22,d<0?[open(6,-2.87,2)]:[open(4,-2.87,2),open(5,-2.87,2)],tar);
+  }
+}
+// Everything new to the shell: the floor, the rear and left finish, the eave infill,
+// the window linings and the moonward casement. Built from its own seed.
+function shell(){
+  // Wide floor planks running front to back, butted at random. Under the doorway they run out to the sill.
+  const count=33,pw=6.56/count;
+  for(let i=0;i<count;i++){
+    let x=-3.28+pw*(i+.5),z1=abs(x)<.62?-.24:-.31,joint=rnd(-4.6,-1.2);
+    for(const [a,b] of [[-5.57,joint],[joint,z1]])
+      block([x,.77+rnd(-.003,.003),(a+b)/2],[0,0,b-a-.004],[pw-.007,0,0],[0,.06,0],mul(oak,rnd(.32,.6)));
+  }
+  // Rear clapboards, in two lengths per course.
+  for(let j=0;j<16;j++){
+    let y=.81+j*.196,joint=rnd(-1.6,1.6);
+    for(const [a,b] of [[-3.44,joint],[joint,3.44]])
+      block([(a+b)/2,y,-5.735],[b-a-.006,rnd(-.009,.009),0],[0,.21,.035],[0,.012,-.09],mul(tint(0x785944),rnd(.5,1.15)));
+  }
+  // Rubble footing along the left and rear walls, matching the right and front.
+  for(let j=0;j<3;j++){
+    for(let z=-5.7;z<-.04;){
+      let w=min(-z,rnd(.27,.83));
+      box(-3.5,.1+.21*j,z+w/2,rnd(.1,.2),.205,w-.015,tint(0x635d54,rnd(.47,1.4)),ROCK);
+      z+=w;
+    }
+    for(let x=-3.56;x<3.46;){
+      let w=min(3.57-x,rnd(.32,.75));
+      box(x+w*.5,.11+.21*j,-5.69,w-.012,.21,rnd(.09,.21),tint(0x625d51,rnd(.5,1.3)),ROCK);
+      x+=w;
+    }
+  }
+  // Boards close the gap between the side walls and the roof.
+  for(const d of [-1,1])box(d*3.3,4.155,-2.87,.04,.35,5.6,tar);
+  for(const id of [1,2,4,5,6])lining(id);
+  const o=windows[6];sash(o.p,o.w,o.h,o.side,6);
+}
+// Boards that line a window opening, and the casing and stool on the room side.
+function lining(id){
+  const o=windows[id],a=o.w/2,b=o.h/2;
+  const u=o.side?mul(Z,o.side):mul(X,-1),n=o.side?[-o.side,0,0]:mul(Z,-1);
+  const face=o.side?[o.side*3.28,o.p[1],o.p[2]]:[o.p[0],o.p[1],-.31],depth=o.side?.284:.31;
+  const pt=(x,y,z)=>at(at(at(face,u,x),Y,y),n,z);
+  const reveal=mul(oak,.38),col=mul(trim,.5);
+  for(const d of [-1,1]){
+    block(pt(d*(a-.01),0,-depth/2),mul(Y,o.h),mul(u,.02),mul(n,depth),reveal);
+    block(pt(0,d*(b-.01),-depth/2),mul(u,o.w),mul(Y,.02),mul(n,depth),reveal);
+    block(pt(d*(a+.035),0,.012),mul(Y,o.h+.16),mul(u,.09),mul(n,.024),col);
+    block(pt(0,d*(b+.035),.012),mul(u,o.w+.16),mul(Y,.09),mul(n,.024),col);
+  }
+  block(pt(0,-b+.012,.045),mul(u,o.w+.12),mul(Y,.034),mul(n,.11),mul(col,1.15));
+}
 function sash(p,w,h,side,id){
-  let u=side?mul(Z,-1):X, n=side?X:Z;
+  let u=side?mul(Z,-side):X, n=side?mul(X,side):Z;
   const pt=(x,y,z)=>at(at(at(p,u,x),Y,y),n,z);
   function bar(x,y,z,l,b,d,c,m=WOOD){
     block(pt(x,y,z),l>b?mul(u,l):mul(Y,b),l>b?mul(Y,b):mul(u,l),mul(n,d),c,m);
   }
-  let a=w/2,b=h/2,attic=id===3,lit=id!==5;
-  bar(0,0,-.046,w+.21,h+.21,.1,tar);
+  let a=w/2,b=h/2,attic=id===3,lit=id<5;
+  // A frame round the opening, standing where a solid backing panel used to.
+  // Its four pieces take that panel's one place in the random sequence.
+  const start=seed;
+  bar(0,b+.0525,-.046,w+.21,.105,.1,tar);
+  aside(start,()=>{
+    bar(0,-b-.0525,-.046,w+.21,.105,.1,tar);
+    for(let d of [-1,1])bar(d*(a+.0525),0,-.046,.105,h,.1,tar);
+  });
   // Window-specific UV offsets encode dirt, curtain and silhouette patterns.
-  const light=[null,[2.66,.848,.204],[1.46,.394,.081],[.381,.092,.023],[1.483,.427,.125],[.09,.11,.14]][id];
+  const light=[null,[2.66,.848,.204],[1.46,.394,.081],[.381,.092,.023],[1.483,.427,.125],[.09,.11,.14],[.07,.09,.115]][id];
   face(pt(-a,-b,.015),pt(a,-b,.015),pt(a,b,.015),pt(-a,b,.015),n,light,lit?WINDOW:GLASS,1,1,id*2,0);
   for(let d of [-1,1]){
     bar(d*(a+.058),0,.058,.11,h+.23,.083,mul(trim,.87));
@@ -111,7 +204,7 @@ function sash(p,w,h,side,id){
     if(!attic||d<0)bar(0,d*h*.247,.045,w,.027,.044,tar);
   }
   // Weather-beaten salvage boards and iron nail heads.
-  const repairs=[0,[[-.66,-.127,.197]],[[.22,.56,.18],[-.63,-.21,.153]],[[.26,-.17,.153]],[],[[.35,.09,.18],[-.3,-.38,.24]]][id];
+  const repairs=[0,[[-.66,-.127,.197]],[[.22,.56,.18],[-.63,-.21,.153]],[[.26,-.17,.153]],[],[[.35,.09,.18],[-.3,-.38,.24]],[[.3,.12,.17],[-.26,-.4,.2]]][id];
   for(const [y1,y2,height] of repairs){
     let z=rnd(.145,.175);
     beam(pt(-a-.16,y1,z),pt(a+.14,y2,z),height,.057,mul(oak,rnd(.5,1.16)));
@@ -128,15 +221,17 @@ function door(){
   }
   box(0,3.198,.024,1.535,.166,.238,trim);
   box(0,.8,.024,1.37,.051,.315,oak);
-  let hinge=[.558,.8,-.026],u=norm([-.72,0,-.699]),n=cross(Y,u);
+  // The leaf is built at rest in its own stream and turned on the hinge each frame.
+  let hinge=doorHinge,u=norm([-.72,0,-.699]),n=cross(Y,u);
   const p=(x,y,z)=>at(at(at(hinge,u,x),Y,y),n,z);
+  batch=actors.door.stream;
   for(let i=0;i<7;i++)block(p(.0795+i*.159,1.154,0),mul(Y,2.302),mul(u,.157),mul(n,.068),mul(oak,rnd(.47,.85)));
   for(let y of [.16,1.032,2.144])block(p(.553,y,.057),mul(u,1.093),mul(Y,.145),mul(n,.069),dark);
   for(let x of [.069,1.036])block(p(x,1.15,.053),mul(Y,2.298),mul(u,.128),mul(n,.062),dark);
   for(let y of [.29,1.94])block(p(.135,y,.093),mul(u,.29),mul(Y,.054),mul(n,.043),steel,IRON);
   lump(p(.987,1,.154),[.054,.054,.055],tint(0xa0703e),BRASS,12,8,0);
-  box(-.538,1.965,-.36,.014,2.314,.031,[1.45,.245,.029],GLOW);
-  box(-.26,.796,-.38,.53,.008,.052,[1,.13,.01],GLOW);
+  batch=solid;
+  skip(4); // Two glowing strips that once faked lamplight in the crack behind the door.
 }
 
 function porch(){
