@@ -198,7 +198,7 @@ function renderer(canvas){
     const inside=inRoom(eye[0],eye[2]);
     const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1,
       figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
-      rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,
+      rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,
       dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence};
     // A shadow map is drawn again when the director has moved something it holds.
     for(const k in bakers)if(scene.bake[k]!==baked[k]){bakers[k]();baked[k]=scene.bake[k]}

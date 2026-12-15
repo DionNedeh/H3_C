@@ -116,6 +116,8 @@ uniform highp sampler2DShadow roomShadow;
 uniform float hearth;
 // lampDim pulls the table lamp down a little while the dust hangs still.
 uniform float lampDim;
+// coldPulse (0..1) swells the cold light under the barred door for a moment when it is tried.
+uniform float coldPulse;
 const vec3 tableLamp=${v3(tableLamp)},hearthPos=${v3(hearthPos)},coldSeam=${v3(coldSeam)},loftLamp=${v3(loftLamp)};
 float lampVisibility(vec3 p){
   vec3 r=p-tableLamp,a=abs(r);
@@ -174,7 +176,7 @@ vec3 roomLight(vec3 p,vec3 n,vec3 v,float gloss,float spec){
   vec3 c=poolLight(p,n,v,tableLamp,flame*fire*3.4*(1.-lampDim)*lampVisibility(p+n*.01),gloss,spec);
   c+=poolLight(p,n,v,hearthPos,vec3(1.,.33,.08)*hearth*3.4*hearthMouth(p),gloss,spec*.6);
   float seam=1.-smoothstep(.4,1.7,distance(p,coldSeam));
-  c+=poolLight(p,n,v,coldSeam,vec3(.25,.55,.62)*.16*seam,gloss,spec);
+  c+=poolLight(p,n,v,coldSeam,vec3(.25,.55,.62)*.16*(1.+2.2*coldPulse)*seam,gloss,spec);
   if(p.y>3.58&&p.z>-2.02)c+=poolLight(p,n,v,loftLamp,flame*fire*.55,gloss,spec);
   return c;
 }

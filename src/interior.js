@@ -3,6 +3,8 @@
 // and what was left on the table. Built last, from its own seed, so nothing outside changes.
 // Inside faces: x = ±3.28, front z = -0.31, back z = -5.57, floor y = 0.80.
 const tableLamp=[-.62,1.98,-2.95],hearthPos=[2.72,1.18,-3.56],coldSeam=[-2.3,.85,-5.45],loftLamp=[-.35,3.86,-.75];
+// The middle of the ink sketch on the table, which main.js lets the viewer lean in to look at.
+const sketchAt=[.05,1.5625,-3.06];
 // The back-wall mirror: its center and the plane its glass lies in.
 const mirrorAt=[.25,2.15],mirrorZ=-5.547;
 // Where the viewer counts as inside, for the mirror and the dust.
@@ -149,7 +151,7 @@ function furnish(soot){
   lathe([-.18,1.56,-3.32],[[0,0],[.038,0],[.042,.01],[.042,.095],[.036,.095],[.036,.012],[0,.012]],12,tint(0xc9c1aa));
   wire([[-.138,1.64,-3.32],[-.11,1.635,-3.32],[-.105,1.6,-3.32],[-.138,1.59,-3.32]],.006,tint(0xc9c1aa));
   {
-    const c=[.05,1.5625,-3.06],r=[cos(.2),0,sin(.2)],f=[-sin(.2),0,cos(.2)];
+    const c=sketchAt,r=[cos(.2),0,sin(.2)],f=[-sin(.2),0,cos(.2)];
     const p=(x,z)=>at(at(c,r,x),f,z);
     face(p(-.17,-.15),p(.17,-.15),p(.17,.15),p(-.17,.15),Y,tint(0xd9cfb8),PAPER,.5,.5,0,0);
   }
