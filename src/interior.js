@@ -246,6 +246,20 @@ function furnish(soot){
   }
 }
 const frame2=()=>mul(oak,.4);
+// Steam off the mug, still warm on the first visit: three crossed cards over its rim that
+// the veil shader fills with thin rising wisps. The director takes it away, unseen, once
+// the viewer has been back outside.
+const mugAt=[-.18,1.655,-3.32];
+actors.vapor=new Actor();
+Object.assign(actors.vapor,{castShadow:false,translucent:true,drawInMirror:false});
+function mugVapor(){
+  batch=actors.vapor.stream;
+  for(let i=0;i<3;i++){
+    const u=mul(dir(i*PI/3),.06),n=dir(i*PI/3+PI/2),a=sub(mugAt,u),b=add(mugAt,u);
+    face(a,b,add(b,[0,.27,0]),add(a,[0,.27,0]),n,[1,1,1],VAPOR,1,1,i,0);
+  }
+  batch=solid;
+}
 
 // The figure in the windows. Ellipsoids in its own frame, feet at the origin, facing +Z:
 // [center, radii, part of the head]. The head turns about figureNeck. The glass shader and

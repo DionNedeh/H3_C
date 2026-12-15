@@ -156,6 +156,24 @@ function shell(){
   for(const id of [1,2,4,5,6])lining(id);
   const o=windows[6];sash(o.p,o.w,o.h,o.side,6);
 }
+// Iron nail heads in the floor, two to a plank over each joist, with the odd one missing.
+// None under the rug, the hearthstone or the woodbox. Built from its own seed after
+// everything else, so the boards themselves are unchanged.
+function floorNails(){
+  batch=solid;
+  const pw=6.56/33,col=tint(0x3a302a);
+  for(let k=0;k<9;k++){
+    const z=-.62-.6*k;
+    for(let i=0;i<33;i++){
+      const x=-3.28+pw*(i+.5);
+      if(x>-1.8&&x<1&&z>-4&&z<-2.3||x>1.7&&z>-4.2&&z<-2.9||x>2.55&&z>-2.9&&z<-2.35)continue;
+      for(const d of [-1,1]){
+        if(rnd()<.08)continue;
+        box(x+d*pw*.28+rnd(-.008,.008),.8,z+rnd(-.012,.012),.011,.012,.011,mul(col,rnd(.7,1.2)),IRON);
+      }
+    }
+  }
+}
 // Boards that line a window opening, and the casing and stool on the room side.
 function lining(id){
   const o=windows[id],a=o.w/2,b=o.h/2;

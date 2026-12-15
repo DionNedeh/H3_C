@@ -228,11 +228,18 @@ function doorSamples(angle){
 }
 const doorShut=turnAbout(doorHinge,-doorRest);
 // The seams: upright in the side clearing, and low under the barred door.
-const seamAAt=[5.6,1.35,-4.8],seamBAt=[-2.3,.84,-5.44];
+const seamAAt=seamRiftAt,seamBAt=[-2.3,.84,-5.44];
 const seamASamples=[-1.3,-.65,0,.65,1.3].map(y=>add(seamAAt,[0,y,0]));
 const seamBSamples=[-.55,0,.55].map(x=>add(seamBAt,[x,0,0]));
 const birdSamples=()=>birdCenters.flatMap(c=>[c,add(c,[0,.15,0]),add(c,[0,-.1,0]),
   ...[-.09,.06,.2].flatMap(y=>[0,1,2,3,4,5,6,7].map(i=>add(c,[.28*cos(i*PI/4),y,.28*sin(i*PI/4)])))]);
+// The steam over the mug, and points over every window pane, front and back, for the
+// glimpse through the glass.
+const vaporSamples=[0,.09,.18,.27].map(y=>add(mugAt,[0,y,0]));
+const paneSamples=windows.slice(1).flatMap(o=>{
+  const u=o.side?Z:X,n=o.side?mul(X,o.side):Z,c=at(o.p,n,.015);
+  return [[0,0],[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>at(at(c,u,a*o.w*.48),Y,b*o.h*.48));
+});
 const spireSamples=()=>[2,8,14,20,26,32,38].flatMap(y=>[add(spireAt,[0,y,0]),add(spireAt,[1.4,y,0]),add(spireAt,[-1.4,y,0])]);
 
 function dreadDirector(){
@@ -245,7 +252,7 @@ function dreadDirector(){
     events:[],watchingClock:false,seamNear:0,rockerSwing:0,
     // What the renderer needs each frame.
     scene:{figure:null,figureHead:null,figureOn:0,breath:[0,0,0,0],ring:[0,0,0,0],rainLag:0,stormFlow:1,
-      dustLag:0,lampDim:0,coldPulse:0,dread:0,presence:0,seamA:[...seamAAt,0],seamB:[...seamBAt,0],
+      dustLag:0,lampDim:0,coldPulse:0,dread:0,presence:0,seamA:[...seamAAt,0],seamB:[...seamBAt,0],vapor:1,glimpse:0,
       bake:{lunar:0,porch:0,room:0}},
     update
   };
@@ -278,7 +285,7 @@ function dreadDirector(){
   const clock={run:0,amp:0,u:0,k:0,half:halfSwing(0),theta:0,held:false,watched:false,jumps:0};
   let stoolTurned=false,doorLie=false,birdState='trail',spireOn=false;
   const presence={state:'hidden',level:0,stare:0,gone:-1,dist:0};
-  let seamAOn=false,seamBOn=false;
+  let seamAOn=false,seamBOn=false,steaming=true;
   // The dust's held breath: t runs through one episode, -1 between them.
   // After one ends it rests a while before it can come again.
   const still={t:-1,level:0,wait:0,rest:0};
@@ -482,11 +489,24 @@ function dreadDirector(){
     // The seam in the side clearing opens after the first return, and the slit under the
     // barred door glows while the viewer is inside and uneasy. Each starts and stops unseen.
     const seamStrength=.6+.4*d.dread;
-    if(!seamAOn&&d.exteriorReturns>=1&&unseen(seamASamples,MAIN)){seamAOn=true;d.scene.seamA[3]=seamStrength;moved=true}
+    if(!seamAOn&&d.exteriorReturns>=1&&unseen(seamASamples,MAIN)){
+      seamAOn=true;d.scene.seamA[3]=seamStrength;actors.seamRift.drawInMain=true;moved=true;
+    }
     if(seamAOn)d.scene.seamA[3]+=(seamStrength-d.scene.seamA[3])*(1-exp(-dt/5));
     d.seamNear=seamAOn?1-smooth(.4,4,hypot(x-seamAAt[0],z-seamAAt[2])):0;
     const slit=side==='in'&&d.dread>.4;
     if(slit!==seamBOn&&unseen(seamBSamples,MAIN)){seamBOn=slit;d.scene.seamB[3]=slit?.8:0;moved=true}
+
+    // The mug is still warm on the first visit. Once the viewer has been back outside it
+    // has gone cold, which happens while no one can see it.
+    if(steaming&&d.exteriorReturns>=1&&unseen(vaporSamples)){
+      steaming=false;d.scene.vapor=0;actors.vapor.drawInMain=actors.vapor.drawInRoomMirror=false;moved=true;
+    }
+    // From the second visit on, the warped panes show a far spire and low shapes between
+    // the trees, faintly. They come while no pane can be seen, and go the same way once
+    // the viewer is back outside.
+    const glimpse=side==='in'&&d.interiorVisits>=2?1:0;
+    if(glimpse!==d.scene.glimpse&&unseen(paneSamples)){d.scene.glimpse=glimpse;moved=true}
 
     // Dread builds with each visit, with time spent inside, once the figure has been seen,
     // and near the barred door. It settles slowly.

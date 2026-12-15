@@ -225,3 +225,17 @@ function reflectionSpire(){
   tube(add(top,[-.62,6.2,.08]),add(top,[-.05,6.9,.04]),.12,.09,col,SHADOW_FIG,5);
   batch=solid;
 }
+
+// The seam in the side clearing as a thing that stands there: a narrow column of air,
+// 0.18 m across and 2.6 m tall, that the veil shader draws as a faint cold hairline in thin,
+// inward-curling mist. The finishing pass still bends the picture behind it. It shows only
+// while the director has the seam open, and never in a reflection.
+const seamRiftAt=[5.6,1.35,-4.8];
+actors.seamRift=new Actor();
+Object.assign(actors.seamRift,{castShadow:false,translucent:true,drawInMain:false,drawInMirror:false,drawInRoomMirror:false});
+function seamRift(){
+  batch=actors.seamRift.stream;
+  const [x,y,z]=seamRiftAt;
+  tube([x,max(y-1.3,ground(x,z)+.02),z],[x,y+1.3,z],.09,.09,[1,1,1],SEAM_RIFT,12);
+  batch=solid;
+}

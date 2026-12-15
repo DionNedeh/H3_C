@@ -115,6 +115,9 @@ function renderer(canvas){
   cabin();forest();creepers();understory();aside(70117,interior);aside(31337,watcherFigure);
   // Phase 4's additions, each from its own seed: the cairns join the solid scene.
   aside(52361,cairns);birds();aside(61879,fogPresence);aside(77003,reflectionSpire);
+  // The last of the plan, also each from its own seed: nail heads in the floor, the steam
+  // off the mug and the seam in the side clearing.
+  aside(40433,floorNails);aside(40501,mugVapor);aside(40613,seamRift);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   const moving=Object.values(actors),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
   const opaque=moving.filter(a=>!a.translucent),veils=moving.filter(a=>a.translucent);
@@ -199,7 +202,7 @@ function renderer(canvas){
     const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1,
       figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
       rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,
-      dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence};
+      dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse};
     // A shadow map is drawn again when the director has moved something it holds.
     for(const k in bakers)if(scene.bake[k]!==baked[k]){bakers[k]();baked[k]=scene.bake[k]}
     function world(buf,params){

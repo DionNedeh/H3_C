@@ -79,7 +79,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `src/sound.js` | The synthesised ambience: zone-filtered rain, interior room tone, footsteps, and the sounds that go with the dread director's changes. |
 | `src/walk.js` | Where you can walk, what you bump into, the floor height and the front door, which swings open as you come near and when you push it. |
 | `src/main.js` | Preset views, input, walking, reaching for things (`E`, click or tap) and the closer look that goes with some of them, pause, adaptive resolution and the frame loop. |
-| `src/assemble.mjs` | The build script that produces `index.html`. |
+| `src/assemble.mjs` | The build script that produces `index.html`, with comments and indentation left out. |
 
 ## Editing and rebuilding
 
@@ -89,7 +89,7 @@ Edit the files in `src/`, then rebuild `index.html` from the repository root:
 node src/assemble.mjs
 ```
 
-This requires Node.js; it has been run with v22 and v24. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone.
+This requires Node.js; it has been run with v22 and v24. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone. On the way in it drops comments and indentation from the scripts and from the shaders inside them, so `index.html` stays under the plan's 150 KB budget; names and strings are left alone, and the script prints the built size.
 
 A few things to keep in mind:
 

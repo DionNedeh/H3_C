@@ -55,7 +55,8 @@ function skip(n){for(let i=0;i<n;i++)rnd()}
 const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       GLASS=7, WATER=8, MOSS=9, SHINGLE=10, BRASS=11, LEAF=12,
       FIR=13, HERB=14, SPRIG=15, DISTANT=16, GRASS=17, CLOTH=18,
-      EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22, SHADOW_FIG=23;
+      EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22, SHADOW_FIG=23,
+      SEAM_RIFT=24, VAPOR=25;
 class Stream {
   constructor(){
     this.parts=[];this.count=0;this.offset=0;

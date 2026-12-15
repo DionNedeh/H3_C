@@ -269,6 +269,12 @@ void main(){
       spec+=wet*.51;gloss+=wet*61.;
       albedo*=1.-.32*wet;
     }
+    if(wood&&n.y>.9&&P.y>.79&&P.y<.81&&P.z<-.2&&P.z>-1.8&&abs(P.x)<1.3){
+      // Rain driven in over the sill has left the boards just inside the door darker and damp.
+      float reach=-.31-P.z+.45*abs(P.x)+.35*(fb(P.xz*vec2(2.3,3.1))-.5);
+      float damp=1.-smoothstep(.25,1.05,reach);
+      albedo*=1.-.38*damp;spec+=.22*damp;gloss+=26.*damp;
+    }
   } else if(mat==18){
     albedo*=.72+.5*fb(uv*vec2(61.,19.)+P.xz*3.);
     gloss=6.;spec=.012;
@@ -353,10 +359,31 @@ uniform sampler2D props;
 uniform mat4 figure,figureHead;
 uniform float figureOn;
 uniform vec4 breath,ring;
+// glimpse (0..1): from inside, the warped panes faintly show what is not out there.
+uniform float glimpse;
 out vec4 color;
+const vec3 paneAt[7]=vec3[](vec3(0.),${windows.slice(1).map(o=>v3(o.p)).join(',')});
 const vec3 partCenter[${figureParts.length}]=vec3[](${figureParts.map(p=>v3(p[0])).join(',')});
 const vec3 partSize[${figureParts.length}]=vec3[](${figureParts.map(p=>v3(p[1])).join(',')});
 const float partHead[${figureParts.length}]=float[](${figureParts.map(p=>p[2]?'1.':'0.').join(',')});
+// Seen from inside through pane id, along d (outward through the glass): how much of a
+// far silhouette lies on the line of sight. A narrow ruined spire stands some way off to
+// one side, and low dark shapes wait between the trunks, all on a sheet 34 m out beyond
+// that window. Nothing stands there; the room's own glass shows it.
+float beyond(float id,vec3 d,vec3 n){
+  vec3 o=paneAt[int(id)],side=normalize(cross(vec3(0.,1.,0.),n));
+  float t=34./max(dot(d,n),.05);
+  vec3 h=o+d*t;
+  float x=dot(h-o,side)-(4.+id*1.3),y=h.y;
+  float w=1.3-.8*clamp(y/30.,0.,1.);
+  float spire=(1.-smoothstep(w*.85,w*1.15,abs(x+.15*sin(y*.7))))*step(0.,y)*(1.-smoothstep(29.,31.,y));
+  float prong=(1.-smoothstep(.15,.4,abs(x+.5-.08*(y-30.))))*step(30.,y)*(1.-smoothstep(35.,36.,y));
+  // The shapes: a few narrow columns about a man's height, in cells along the sheet.
+  float cell=floor((x+40.)/2.6),f=fract((x+40.)/2.6);
+  float r=hash(vec2(cell,id*3.));
+  float shape=step(.72,r)*(1.-smoothstep(.04,.09,abs(f-.5)))*(1.-smoothstep(1.6,2.1+.4*r,y))*step(-.5,y);
+  return max(max(spire,prong),shape*.8);
+}
 // How near the line of sight from o along d passes to the figure within 1.4 m of the pane,
 // measured in units of each part's size: below 1 it meets the figure.
 float figureGap(vec3 o,vec3 d){
@@ -407,7 +434,10 @@ void main(){
       c=mix(c,vec3(.004,.003,.003),shape);
     }
   }else{
-    c=mistColor(-v)*(.22+.2*grime)+C*fire*.05*grime/max(alpha,.05);
+    // The hand-blown glass bends the night a little as the view moves across it.
+    vec3 bent=normalize(-v+.035*vec3(fb(q*vec2(3.,9.)+id)-.5,fb(q*vec2(9.,3.)-id)-.5,0.));
+    c=mistColor(bent)*(.22+.2*grime)+C*fire*.05*grime/max(alpha,.05);
+    if(glimpse>0.)c*=1.-.22*glimpse*beyond(id,bent,n)*(.55+.45*stain);
     if(ring.w>0.){
       // A ring of condensation where a face was close to the glass.
       float d=distance(P,ring.xyz);
@@ -427,11 +457,14 @@ void main(){
   color=vec4(c*alpha+mistColor(r)*fresnel*(outside?.6:.15),alpha);
 }`;
 
+// The veils: things made of air, drawn after everything opaque with premultiplied alpha.
 // The shape in the treeline: dark, thickened mist, soft at its edges where the surface
 // turns away. presence thins it into the drifting fog around it.
+// The seam in the clearing (seamA.w is how open it is) and the steam off the mug (vapor).
 const presenceFS=`#version 300 es
 `+vary+noiseGLSL+air+`
-uniform float presence;
+uniform float presence,vapor;
+uniform vec4 seamA;
 out vec4 color;
 void main(){
   if(reflected==1&&P.y<.002)discard;
@@ -439,6 +472,29 @@ void main(){
   vec3 v=eye-P;
   float dist=length(v);v=normalize(v);
   float facing=abs(dot(normalize(Nw),v));
+  if(mat==25){
+    // Steam: one thin wisp to a card, rising, leaning and curling as it thins. The cards
+    // fade where they turn edge-on, so the crossing never shows.
+    float y=uv.y,phase=floor(uv.x)*2.1;
+    float sway=.13*y*sin(y*6.3-clock*1.7+phase)+.22*y*y*(fb(vec2(y*2.2-clock*.45,phase))-.5);
+    float x=(uv.x-floor(uv.x)-.5-sway)/(.05+.16*y);
+    float wisp=exp(-x*x)*smoothstep(0.,.12,y)*(1.-smoothstep(.35,1.,y));
+    wisp*=.45+.55*fb(vec2(x*.7+phase,y*4.-clock*.9));
+    float a=clamp(wisp*vapor*.16*smoothstep(.12,.6,facing),0.,1.);
+    vec3 c=mist(vec3(.5,.38,.27)*fire*.32+mistColor(-v)*.08,P,-v,dist);
+    color=vec4(c*a,a);return;
+  }
+  if(mat==24){
+    // The seam: a hairline of cold light down the middle of a column of thin mist that
+    // curls inward toward it. Where the column turns away from the eye it is clear air.
+    float y=(P.y-seamA.y)/1.3,ends=1.-smoothstep(.7,1.,abs(y));
+    float curl=fb(vec2(y*5.-clock*.21,clock*.11+P.x))*.7+fb(vec2(facing*4.+clock*.3,y*9.))*.3;
+    float core=pow(facing,60.)*(.55+.45*curl);
+    float body=facing*facing*curl;
+    float a=clamp((.035*body+.12*core)*ends*seamA.w,0.,.4);
+    vec3 c=mist(mistColor(-v)*.5*body+vec3(.62,.95,.86)*core,P,-v,dist);
+    color=vec4(c*a,a);return;
+  }
   float drift=fb(P.xy*1.7+vec2(P.z*.6,-clock*.21))*.6+fb(P.zy*3.1+vec2(clock*.13,-clock*.09))*.4;
   float body=smoothstep(.08,.65,facing)*smoothstep(0.,.3,drift+presence*1.2-1.);
   float a=clamp(body*.82*presence,0.,1.);
