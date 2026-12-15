@@ -12,7 +12,16 @@ const cameras=[
   // At the foot of the ruin's back steps: the frost meadow, the path and its lamps south.
   {eye:[-2.05,1.5,-8.6], focus:[-.6,1.25,-40],fov:.9,region:1},
   // Out in the meadow, looking back at the ruin and the lit doorway in its back wall.
-  {eye:[6.2,1.46,-23.5], focus:[-2.2,2.05,-5.8],fov:.74,region:1}
+  {eye:[6.2,1.46,-23.5], focus:[-2.2,2.05,-5.8],fov:.74,region:1},
+  // The later areas (phase 9). At the end of the boathouse jetty on the Black Mere: the
+  // island's dead tree against the low moon, both mirrored in the still water.
+  {eye:[-100.3,1.55,-77.6], focus:[-82,-1.45,-124],fov:.9,region:1},
+  // In the Hollow Village, on the entry lane: the green, its well and market cross, and the
+  // chapel tower dark against the moon.
+  {eye:[64.5,1.5,-75.8], focus:[84,6.4,-98],fov:.9,region:1},
+  // On the north bank of the ravine, at the foot of the footbridge, its lantern lit over
+  // the far end and the halt path going on into the wood.
+  {eye:[-1.2,1.5,-202.3], focus:[3,-3.29,-212],fov:.9,region:1}
 ];
 const draw=renderer(canvas);
 // Watches where the viewer goes and what they can see, and moves what waits in the windows.
@@ -216,7 +225,7 @@ window.addEventListener('keydown',e=>{
   if(key.startsWith('arrow'))e.preventDefault();
   if(e.repeat)return;
   keys.add(key);
-  if(['1','2','3','4','5','6'].includes(key))selectView(+key-1);
+  if(key>='1'&&key<='9'&&key.length===1)selectView(+key-1);
   if(key==='e'&&shown&&!still)reach([shown.eye,shown.forward]);
   if(key==='h')help.hidden=!help.hidden;
   if(key==='p'){paused=!paused;changed=cut=true}

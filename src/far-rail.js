@@ -54,6 +54,19 @@ const farRail=(()=>{
   const X0=57,X1=70,ZF=-279.6,ZB=-275.6,FL=P+.12,EAVES=FL+3.05;
   // The water tower and the water crane.
   const TOWER=[106.8,-275.4],CRANE=[100.8,-281.2];
+  // The telegraph poles along the south side of the line, and how far south of it each
+  // stands: further out by the halt, where the siding runs, and closer in by the tunnels.
+  const POLES=[-167,-125,-83,-41,1,43,85,112,144,170];
+  const poleZ=x=>lineZ(x)-(abs(x)>150?3.9:x>40&&x<100?7.4:4.6);
+  // Where the wires run at x, straight from pole to pole (their z), or null beyond the end
+  // poles. far-sound.js hangs their singing on it.
+  function wireZ(x){
+    if(!(x>=POLES[0]&&x<=POLES[POLES.length-1]))return null;
+    let k=1;
+    while(POLES[k]<x)k++;
+    const a=POLES[k-1],b=POLES[k];
+    return mix(poleZ(a),poleZ(b),(x-a)/(b-a));
+  }
   // The home signal, for trains coming from the west, and the distant signal beyond it.
   const SIGNAL=[30,-286.6],DISTANT=[-62,-286.6];
   // The siding south of the main line: its points begin at SA, its straight runs from SB to
@@ -1334,10 +1347,10 @@ const farRail=(()=>{
 
   // ---- The telegraph line along the south side of the railway, and the boundary fence.
   function telegraph(){
-    const xs=[-167,-125,-83,-41,1,43,85,112,144,170],poles=[];
+    const poles=[];
     const wood=T(0x3a322b),iron=T(0x26231f),glassy=T(0x7f9a94),wireCol=T(0x37332e);
-    for(const x of xs){
-      const lz=lineZ(x),z=lz-(abs(x)>150?3.9:x>40&&x<100?7.4:4.6),y=farGround(x,z)-.1,broken=x===-83;
+    for(const x of POLES){
+      const z=poleZ(x),y=farGround(x,z)-.1,broken=x===-83;
       const lean=[rnd(-.04,.04)+(x===-125?.16:0),rnd(-.03,.03)],h=rnd(7.1,7.7);
       const up=norm([sin(lean[0]),1,sin(lean[1])]),top=at([x,y,z],up,h),ups=[];
       if(broken){
@@ -1603,5 +1616,5 @@ const farRail=(()=>{
   }
 
   farArea('rail',{shape,build});
-  return {signal,lineZ,bed};
+  return {signal,lineZ,bed,wireZ};
 })();

@@ -20,9 +20,12 @@ const farSites={
   wood:[-8,0,-176],ravine:[0,0,-204],halt:[64,0,-284]
 };
 // Everything the far side knows. region is the side the viewer stands on (0 the front,
-// 1 here) and door how far the barred door stands open (0..1).
+// 1 here) and door how far the barred door stands open (0..1). waterLevel is the height of
+// the still water the renderer mirrors, when there is one in view, and waterBox the
+// rectangle [x0, x1, z0, z1] that holds that water, if known: the mirror then draws only
+// what can show in it.
 const far={
-  region:0,door:0,waterLevel:null,onFrame:[],onSound:[],
+  region:0,door:0,waterLevel:null,waterBox:null,onFrame:[],onSound:[],
   areas:[],kits:[],lights:[],floors:[],colliders:[],rooms:[],
   height:null,cover:null,built:false
 };
@@ -326,7 +329,10 @@ function farStandable(x,z,feet){
   if(x<FAR_WALK.x0||x>FAR_WALK.x1||z<FAR_WALK.z0||z>FAR_WALK.z1)return false;
   const y=farFloorAt(x,z,feet);
   if(y-feet>.5)return false;
-  if(far.waterLevel!==null&&y<far.waterLevel-.45)return false;
+  // Deep water keeps the viewer out only over the water itself (far.waterBox): lower ground
+  // elsewhere, like the ravine floor, stays walkable while the water is being mirrored.
+  const box=far.waterBox;
+  if(far.waterLevel!==null&&y<far.waterLevel-.45&&(!box||x>=box[0]&&x<=box[1]&&z>=box[2]&&z<=box[3]))return false;
   // On open ground, nothing steeper than 40 degrees.
   if(abs(y-farGround(x,z))<.01){
     const e=.35,dx=farGround(x+e,z)-farGround(x-e,z),dz=farGround(x,z+e)-farGround(x,z-e);
@@ -386,10 +392,36 @@ function farThroughDoor(eye){
   }
   return planes;
 }
+// What can show in still water at height y over the rectangle [x0, x1, z0, z1]: seen from
+// the eye mirrored in the water, the planes through each edge of the rectangle, and the
+// water's own plane. None while the eye is not above the water.
+function farThroughWater(eye,[x0,x1,z0,z1],y){
+  const e=[eye[0],2*y-eye[1],eye[2]];
+  if(e[1]>y-.02)return [];
+  const c=[[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]],mid=[(x0+x1)/2,y+.01,(z0+z1)/2];
+  const planes=[[0,1,0,-(y-.05)]];
+  for(let i=0;i<4;i++){
+    let n=cross(sub(c[i],e),sub(c[(i+1)%4],e));
+    let d=-dot(n,e);
+    if(dot(n,mid)+d<0){n=mul(n,-1);d=-d}
+    planes.push([...n,d]);
+  }
+  return planes;
+}
 function farOutside(planes,lo,hi){
   for(const [a,b,c,d] of planes)
     if(a*(a>0?hi[0]:lo[0])+b*(b>0?hi[1]:lo[1])+c*(c>0?hi[2]:lo[2])+d<0)return true;
   return false;
+}
+// Whether the box lies wholly inside the planes.
+function farInside(planes,lo,hi){
+  for(const [a,b,c,d] of planes)
+    if(a*(a>0?lo[0]:hi[0])+b*(b>0?lo[1]:hi[1])+c*(c>0?lo[2]:hi[2])+d<0)return false;
+  return true;
+}
+// The distance from p to the farthest corner of the box.
+function farBoxFarthest(p,lo,hi){
+  return hypot(max(abs(p[0]-lo[0]),abs(p[0]-hi[0])),max(abs(p[1]-lo[1]),abs(p[1]-hi[1])),max(abs(p[2]-lo[2]),abs(p[2]-hi[2])));
 }
 function farBoxDistance(p,lo,hi){
   const dx=max(lo[0]-p[0],0,p[0]-hi[0]),dy=max(lo[1]-p[1],0,p[1]-hi[1]),dz=max(lo[2]-p[2],0,p[2]-hi[2]);
@@ -472,26 +504,45 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   // Static geometry and glass, tile by tile.
   const cells=[...far.tiles.cells.values()],glassCells=[...far.glassTiles.cells.values()];
   for(const c of [...cells,...glassCells])c.stream.upload(gl);
-  // Kits: each level of detail shares the kit's instance buffer, sorted by 32 m cell.
+  // Kits: each level of detail shares the kit's instance buffer. The copies are sorted by
+  // 32 m cell along a Z-order curve, so every square block of cells is one run of the
+  // buffer, and a quadtree over the cells finds the largest blocks that lie wholly in view
+  // at one level of detail: each such block is one draw, and runs that meet are joined.
+  // Every copy still shows at the level its own cell's distance picks, as cell by cell.
+  const spread=v=>{v&=0x3ff;v=(v|v<<8)&0x00ff00ff;v=(v|v<<4)&0x0f0f0f0f;v=(v|v<<2)&0x33333333;return (v|v<<1)&0x55555555};
   for(const kit of far.kits){
     const byCell=new Map();
     for(const pl of kit.places){
-      const key=floor(pl.x/32)+','+floor(pl.z/32);
-      if(!byCell.has(key))byCell.set(key,[]);
-      byCell.get(key).push(pl);
+      const i=floor(pl.x/32),j=floor(pl.z/32),key=i+','+j;
+      if(!byCell.has(key))byCell.set(key,{key:(spread(i+512)|spread(j+512)<<1)>>>0,list:[]});
+      byCell.get(key).list.push(pl);
     }
     const data=new Float32Array(max(1,kit.places.length)*12);
-    kit.cells=[];let k=0;
-    for(const list of byCell.values()){
-      const cell={first:k,count:list.length,lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};
+    let k=0,nodes=[];
+    for(const {key,list} of [...byCell.values()].sort((a,b)=>a.key-b.key)){
+      const cell={key,first:k,count:list.length,lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity],kids:null};
       for(const pl of list){
         data.set(pl.rows,k*12);k++;
         const r=kit.reach*pl.size;
         cell.lo=[min(cell.lo[0],pl.x-r),min(cell.lo[1],pl.y+min(0,kit.low*pl.size)-r*.2),min(cell.lo[2],pl.z-r)];
         cell.hi=[max(cell.hi[0],pl.x+r),max(cell.hi[1],pl.y+kit.high*pl.size+.2),max(cell.hi[2],pl.z+r)];
       }
-      kit.cells.push(cell);
+      nodes.push(cell);
     }
+    // Up the tree: four cells to a block, four blocks to the next, until one holds them all.
+    while(nodes.length>1){
+      const up=[];
+      for(const n of nodes){
+        const key=n.key>>>2,last=up[up.length-1];
+        if(last&&last.key===key){
+          last.kids.push(n);last.count+=n.count;
+          for(let a=0;a<3;a++){last.lo[a]=min(last.lo[a],n.lo[a]);last.hi[a]=max(last.hi[a],n.hi[a])}
+        }else up.push({key,first:n.first,count:n.count,lo:n.lo.slice(),hi:n.hi.slice(),kids:[n]});
+      }
+      nodes=up;
+    }
+    kit.root=nodes[0]||null;
+    kit.data=data;
     kit.instances=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
     for(const lod of kit.lods){
@@ -503,18 +554,57 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       gl.bindVertexArray(null);
     }
   }
-  function drawKits(eye,planes,shadow=false){
+  // The level of detail a copy shows at distance d (an index into kit.lods), or -1 for none.
+  const lodAt=(kit,d)=>kit.lods.findIndex(l=>d<=l.until);
+  // Copies in view at one level of detail often lie in several runs of the kit's buffer (a
+  // ring of distance cuts across the curve). Those runs are gathered into one stretch of a
+  // shared streaming buffer each pass, so a level of detail is still a single draw. The
+  // buffer is filled from the front, and given fresh storage whenever it runs out.
+  const gather={buffer:gl.createBuffer(),size:1<<22,at:0,rows:new Float32Array(1<<14)};
+  gl.bindBuffer(gl.ARRAY_BUFFER,gather.buffer);gl.bufferData(gl.ARRAY_BUFFER,gather.size,gl.STREAM_DRAW);
+  function drawRun(kit,li,buffer,first,count){
+    const lod=kit.lods[li];
+    gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    for(let i=0;i<3;i++)gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,first*48+i*16);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,lod.stream.count,count);
+  }
+  function drawLevel(kit,li,runs){
+    if(!kit.lods[li].stream.count)return;
+    if(runs.length===2)return drawRun(kit,li,kit.instances,runs[0],runs[1]);
+    let total=0;
+    for(let r=1;r<runs.length;r+=2)total+=runs[r];
+    if(gather.rows.length<total*12)gather.rows=new Float32Array(total*24);
+    for(let r=0,k=0;r<runs.length;k+=runs[r+1]*12,r+=2)gather.rows.set(kit.data.subarray(runs[r]*12,(runs[r]+runs[r+1])*12),k);
+    const bytes=total*48;
+    gl.bindBuffer(gl.ARRAY_BUFFER,gather.buffer);
+    if(gather.at+bytes>gather.size){
+      gather.size=max(gather.size,bytes*2);gather.at=0;
+      gl.bufferData(gl.ARRAY_BUFFER,gather.size,gl.STREAM_DRAW);
+    }
+    gl.bufferSubData(gl.ARRAY_BUFFER,gather.at,gather.rows.subarray(0,total*12));
+    drawRun(kit,li,gather.buffer,gather.at/48,total);
+    gather.at+=bytes;
+  }
+  // scale stretches the distances that pick a level of detail: the still water's mirror is
+  // drawn at about half size, so it picks levels as if twice as far.
+  function drawKits(eye,planes,shadow=false,scale=1){
     for(const kit of far.kits){
-      if(shadow&&!kit.shadow)continue;
-      for(const cell of kit.cells){
-        if(planes&&farOutside(planes,cell.lo,cell.hi))continue;
-        const d=farBoxDistance(eye,cell.lo,cell.hi);
-        const lod=kit.lods.find(l=>d<=l.until);
-        if(!lod||!lod.stream.count)continue;
-        gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);
-        for(let i=0;i<3;i++)gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,cell.first*48+i*16);
-        gl.drawArraysInstanced(gl.TRIANGLES,0,lod.stream.count,cell.count);
-      }
+      if(shadow&&!kit.shadow||!kit.root)continue;
+      // runs[l] lists [first, count, first, count, …] for level of detail l; runs that meet are joined.
+      const runs=kit.lods.map(()=>[]);
+      (function visit(n){
+        if(planes&&farOutside(planes,n.lo,n.hi))return;
+        const l=lodAt(kit,scale*farBoxDistance(eye,n.lo,n.hi));
+        if(n.kids&&!(l===lodAt(kit,scale*farBoxFarthest(eye,n.lo,n.hi))&&(!planes||farInside(planes,n.lo,n.hi)))){
+          for(const kid of n.kids)visit(kid);
+          return;
+        }
+        if(l<0)return;
+        const r=runs[l],last=r.length-2;
+        if(last>=0&&r[last]+r[last+1]===n.first)r[last+1]+=n.count;
+        else r.push(n.first,n.count);
+      })(kit.root);
+      runs.forEach((r,l)=>{if(r.length)drawLevel(kit,l,r)});
     }
   }
   function drawCells(list,planes){
@@ -568,7 +658,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     drawTiles(useField,tiles(params.eye,planes));
     useScene({...p,uModel:ident});
     drawCells(cells,planes);
-    drawKits(params.eye,planes);
+    drawKits(params.eye,planes,false,params.reflected?2:1);
     for(const a of farActors){
       const r=params.reflected;
       if(r===0?a.drawInMain:a.drawInMirror){useScene({...p,uModel:a.model});a.stream.draw(gl)}
