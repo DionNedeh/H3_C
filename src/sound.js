@@ -4,17 +4,24 @@
 // ambience() builds the Web Audio graph and returns a controller:
 //   ctx                         the AudioContext
 //   update(state, dt)           call every frame. state = {x, z, yaw, walk, walking}, plus
-//                               optional surface ('trail' | 'timber' | 'floor') and
-//                               dread [0..1] once later phases can supply them.
+//                               optional surface ('trail' | 'timber' | 'floor'), and what
+//                               the dread director knows (all optional, see below).
 //   trigger(name, pan, gain, delay)  play a registered one-shot voice now (+ delay s)
 //   voice(name, play)           register a one-shot voice: play(time, pan, gain)
-//   buses                       {rain, roof, room, master} gain nodes for later layers
+//   buses                       {rain, roof, room, indoor, outdoor, master} gain nodes
 //   setAudible(on)              resume or suspend the context
 // It returns null when the browser refuses to create an AudioContext.
+//
+// From the director, state may carry: dread [0..1], visits (interior visits so far),
+// events (this frame's list: 'tick', 'creak', 'birdsGone' and others), watchingClock,
+// rockerSwing, seamNear [0..1], slit (the light under the barred door is on) and
+// hush [0..1] (the storm holding its breath). Anything missing counts as quiet.
 //
 // Acoustic zones follow PLAN.md section 4.1 and are derived from the listener's x and z
 // alone, so the controller works with whatever walking rules main.js has.
 const HEARTH=[2.74,-3.57];
+// The severed telephone's receiver, on the stud by the front left corner (interior.js).
+const HANDSET=[-3.05,2.0,-2.15];
 function acousticZones(x,z){
   // Interior layers fade in across the doorway, from z = +0.25 to z = -0.45.
   const inside=smooth(.25,-.45,z)*smooth(-5.95,-5.55,z)*smooth(3.5,3.2,abs(x));
@@ -31,7 +38,11 @@ function ambience(){
   let ac;
   try{ac=new AudioContext()}catch(e){return null}
   const master=ac.createGain(),now=()=>ac.currentTime;
-  master.gain.value=0;master.connect(ac.destination);
+  // Everything passes through one last lowpass and gain, which close in near the seam:
+  // the air there goes thin and dull, like a drop in pressure.
+  const air=ac.createBiquadFilter(),airGain=ac.createGain();
+  air.type='lowpass';air.frequency.value=20000;air.Q.value=0;
+  master.gain.value=0;master.connect(air).connect(airGain).connect(ac.destination);
   master.gain.linearRampToValueAtTime(.39,now()+1.8);
   // One shared stereo noise buffer. Each looping layer starts at its own offset, which
   // keeps the layers uncorrelated while generating a quarter of the samples.
@@ -80,6 +91,43 @@ function ambience(){
   wash(room,140,6,.42,'bandpass',.047);
   wash(hearth,85,4,.5,'bandpass',.11);
 
+  // The anomalies. Sounds from inside the cabin reach the porch faint and dulled by its
+  // walls; sounds from outside reach the room the way the rain does.
+  const indoorFilter=filter('lowpass',700,0),indoorVoices=bus(.12,indoorFilter);
+  const outdoorFilter=filter('lowpass',9000,0),outdoorVoices=bus(1,outdoorFilter);
+  indoorFilter.connect(master);outdoorFilter.connect(master);
+  // A source fixed in the scene: a gain for its distance and a panner for its direction.
+  function spot(pos,to){
+    const pan=ac.createStereoPanner(),amp=ac.createGain();
+    amp.gain.value=0;amp.connect(pan).connect(to);
+    return {pos,pan,amp};
+  }
+  function drone(to,freqs,level){
+    for(let freq of freqs){
+      const tone=ac.createOscillator(),amp=ac.createGain();
+      tone.frequency.value=freq;amp.gain.value=level;
+      tone.connect(amp).connect(to);tone.start();
+    }
+  }
+  // The severed handset still carries a line: mains hum, two faint detuned tones that
+  // never settle into a chord, and the hiss of a distant open room. Lifting it (phase 6)
+  // raises the whole line through lift.
+  const handset=spot(HANDSET,indoorVoices),lift=bus(1,handset.amp);
+  drone(lift,[60],.05);drone(lift,[120],.012);
+  for(let [freq,level] of [[348,.0045],[437,.0035]]){
+    const tone=ac.createOscillator(),amp=ac.createGain();
+    tone.frequency.value=freq;amp.gain.value=level;
+    modulate(tone.detune,.05+Math.random()*.04,7);
+    tone.connect(amp).connect(lift);tone.start();
+  }
+  wash(lift,900,1.4,.02,'bandpass',.05);
+  // Behind the barred door, a pressure drop: two sines 0.4 Hz apart, beating slowly.
+  const sealed=spot(coldSeam,indoorVoices);
+  drone(sealed.amp,[36,36.4],.5);
+  // At the seam in the side clearing, the same kind of low pull, a little lower.
+  const seam=spot(seamAAt,outdoorVoices);
+  drone(seam.amp,[33,33.3],.5);
+
   // Smoothed parameter changes. A change is only scheduled when the target moves
   // noticeably, so a listener standing still adds no automation events.
   const applied=new Map();
@@ -108,10 +156,22 @@ function ambience(){
     envelope(amp,start,peak,.006,length);
     tone.connect(amp).connect(to);tone.start(start);tone.stop(start+length+.02);
   }
-  function panned(pan){
+  function panned(pan,to=master){
     const p=ac.createStereoPanner();
-    p.pan.value=clamp(pan,-1,1);p.connect(master);
+    p.pan.value=clamp(pan,-1,1);p.connect(to);
     return p;
+  }
+  // A strained wooden groan: a wobbling sawtooth through a narrow body resonance.
+  function groan(out,t,peak,base,body,length,wobble){
+    const tone=ac.createOscillator(),lfo=ac.createOscillator();
+    const depth=ac.createGain(),resonance=filter('bandpass',body,8),amp=ac.createGain();
+    tone.type='sawtooth';tone.frequency.setValueAtTime(base,t);
+    tone.frequency.linearRampToValueAtTime(base*(.86+Math.random()*.1),t+length);
+    lfo.frequency.value=wobble;depth.gain.value=base*.06;
+    lfo.connect(depth).connect(tone.frequency);
+    envelope(amp,t,peak,length*.3,length);
+    tone.connect(resonance).connect(amp).connect(out);
+    for(let o of [tone,lfo]){o.start(t);o.stop(t+length+.05)}
   }
 
   // One-shot voices. Phase 5b registers the anomaly sounds through voice().
@@ -137,16 +197,82 @@ function ambience(){
     }
   };
   voices.creak=(t,pan,gain)=>{
-    const out=panned(pan),tone=ac.createOscillator(),wobble=ac.createOscillator();
-    const depth=ac.createGain(),body=filter('bandpass',650+Math.random()*300,8),amp=ac.createGain();
-    const length=.4+Math.random()*.5,base=120+Math.random()*140;
-    tone.type='sawtooth';tone.frequency.setValueAtTime(base,t);
-    tone.frequency.linearRampToValueAtTime(base*(.86+Math.random()*.1),t+length);
-    wobble.frequency.value=9+Math.random()*14;depth.gain.value=base*.06;
-    wobble.connect(depth).connect(tone.frequency);
-    envelope(amp,t,.03*gain,length*.3,length);
-    tone.connect(body).connect(amp).connect(out);
-    for(let o of [tone,wobble]){o.start(t);o.stop(t+length+.05)}
+    groan(panned(pan),t,.03*gain,120+Math.random()*140,650+Math.random()*300,.4+Math.random()*.5,9+Math.random()*14);
+  };
+
+  // The anomaly voices. Each one is placed in the scene by its caller's pan and gain.
+  // The clock: a short tick and a lower tock, each with a little knock from the case.
+  const clockVoice=freq=>(t,pan,gain)=>{
+    const out=panned(pan,indoorVoices);
+    burst(out,t,.018,'bandpass',freq*(.98+Math.random()*.04),9,.3*gain);
+    burst(out,t,.007,'highpass',5200,.7,.025*gain);
+    thump(out,t,freq*.21,freq*.17,.035,.012*gain,'triangle');
+  };
+  voices.tick=clockVoice(2400);
+  voices.tock=clockVoice(1900);
+  // The porch rocker turning back on its rockers, out on the deck, heard muffled.
+  voices.rocker=(t,pan,gain)=>{
+    const out=panned(pan,outdoorVoices),dull=filter('lowpass',1300,0),length=.45+Math.random()*.35;
+    dull.connect(out);
+    groan(dull,t,.05*gain,70+Math.random()*30,420+Math.random()*160,length,4+Math.random()*4);
+    thump(dull,t+length*.55,88,62,.12,.03*gain);
+  };
+  // The dry groan it gives as it comes to rest.
+  voices.rockerSettle=(t,pan,gain)=>{
+    const out=panned(pan,outdoorVoices),dull=filter('lowpass',1800,0);
+    dull.connect(out);
+    groan(dull,t,.045*gain,92+Math.random()*20,700,1.1,5.5);
+    burst(dull,t+.75,.05,'bandpass',900,2,.03*gain);
+  };
+  // A single nocturnal call from the bare trees: two hollow FM notes, the second bent a
+  // little flat, each held at a pitch steadier than any bird holds. A faint echo follows.
+  voices.birdCall=(t,pan,gain)=>{
+    const out=panned(pan,outdoorVoices),dry=bus(1,out),echo=ac.createDelay(1),back=ac.createGain(),dark=filter('lowpass',1700,0);
+    echo.delayTime.value=.27;back.gain.value=.32;
+    dry.connect(echo).connect(dark).connect(back).connect(echo);back.connect(out);
+    for(let [at,length,bend] of [[0,.42,1],[.64,.56,.955]]){
+      const start=t+at,carrier=ac.createOscillator(),mod=ac.createOscillator(),index=ac.createGain(),amp=ac.createGain();
+      const hz=640;
+      carrier.frequency.setValueAtTime(hz,start);carrier.frequency.linearRampToValueAtTime(hz*bend,start+length);
+      mod.frequency.setValueAtTime(hz*.5,start);mod.frequency.linearRampToValueAtTime(hz*.5*bend,start+length);
+      index.gain.value=hz*.55;
+      envelope(amp,start,.06*gain,.09,length);
+      mod.connect(index).connect(carrier.frequency);
+      carrier.connect(amp).connect(dry);
+      for(let o of [carrier,mod]){o.start(start);o.stop(start+length+.05)}
+    }
+  };
+  // The telephone's relay: one faint mechanical click.
+  voices.relay=(t,pan,gain)=>{
+    const out=panned(pan,indoorVoices);
+    burst(out,t,.006,'highpass',3800,.7,.06*gain);
+    burst(out,t+.004,.022,'bandpass',1200,4,.09*gain);
+  };
+  // Lifting the receiver (phase 6 calls this): the line swells for two seconds while
+  // three clicks come down it, evenly, as if someone at the other end had been waiting.
+  voices.handset=(t,pan,gain)=>{
+    lift.gain.cancelScheduledValues(t);
+    lift.gain.setTargetAtTime(1+2.2*gain,t,.25);
+    lift.gain.setTargetAtTime(1,t+2,.45);
+    for(let i=0;i<3;i++)voices.relay(t+.55+i*.14,pan,gain*1.4);
+  };
+  // The bar on the sealed door rattling against its iron when tried (phase 6 calls this).
+  voices.latch=(t,pan,gain)=>{
+    const out=panned(pan,indoorVoices);
+    for(let i=0,s=t;i<4;i++,s+=.06+Math.random()*.05){
+      const g=gain*(1-i*.18);
+      burst(out,s,.03,'bandpass',2600+Math.random()*900,6,.35*g);
+      burst(out,s,.07,'bandpass',420,2.5,.16*g);
+      thump(out,s,92,60,.09,.05*g);
+    }
+  };
+  // Something shifting behind the barred door: one muffled hollow thump, then timber settling.
+  voices.doorShift=(t,pan,gain)=>{
+    const out=panned(pan,indoorVoices),dull=filter('lowpass',320,0);
+    dull.connect(out);
+    thump(dull,t,58,36,.45,.18*gain);
+    burst(dull,t+.02,.25,'bandpass',180,1.5,.14*gain);
+    groan(dull,t+.35,.035*gain,60,300,.7,3);
   };
   function trigger(name,pan=0,gain=1,delay=0){
     const play=voices[name];
@@ -156,11 +282,15 @@ function ambience(){
   }
 
   // Water drips outside, hearth pops and settling timber inside.
-  let zones=acousticZones(0,10),nextDrip=0,nextPop=0,nextSettle=now()+18+Math.random()*17;
+  let zones=acousticZones(0,10),nextDrip=0,nextPop=0,nextSettle=now()+18+Math.random()*17,nextRelay=now()+3;
+  // How near the viewer is to the telephone, and how far the storm is holding its breath.
+  const near={handset:0,handsetPan:0};
+  let hushed=0;
   const interval=setInterval(()=>{
     if(ac.state!=='running')return;
     const t=now()+.01;
-    if(t>=nextDrip){
+    // While the storm holds its breath, no drips land.
+    if(t>=nextDrip&&hushed<.4){
       // Drips play through the rain filter, so they dull under the roof and indoors.
       const tone=ac.createOscillator(),amp=ac.createGain(),pan=ac.createStereoPanner();
       const freq=460+Math.random()*1260;
@@ -178,10 +308,17 @@ function ambience(){
       if(zones.inside>.3)voices.creak(t,Math.random()*1.6-.8,.35*zones.inside);
       nextSettle=t+18+Math.random()*17;
     }
+    // Now and then the dead line clicks, when the viewer is near enough to hear it.
+    if(t>=nextRelay){
+      if(near.handset>.05)voices.relay(t,near.handsetPan,near.handset);
+      nextRelay=t+4+Math.random()*9;
+    }
   },82);
   window.addEventListener('pagehide',()=>{if(ac.state==='closed')clearInterval(interval)});
 
-  let lastBeat=null,wasWalking=false,foot=1;
+  let lastBeat=null,wasWalking=false,foot=1,tock=false,rockerArmed=false,settleQuiet=0,shiftVisit=-1,shiftAt=0;
+  // The birds' trees, by where the birds sat.
+  const birdsAt=birdCenters.length?mul(birdCenters.reduce(add,[0,0,0]),1/birdCenters.length):[-3,6.5,7];
   function update(state,dt){
     const {x,z,yaw}=state;
     zones=acousticZones(x,z);
@@ -199,18 +336,87 @@ function ambience(){
       trigger('creak',-foot*.3,.25,.35);
     wasWalking=state.walking;
     if(ac.state!=='running')return;
-    const {inside,porch,outdoor}=zones;
-    glide(rainFilter.frequency,exp(outdoor*Math.log(9000)+porch*Math.log(4200)+inside*Math.log(620)));
-    glide(rain.gain,1-.35*inside);
-    glide(roof.gain,.45*porch+inside);
+    const {inside,porch}=zones,openAir=zones.outdoor;
+    // The storm's held breath: rain, drips and roof patter dip within a quarter second
+    // and come back as the director lets go, 1.5 s later.
+    const hush=clamp(state.hush||0),hushTime=hush>0||hushed>0?.05:.25;
+    hushed=hush;
+    const rainLevel=exp(openAir*Math.log(9000)+porch*Math.log(4200)+inside*Math.log(620));
+    glide(rainFilter.frequency,rainLevel);
+    glide(rain.gain,(1-.35*inside)*(1-.93*hush),hushTime);
+    glide(roof.gain,(.45*porch+inside)*(1-.88*hush),hushTime);
     glide(room.gain,inside,.35);
     const dx=HEARTH[0]-x,dz=HEARTH[1]-z,dist=hypot(dx,dz)||1;
     glide(hearthPan.pan,clamp((dx*cos(yaw)+dz*sin(yaw))/dist,-1,1)*.85,.08);
     glide(hearth.gain,clamp(1.6/(.6+dist)),.3);
+    // Sounds from the room are muffled by its walls until the viewer is inside;
+    // sounds from outside dull with the rain.
+    glide(indoorFilter.frequency,exp(mix(Math.log(700),Math.log(16000),inside)),.3);
+    glide(indoorVoices.gain,.12+.88*inside,.3);
+    glide(outdoorFilter.frequency,rainLevel);
+    glide(outdoorVoices.gain,1-.45*inside,.3);
+
+    // Where each fixed source lies from the listener: distance in the ground plane,
+    // pan from -1 (left) to 1 (right), and how far ahead of them it is.
+    const bearing=p=>{
+      const dx=p[0]-x,dz=p[2]-z,dist=hypot(dx,dz)||1e-3;
+      return {dist,pan:clamp((dx*cos(yaw)+dz*sin(yaw))/dist,-1,1)*.85,ahead:(dx*sin(yaw)-dz*cos(yaw))/dist};
+    };
+    const place=(source,b,level)=>{glide(source.pan.pan,b.pan,.08);glide(source.amp.gain,level,.3)};
+    // The telephone's line, audible only within 2.2 m.
+    const phone=bearing(HANDSET);
+    near.handset=(1-smooth(.5,2.2,phone.dist))*inside;near.handsetPan=phone.pan;
+    place(handset,phone,near.handset);
+    // The pressure drop behind the barred door, near its threshold.
+    const door=bearing(coldSeam),doorNear=(1-smooth(.6,3.4,door.dist))*inside;
+    place(sealed,door,.12*doorNear);
+    // The seam in the clearing pulls the air thin and dull; the slit under the barred
+    // door does too, more faintly, while it glows.
+    const seamNear=clamp(state.seamNear||0),seamDir=bearing(seamAAt);
+    place(seam,seamDir,.12*seamNear);
+    const pull=max(seamNear,state.slit?.5*doorNear:0);
+    glide(air.frequency,exp(mix(Math.log(20000),Math.log(650),pull**1.4)),.3);
+    glide(airGain.gain,1-.3*pull,.3);
+
+    // What the director says happened this frame.
+    for(const event of state.events||[]){
+      if(event==='tick'&&!state.watchingClock){
+        const b=bearing(clockFace);
+        trigger((tock=!tock)?'tock':'tick',b.pan,clamp(1.3/(.4+b.dist)));
+      }else if(event==='creak'){
+        const b=bearing(rockerAt);
+        trigger('rocker',b.pan,clamp(2.2/(.8+b.dist)));
+      }else if(event==='birdsGone'){
+        // Called from far off, a moment after they have gone.
+        const b=bearing(birdsAt);
+        trigger('birdCall',b.pan*.7,clamp(6/(2+b.dist),.15,.9),1.5+Math.random()*2.5);
+      }
+    }
+    // The rocker gives one dry groan as its swing dies, which is usually as the viewer
+    // turns toward it. At most once in 20 s, so a glance back and forth doesn't repeat it.
+    const swing=state.rockerSwing||0;
+    if(swing>.03)rockerArmed=true;
+    else if(rockerArmed&&swing<.012){
+      rockerArmed=false;
+      if(now()>=settleQuiet){
+        const b=bearing(rockerAt);
+        if(trigger('rockerSettle',b.pan,clamp(2.2/(.8+b.dist))))settleQuiet=now()+20;
+      }
+    }
+    // Once a visit, when dread runs high and the viewer's back is to the barred door,
+    // something shifts behind it.
+    const visit=state.visits||0;
+    if(inside>.9&&(state.dread||0)>.4&&shiftVisit!==visit){
+      if(!shiftAt)shiftAt=now()+12+Math.random()*24;
+      if(now()>=shiftAt&&door.ahead<-.3&&door.dist<5.5){
+        trigger('doorShift',door.pan,clamp(2/(.8+door.dist)));
+        shiftVisit=visit;shiftAt=0;
+      }
+    }else if(inside<.5)shiftAt=0;
   }
   function setAudible(on){
     const change=on?ac.resume():ac.suspend();
     if(change)change.catch(()=>{});
   }
-  return {ctx:ac,update,trigger,voice:(name,play)=>{voices[name]=play},buses:{rain,roof,room,master},setAudible};
+  return {ctx:ac,update,trigger,voice:(name,play)=>{voices[name]=play},buses:{rain,roof,room,indoor:indoorVoices,outdoor:outdoorVoices,master},setAudible};
 }

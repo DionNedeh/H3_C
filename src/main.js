@@ -60,8 +60,11 @@ canvas.addEventListener('wheel',e=>{
 function syncAudio(){
   if(sound)sound.setAudible(audible&&!document.hidden);
 }
-// What the sound engine hears each frame. Later phases can add zone or surface.
-const listener=walking=>({x,z,yaw,walk,walking,dread:director.dread});
+// What the sound engine hears each frame: where the viewer is, and what the director
+// knows and has just done.
+const listener=walking=>({x,z,yaw,walk,walking,dread:director.dread,visits:director.interiorVisits,
+  events:director.events,watchingClock:director.watchingClock,rockerSwing:director.rockerSwing,
+  seamNear:director.seamNear,slit:director.scene.seamB[3]>0,hush:director.hush});
 window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
   const key=e.key.toLowerCase();
@@ -102,7 +105,6 @@ function frame(now){
     step(side*speed,forward*speed);
   }
   if(swingDoorToward(x,z,dt))changed=true;
-  if(sound)sound.update(listener(walking),dt);
   if(!paused){
     t+=dt;
     // Adjust the interactive resolution only after a sustained slow interval.
@@ -120,6 +122,8 @@ function frame(now){
   const forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)];
   const viewAngle=min(1.88,2*Math.atan(Math.tan(fov/2)*max(1,.969/aspect)));
   if(director.update({eye,forward:forwardDir,fov:viewAngle,aspect,zoom:fov,dt:paused?0:dt,cut}))changed=true;
+  // Sound follows the director, so this frame's events (a tick, a creak) play now.
+  if(sound)sound.update(listener(walking),dt);
   if(changed)subframe=0;
   if(!paused||changed||subframe<10){
     let ratio=still?1:min(devicePixelRatio||1,sqrt(2880000/(innerWidth*innerHeight)))*(paused?1:scale);
