@@ -1,6 +1,6 @@
 # The Cabin
 
-A boarded-up cabin in a forest on a rainy night, rendered in real time with WebGL 2. You can walk up the trail, go inside and look around.
+A boarded-up cabin in a forest on a rainy night, rendered in real time with WebGL 2. You can walk up the trail, go inside and look around. The barred door at the back of the room opens, and behind it is somewhere else: the far side, a frozen, windless country a third of a kilometre deep, where the cabin is a burned ruin.
 
 Everything in the scene is generated in code when the page loads: the geometry, textures, foliage, rain and the ambient sound. There are no 3D models, image textures, audio files or libraries. The whole thing ships as one self-contained `index.html`.
 
@@ -16,12 +16,14 @@ If WebGL 2 isn't available, the page says so instead of showing the scene.
 
 | Input | Action |
 | --- | --- |
-| Drag (mouse or one finger) | Look around |
+| Click the scene | Capture the mouse; then move it to look around |
+| `Esc` | Let the mouse go |
+| Drag (one finger, or the mouse if it can't be captured) | Look around |
 | `W` `A` `S` `D` or arrow keys | Walk |
 | `Shift` (while walking) | Walk faster |
 | Mouse wheel or pinch | Zoom |
-| `E`, or a click or tap without dragging | Reach for what's in front of you |
-| `1` `2` `3` `4` | Jump to one of four preset views (`4` is inside, by the hearth) |
+| `E`, a click while the mouse is captured, or a tap without dragging | Reach for what's in front of you (the middle of the screen) |
+| `1` to `6` | Jump to a preset view (`4` is inside, by the hearth; `5` and `6` are on the far side) |
 | `M` | Sound on / off |
 | `P` | Pause / resume |
 | `F` | Fullscreen |
@@ -29,7 +31,9 @@ If WebGL 2 isn't available, the page says so instead of showing the scene.
 
 You can walk the trail, climb the porch, go in through the front door (it swings open as you come near), walk around the room, and follow the clearing down the right side of the cabin. You can turn all the way round. The woods past the fence stay out of reach.
 
-A few things answer when you reach for them from close by: the front door, the telephone, the barred door and the sketch on the table. There are no prompts; the cursor turns to a pointer when something is within reach. A closer look lets go when you walk, drag or zoom, or reach again.
+The first click only captures the mouse, like a game; after that a click reaches for whatever is in the middle of the screen. Reach for the barred door and its bar lifts and the door swings open. Walk through it and down the steps onto the far side, and back again whenever you like: each side shows through the doorway from the other.
+
+A few things answer when you reach for them from close by: the front door, the telephone, the barred door and the sketch on the table. There are no prompts, menus or crosshair. A closer look lets go when you walk, look away or zoom, or reach again.
 
 Sound stays off until you press `M`, and it's worth turning on. If your system asks for reduced motion, the scene starts paused; press `P` to start it.
 
@@ -39,7 +43,7 @@ Add these to the end of the page address:
 
 | Option | Effect |
 | --- | --- |
-| `?view=2` | Start at preset view 1, 2, 3 or 4. |
+| `?view=2` | Start at preset view 1 to 6. |
 | `?still` | Render one high-quality still frame instead of animating. Several jittered samples are averaged, with a slight depth of field. |
 | `?still&samples=24` | Sets the number of samples for a still (1–32, default 12). |
 
@@ -48,8 +52,10 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 ## What's in the scene
 
 - **The cabin:** rubble footing and piers, open-riser porch steps with handrails, timber cladding and split gable boards, boarded and curtained windows, a split-cedar shake roof with an exposed truss, a chimney, a rusted downspout and a porch lantern.
-- **The room:** board-lined walls on studs, tie beams and rafters under the roof, a loft over the front with a ladder, and a stone hearth whose stack rises into the chimney. On the table are an oil lamp, an enamel mug and an ink sketch of the clearing. There's a wall clock, a wall telephone with its cord cut, a tarnished mirror, curtains that stir in the draught, a woodbox, and a barred door at the back with cold light under it.
+- **The room:** board-lined walls on studs, tie beams and rafters under the roof, a loft over the front with a ladder, and a stone hearth whose stack rises into the chimney. On the table are an oil lamp, an enamel mug and an ink sketch of the clearing. There's a wall clock, a wall telephone with its cord cut, a tarnished mirror, curtains that stir in the draught, a woodbox, and a barred door at the back with cold light under it, which opens onto the far side.
 - **The forest:** pines, recursively branched bare hardwoods, a distant tree line, a split-rail fence, brush, creepers, grass, dead saplings and leaf litter, all on terrain shaped around a winding trail with puddles.
+- **The far side:** a country of 352 × 384 walkable metres on a 1025 × 1025 heightfield, drawn as a quadtree of tiles with levels of detail and ringed by wooded hills. The cabin is a burned ruin there, its chimney still standing; stone steps lead down from the doorway to an ash yard and a frost meadow. Several thousand instanced dead trees in five kinds cover the country and its hills, with rocks, fallen logs, stumps, brush and frost grass. Worn paths with iron lamp posts lead to every site that later phases build (see `PLAN-FAR-SIDE.md`). There is no wind or rain; a large pale moon hangs low in the south-east, with its own shadow map, stars and a haze that pools in the hollows.
+- **The threshold:** the doorway is a portal in every pass. Each pixel shows the side its line of sight is on, so the far side shows through the open door from the room, and the lit room through the ruin's doorway from the far side.
 - **Lighting:** moonlight with a shadow map of up to 4096 × 4096, plus a flickering porch lantern with its own shadow map. Inside, the table lamp casts shadows from a six-face depth atlas, the hearth's coals glow and light the room through the mouth of the firebox, and moonbeams slant in through the windows. Low sheets of mist drift between the trees.
 - **Reflections:** the scene is rendered a second time, mirrored at half resolution, for the puddles. While you're inside, that pass mirrors the room instead, for the mirror on the back wall.
 - **Glass:** the window panes are see-through, with grime, rain beading and running down the outside, and the warm haze of the room scattered in the dirt.
@@ -65,6 +71,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | --- | --- |
 | `index.html` | The built, self-contained page. This is the file you open. |
 | `cabin-4k.png` | A 3840 × 2160 still render of the scene. |
+| `PLAN-FAR-SIDE.md` | The plan for the far side, in phases. |
 | `src/template.html` | Page shell: canvas, loading and error overlay, controls overlay, and the script load order. |
 | `src/geometry.js` | Seeded random numbers, vector and matrix helpers, material IDs and mesh builders (box, beam, tube and others). |
 | `src/cabin.js` | The cabin shell, its porch, windows and the front door. |
@@ -72,6 +79,9 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `src/forest.js` | Terrain, trail and puddles, trees, fence and brush. |
 | `src/details.js` | Close-up dressing: leaves, creepers, grass, the downspout and dead saplings. |
 | `src/maps.js` | Procedural textures: foliage masks, wood, stone and soil surface maps, and the room's prop atlas (the sketch, clock dial, mirror tarnish and pane grime). |
+| `src/far.js` | The far side's engine: the heightfield and its ground cover, the registry later phases build with (`farArea`, `farKit`, `farPlace`, `farLight`, `farFloor`, colliders and rooms), tiled and instanced drawing with levels of detail, the far moon's shadow map, lamps, and walking. |
+| `src/far-ruin.js` | The far side's country: the ruin, its steps and yard, the meadow, the dead woods, rocks, brush and grass, and the paths and lamps to every site. |
+| `src/far-spire.js`, `far-mere.js`, `far-village.js`, `far-wood.js`, `far-rail.js`, `far-sound.js`, `far-director.js` | Empty until their phases of `PLAN-FAR-SIDE.md` fill them. |
 | `src/anomalies.js` | The dread director: which part of the clearing you're in, how often you've gone in and come back out, what the camera can see, and what waits in the windows. |
 | `src/lighting.js` | GLSL shaders for surface shading, shadows, room lights, window glass, sky, mist and the final composite. |
 | `src/rain.js` | Rain, porch-drip and room dust shaders. |
@@ -89,7 +99,7 @@ Edit the files in `src/`, then rebuild `index.html` from the repository root:
 node src/assemble.mjs
 ```
 
-This requires Node.js; it has been run with v22 and v24. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone. On the way in it drops comments and indentation from the scripts and from the shaders inside them, so `index.html` stays under the plan's 150 KB budget; names and strings are left alone, and the script prints the built size.
+This requires Node.js; it has been run with v22 and v24. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone. On the way in it drops comments and indentation from the scripts and from the shaders inside them; names and strings are left alone, and the script prints the built size. There is no longer a size cap (`PLAN-FAR-SIDE.md`, section 10), but everything stays procedural.
 
 A few things to keep in mind:
 

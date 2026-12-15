@@ -18,7 +18,9 @@ function interior(){
   const soot=tint(0x2a2521),plank=mul(tint(0x6b5040),.62),stone=[tint(0x6a574b),tint(0x554b40),tint(0x7b604f),tint(0x5d5852)];
   // Rough boards over the inside of the walls, broken where windows and the door come through.
   // a and b are the ends of the wall at floor level; n points into the room.
-  function sheathe(a,b,n,gaps){
+  // holes are cut afterwards, like gaps, but each board still draws its numbers as if
+  // whole, so cutting the barred door through the back wall changes nothing built later.
+  function sheathe(a,b,n,gaps,holes=[]){
     const u=norm(sub(b,a)),len=hypot(...sub(b,a));
     for(let y=.9;y<3.92;y+=.2){
       let pieces=[[0,len]];
@@ -26,15 +28,31 @@ function interior(){
       pieces=pieces.flatMap(([s,e])=>joint>s&&joint<e?[[s,joint],[joint,e]]:[[s,e]]);
       for(const [g0,g1,y0,y1] of gaps)if(y+.1>y0&&y-.1<y1)
         pieces=pieces.flatMap(([s,e])=>[[s,min(e,g0)],[max(s,g1),e]]).filter(([s,e])=>e-s>.03);
-      for(const [s,e] of pieces)
-        block(at(at(at(a,u,(s+e)/2),Y,y),n,.009),mul(u,e-s-.005),mul(Y,.196),mul(n,.018),mul(plank,rnd(.6,1.25)));
+      for(const [s,e] of pieces){
+        const col=mul(plank,rnd(.6,1.25)),start=seed;
+        let parts=[[s,e]];
+        for(const [g0,g1,y0,y1] of holes)if(y+.1>y0&&y-.1<y1)
+          parts=parts.flatMap(([p,q])=>[[p,min(q,g0)],[max(p,g1),q]]).filter(([p,q])=>q-p>.03);
+        if(!parts.length){skip(2);continue}
+        parts.forEach(([p,q],i)=>{
+          const piece=()=>block(at(at(at(a,u,(p+q)/2),Y,y),n,.009),mul(u,q-p-.005),mul(Y,.196),mul(n,.018),col);
+          if(i)aside(start,piece);else piece();
+        });
+      }
     }
   }
   const gap=(id,a,u)=>{const o=windows[id],c=dot(sub(o.p,a),u);return [c-o.w/2,c+o.w/2,o.p[1]-o.h/2,o.p[1]+o.h/2]};
   const R=3.28,F=-.31,B=-5.57;
   let a=[-R,0,F],u=X;
   sheathe(a,[R,0,F],[0,0,-1],[gap(1,a,u),gap(2,a,u),[R-.59,R+.59,0,3.14]]);
-  sheathe([R,0,B],[-R,0,B],Z,[]);
+  {
+    // The back wall's boards, whole while the barred door is shut and cut for it once open.
+    const start=seed;
+    batch=threshold('backBoards',true).stream;sheathe([R,0,B],[-R,0,B],Z,[]);
+    const end=seed;seed=start;
+    batch=threshold('backBoards',false).stream;sheathe([R,0,B],[-R,0,B],Z,[],[[R+1.76,R+2.84,.8,2.96]]);
+    seed=end;batch=solid;
+  }
   a=[R,0,F];u=[0,0,-1];
   sheathe(a,[R,0,B],[-1,0,0],[gap(4,a,u),gap(5,a,u)]);
   a=[-R,0,F];
@@ -207,20 +225,29 @@ function furnish(soot){
     const p=(x,y)=>[mx+x,my+y,mirrorZ];
     face(p(-w+t,h-t),p(w-t,h-t),p(w-t,-h+t),p(-w+t,-h+t),Z,[.4,.4,.4],MIRROR_SURF,.5,.5,0,.5);
   }
-  // The sealed door at the back left: a heavy planked leaf, barred across from this side.
-  // Cold light leaks under it and down its hinge edge.
+  // The barred door at the back left: a heavy planked leaf hung on its left edge, barred
+  // across from this side. Cold light leaks under it and down its hinge edge. The leaf,
+  // the bar and the light are actors, so the door can open onto the far side; each piece
+  // draws the same numbers it always did, in the same order.
+  barredActors();
   post(-2.9,1.875,-5.52,.1,2.15,.07,frame2());post(-1.7,1.875,-5.52,.1,2.15,.07,frame2());
   box(-2.3,2.99,-5.52,1.3,.12,.07,frame2());
+  batch=actors.barredLeaf.stream;
   for(let i=0;i<5;i++)post(-2.732+i*.216,1.87,-5.53,.21,2.08,.045,mul(oak,rnd(.32,.5)));
   for(const y of [1.2,2.5])box(-2.3,y,-5.497,1.0,.12,.03,mul(oak,.35));
   beam([-2.75,1.28,-5.492],[-1.85,2.42,-5.492],.1,.025,mul(oak,.33));
   for(const y of [1.15,2.55])box(-2.62,y,-5.48,.42,.04,.012,rust,IRON);
+  batch=actors.barredBar.stream;
   box(-2.3,1.65,-5.43,1.5,.14,.09,mul(oak,.5));
+  batch=solid;
   for(const x of [-3.0,-1.6])box(x,1.6,-5.45,.05,.18,.12,rust,IRON);
+  batch=actors.barredLeaf.stream;
   box(-1.88,1.95,-5.47,.05,.16,.012,rust,IRON);
   lump([-1.88,1.86,-5.45],[.025,.032,.014],rust,IRON,8,4,0);
+  batch=actors.barredLight.stream;
   face([-2.84,.8,-5.549],[-1.76,.8,-5.549],[-1.76,.83,-5.549],[-2.84,.83,-5.549],Z,[.5,1.15,1.0],GLOW);
   face([-2.852,.83,-5.548],[-2.842,.83,-5.548],[-2.842,2.88,-5.548],[-2.852,2.88,-5.548],Z,[.22,.5,.45],GLOW);
+  batch=solid;
   // Curtains, drawn back from the middle of the front and side windows.
   for(const id of [1,2,4]){
     const o=windows[id],side=o.side;
@@ -286,4 +313,22 @@ function watcherFigure(){
     lump(c,r,dark,SHADOW_FIG,16,10,0);
   }
   batch=solid;
+}
+// The barred door's moving parts. They are made when the room is built, after every other
+// actor, so the order the rest are drawn in stays as it was.
+const barredHinge=[-2.84,0,-5.5];
+function barredActors(){
+  for(const name of ['barredLeaf','barredBar','barredLight'])actors[name]=new Actor();
+  actors.barredLight.castShadow=false;
+}
+// angle turns the leaf into the room about its hinge; lift (0..1) carries the bar out of
+// its brackets and lays it on the floor against the wall to the right of the door.
+function swingBarred(angle,lift){
+  actors.barredLeaf.model=turnAbout(barredHinge,angle);
+  const up=smooth(0,.35,lift),over=smooth(.35,1,lift);
+  const dy=.24*up*(1-over)+(-.78)*over+.24*sin(PI*over)*.5,dx=1.35*over,dz=.07*over+.04*up*(1-over);
+  actors.barredBar.model=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, dx,dy,dz,1]);
+  const shut=angle<.004;
+  actors.barredLight.drawInMain=actors.barredLight.drawInMirror=actors.barredLight.drawInRoomMirror=shut;
+  for(const a of thresholdParts)a.drawInMain=a.drawInMirror=a.drawInRoomMirror=a.shut===shut;
 }

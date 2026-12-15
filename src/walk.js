@@ -1,6 +1,7 @@
 'use strict';
 // Walking: where the viewer may stand, what they bump into, the floor under them,
-// and the front door, which swings open as they come near.
+// the front door, which swings open as they come near, and the barred door at the back,
+// which opens only when they reach for it. Walking on the far side is in far.js.
 // Distances are for the viewer's center; the body is a circle of radius BODY.
 const BODY=.26;
 // Places the viewer can be. Each test takes a point and says whether it is inside.
@@ -15,7 +16,9 @@ const walkZones=[
   rect(1.42,4.4,2.2,3.95),     // the yard right of the steps
   rect(.5,1.8,3.72,4.4),       // round the foot of the right handrail, back to the trail
   rect(3.86,5.75,-4.6,3.7),    // the clearing down the right side of the cabin
-  rect(5.6,6.55,-3.4,-1)       // round the far side of the dead tree there
+  rect(5.6,6.55,-3.4,-1),      // round the far side of the dead tree there
+  // Over the barred door's sill while it stands open.
+  (x,z)=>far.door>.6&&farDoorway(x,z)
 ];
 // Things in the way, as circles [x, z, radius] and boxes [x0, x1, z0, z1].
 const solidCircles=[
@@ -40,11 +43,16 @@ function segmentDistance(px,pz,ax,az,bx,bz){
 // pushed is null while the door follows the viewer, or 'open' / 'rest' once they have
 // pushed it themselves; it holds there until they walk away from it.
 const doorSwing={angle:doorRest,open:doorRest+.86,length:1.11,pushed:null};
+// The barred door: angle about its hinge (0 shut, open swung into the room), lift of the
+// bar (0 in its brackets, 1 down on the floor), and want, whether it is opening.
+const BARRED_OPEN=1.48,BARRED_LENGTH=1.08;
+const barredSwing={angle:0,lift:0,want:false};
+function barredTip(angle){return [barredHinge[0]+cos(angle)*BARRED_LENGTH,barredHinge[2]+sin(angle)*BARRED_LENGTH]}
 function doorTip(angle){return [doorHinge[0]-cos(angle)*doorSwing.length,doorHinge[2]-sin(angle)*doorSwing.length]}
 // The posts of each fence, left and right, in order from the cabin outward.
 let fences=null;
 const fenceLines=()=>fences??=[-1,1].map(d=>fencePosts.filter(p=>p[2]===d).sort((p,q)=>p[1]-q[1]));
-function blocked(x,z,doorAngle=doorSwing.angle){
+function blocked(x,z,doorAngle=doorSwing.angle,barredAngle=barredSwing.angle){
   for(const [cx,cz,r] of solidCircles)if(hypot(x-cx,z-cz)<r+BODY)return true;
   for(const [x0,x1,z0,z1] of solidBoxes)if(x>x0-BODY&&x<x1+BODY&&z>z0-BODY&&z<z1+BODY)return true;
   // Fence posts, and the rails between neighbours on the same side.
@@ -52,6 +60,10 @@ function blocked(x,z,doorAngle=doorSwing.angle){
     const [px,pz]=line[i],next=line[i+1];
     if(hypot(x-px,z-pz)<.1+BODY)return true;
     if(next&&segmentDistance(x,z,px,pz,next[0],next[1])<.08+BODY)return true;
+  }
+  if(barredAngle>.004){
+    const [bx,bz]=barredTip(barredAngle);
+    if(segmentDistance(x,z,barredHinge[0],barredHinge[2],bx,bz)<.05+BODY)return true;
   }
   const [tx,tz]=doorTip(doorAngle);
   return segmentDistance(x,z,doorHinge[0],doorHinge[2],tx,tz)<.06+BODY;
@@ -91,3 +103,36 @@ function swingDoorToward(x,z,dt){
   return true;
 }
 function restDoor(){doorSwing.angle=doorRest;doorSwing.pushed=null;swingDoor(doorRest)}
+// The barred door set at once, open or shut, as a preset view finds it.
+function setBarred(open){
+  barredSwing.want=open;barredSwing.angle=open?BARRED_OPEN:0;barredSwing.lift=open?1:0;
+  swingBarred(barredSwing.angle,barredSwing.lift);far.door=open?1:0;
+}
+// Moves the barred door a step toward what was asked: the bar comes up and down first,
+// then the door swings; shutting is the same the other way. It never swings into the
+// viewer. Returns which part moved ('bar', 'door') or null, and calls ready(stage) as each
+// stage begins, for the sound.
+function moveBarred(x,z,dt,viewerHere,ready){
+  const b=barredSwing,step=(from,to)=>{
+    const next=from+(to-from)*(1-exp(-dt*2.4));
+    return abs(to-next)<.004?to:next;
+  };
+  let moved=null;
+  if(b.want){
+    if(b.lift<1){if(b.lift===0)ready('lift');b.lift=min(1,b.lift+dt/1.25);moved='bar'}
+    else if(b.angle<BARRED_OPEN){
+      if(b.angle===0)ready('swing');
+      const next=step(b.angle,BARRED_OPEN);
+      if(!(viewerHere&&blocked(x,z,doorSwing.angle,next)&&!blocked(x,z,doorSwing.angle,b.angle))){b.angle=next;moved='door'}
+    }
+  }else if(b.angle>0){
+    if(b.angle===BARRED_OPEN)ready('close');
+    const next=step(b.angle,0);
+    if(!(viewerHere&&blocked(x,z,doorSwing.angle,next)&&!blocked(x,z,doorSwing.angle,b.angle))){b.angle=next;moved='door'}
+  }else if(b.lift>0){
+    b.lift=max(0,b.lift-dt/1.0);moved='bar';
+    if(b.lift===0)ready('drop');
+  }
+  if(moved){swingBarred(b.angle,b.lift);far.door=b.angle/BARRED_OPEN}
+  return moved;
+}

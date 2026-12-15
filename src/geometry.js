@@ -56,7 +56,9 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       GLASS=7, WATER=8, MOSS=9, SHINGLE=10, BRASS=11, LEAF=12,
       FIR=13, HERB=14, SPRIG=15, DISTANT=16, GRASS=17, CLOTH=18,
       EMBER=19, MIRROR_SURF=20, PAPER=21, GLASS_PANE=22, SHADOW_FIG=23,
-      SEAM_RIFT=24, VAPOR=25;
+      SEAM_RIFT=24, VAPOR=25,
+      // The far side's own surfaces (PLAN-FAR-SIDE.md 6.3).
+      CHAR=26, LAMP=27, ICE=28, PLASTER=29, SLATE=30;
 class Stream {
   constructor(){
     this.parts=[];this.count=0;this.offset=0;
@@ -71,7 +73,7 @@ class Stream {
   }
   upload(gl){
     this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);
-    const buf=gl.createBuffer();
+    const buf=this.buffer=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,this.count*48,gl.STATIC_DRAW);
     this.parts.push(this.page.subarray(0,this.offset));
     let pos=0;
@@ -93,11 +95,12 @@ let batch=solid;
 // Each pass asks for it separately: the main view, the puddles (drawInMirror) and the
 // room's mirror (drawInRoomMirror), where roomModel, if set, places it instead.
 // Translucent actors draw with the window glass, after everything opaque.
+// region says which side of the barred door it stands on: 0 the front, 1 the far side.
 class Actor {
   constructor(){
     this.stream=new Stream();this.model=turnAbout([0,0,0],0);
     this.drawInMain=true;this.drawInMirror=true;this.drawInRoomMirror=true;this.castShadow=true;
-    this.translucent=false;this.roomModel=null;
+    this.translucent=false;this.roomModel=null;this.region=0;
   }
 }
 const actors={};

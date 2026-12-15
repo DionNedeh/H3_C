@@ -15,6 +15,19 @@ const windows=[null,
 const doorHinge=[.558,.8,-.026],doorRest=atan2(.699,.72);
 actors.door=new Actor();
 function swingDoor(angle){actors.door.model=turnAbout(doorHinge,angle-doorRest)}
+// Parts of the back wall that differ with the barred door shut or open, in pairs: one shown
+// while it is shut, one while it is open. They are made as the cabin is built, after every
+// actor made at load, and only the shut ones cast shadows.
+const thresholdParts=[];
+function threshold(name,shut){
+  const key=name+(shut?'Shut':'Open');
+  if(!actors[key]){
+    const a=actors[key]=new Actor();
+    a.shut=shut;thresholdParts.push(a);
+    if(!shut)a.castShadow=a.drawInMain=a.drawInMirror=a.drawInRoomMirror=false;
+  }
+  return actors[key];
+}
 // Stretches of a straight board, from a to b, that cross a window opening.
 // The board spans y-.105..y+.105 around its middle row; a sliver under 4 cm stays whole.
 function holes(a,b,axis,ids){
@@ -76,7 +89,16 @@ function cabin(){
   // Inner walls framed around the window openings, and timber cladding. The front entrance is open.
   aside(3001,walls);skip(8);
   box(0,3.61,-.15,1.29,.94,.17,dark);
-  box(0,2.32,-5.63,6.97,3.41,.12,dark);
+  // The back wall: whole while the barred door is shut, and cut through for it
+  // (x -2.84..-1.76, y .80..2.96) once it opens. The cut wall builds aside from the same
+  // numbers, so the shut cabin and everything built after it are as they were.
+  {
+    const start=seed;
+    batch=threshold('backWall',true).stream;box(0,2.32,-5.63,6.97,3.41,.12,dark);
+    batch=threshold('backWall',false).stream;
+    aside(start,()=>wallWithOpening([0,2.32,-5.63],X,Z,6.97,3.41,.12,[[-2.3,-.44,1.08,2.16]],dark));
+    batch=solid;
+  }
   skip(4); // The blocker wall and stub floor that once stood behind the door.
   for(let j=0;j<17;j++){
     let y=.81+j*.196;
@@ -132,11 +154,20 @@ function shell(){
     for(const [a,b] of [[-5.57,joint],[joint,z1]])
       block([x,.77+rnd(-.003,.003),(a+b)/2],[0,0,b-a-.004],[pw-.007,0,0],[0,.06,0],mul(oak,rnd(.32,.6)));
   }
-  // Rear clapboards, in two lengths per course.
+  // Rear clapboards, in two lengths per course. Those across the barred doorway are made
+  // twice, whole and cut round the opening, from the same numbers.
   for(let j=0;j<16;j++){
     let y=.81+j*.196,joint=rnd(-1.6,1.6);
-    for(const [a,b] of [[-3.44,joint],[joint,3.44]])
-      block([(a+b)/2,y,-5.735],[b-a-.006,rnd(-.009,.009),0],[0,.21,.035],[0,.012,-.09],mul(tint(0x785944),rnd(.5,1.15)));
+    for(const [a,b] of [[-3.44,joint],[joint,3.44]]){
+      const clap=(a,b)=>block([(a+b)/2,y,-5.735],[b-a-.006,rnd(-.009,.009),0],[0,.21,.035],[0,.012,-.09],mul(tint(0x785944),rnd(.5,1.15)));
+      if(a<-2.84&&b>-1.76&&y-.105<2.96){
+        const start=seed;
+        batch=threshold('clapboards',false).stream;
+        aside(start,()=>clap(a,-2.84));aside(start,()=>clap(-1.76,b));
+        batch=threshold('clapboards',true).stream;clap(a,b);
+        batch=solid;
+      } else clap(a,b);
+    }
   }
   // Rubble footing along the left and rear walls, matching the right and front.
   for(let j=0;j<3;j++){

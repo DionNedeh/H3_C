@@ -1,0 +1,594 @@
+'use strict';
+// The far side: everything behind the barred door (PLAN-FAR-SIDE.md). It shares the
+// front's metres and axes. The ruin stands where the cabin stands, and the land runs on to
+// the south for a third of a kilometre. Each area file registers itself with farArea; this
+// file shapes the ground, gathers the geometry into tiles and kits, lights it, draws it and
+// answers the walking questions. Nothing here draws from the shared random sequence at
+// load: the far side is built inside the renderer, each area from a seed of its own name.
+
+// The doorway in the plane of the back wall's outer face, exactly as the shaders test it.
+const PORTAL={z:-5.69,x0:-2.84,x1:-1.76,y0:.8,y1:2.96};
+// The heightfield: half-metre texels over a square 512 m across.
+const FIELD={x0:-256,z0:-400,size:512,step:.5,n:1025};
+// Where the viewer may walk on the far side.
+const FAR_WALK={x0:-176,x1:176,z0:-336,z1:48};
+// The far side's moon hangs low in the south-east.
+const farMoon=norm([.42,.2,-.88]);
+// The anchor of each area, on the ground; later phases build round these.
+const farSites={
+  ruin:[0,0,-2.9],spire:[1.2,0,-36],mere:[-72,0,-92],village:[74,0,-84],
+  wood:[-8,0,-176],ravine:[0,0,-204],halt:[64,0,-284]
+};
+// Everything the far side knows. region is the side the viewer stands on (0 the front,
+// 1 here) and door how far the barred door stands open (0..1).
+const far={
+  region:0,door:0,waterLevel:null,onFrame:[],onSound:[],
+  areas:[],kits:[],lights:[],floors:[],colliders:[],rooms:[],
+  height:null,cover:null,built:false
+};
+
+// ---- Noise for the ground: pure functions of position, independent of the build order.
+function farHash(i,j){
+  let h=(Math.imul(i,374761393)+Math.imul(j,668265263))|0;
+  h=Math.imul(h^(h>>>13),1274126177);
+  return ((h^(h>>>16))>>>0)/4294967296;
+}
+function farNoise(x,z){
+  const i=floor(x),j=floor(z),fx=x-i,fz=z-j,u=fx*fx*(3-2*fx),v=fz*fz*(3-2*fz);
+  const a=farHash(i,j),b=farHash(i+1,j),c=farHash(i,j+1),d=farHash(i+1,j+1);
+  return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;
+}
+function farFbm(x,z,octaves=5){
+  let sum=0,amp=.5,f=1;
+  for(let k=0;k<octaves;k++){sum+=amp*farNoise(x*f+k*17.3,z*f-k*9.1);f*=2.03;amp*=.5}
+  return sum;
+}
+// A seed from a name, so each area draws the same numbers whatever else is built.
+function farSeed(name){
+  let h=2166136261;
+  for(const ch of name)h=Math.imul(h^ch.charCodeAt(0),16777619);
+  return h>>>0;
+}
+
+// ---- The open ground before any area shapes it: low rolling land, rising into a ring
+// of hills beyond the edge of where one may walk.
+function farBase(x,z){
+  let h=(farFbm(x*.011,z*.011,4)-.5)*8+(farFbm(x*.043,z*.043,3)-.5)*1.6+(farFbm(x*.19,z*.19,2)-.5)*.25;
+  // The land falls away gently southward, toward the ravine and the line.
+  h-=smooth(-20,-260,z)*3;
+  const rim=max(smooth(132,200,abs(x)),smooth(-292,-372,z),smooth(30,80,z));
+  // The crest rises and dips along its length, in shoulders and a few peaks, so the skyline
+  // is never a level line.
+  const ridge=farFbm(x*.0065+11,z*.0065-4,4),peaks=smooth(.35,.72,farFbm(x*.013-5,z*.013+7,3));
+  h+=rim*rim*(14+34*ridge+46*peaks)+rim*(farFbm(x*.03,z*.03,3)-.5)*9;
+  return h;
+}
+
+// ---- The registry, as later phases see it.
+function farArea(name,{shape,build}={}){far.areas.push({name,shape,build})}
+// An instanced mesh with up to three levels of detail: [[build, untilMetres], ...].
+function farKit(lods,{shadow=true}={}){
+  const kit={lods:lods.map(([build,until=Infinity])=>({build,until})),shadow,places:[],index:far.kits.length};
+  far.kits.push(kit);
+  return kit;
+}
+// One copy of a kit. turn is about the vertical, lean [toward +x, toward +z] in radians,
+// scale a number or [x, y, z].
+function farPlace(kit,x,z,{y,turn=0,scale=1,lean=[0,0]}={}){
+  if(y===undefined)y=farGround(x,z);
+  const [sx,sy,sz]=typeof scale==='number'?[scale,scale,scale]:scale;
+  const ct=cos(turn),st=sin(turn),ca=cos(lean[0]),sa=sin(lean[0]),cb=cos(lean[1]),sb=sin(lean[1]);
+  // Columns of R = turn(y) · lean about z · lean about x, then scaled.
+  const lz=[[ca,-sa,0],[sa,ca,0],[0,0,1]],lx=[[1,0,0],[0,cb,-sb],[0,sb,cb]];
+  const ry=[[ct,0,-st],[0,1,0],[st,0,ct]];
+  const m3=(a,b)=>a.map((row,i)=>row.map((_,j)=>a[i][0]*b[0][j]+a[i][1]*b[1][j]+a[i][2]*b[2][j]));
+  const r=m3(ry,m3(lx,lz));
+  const rows=new Float32Array([
+    r[0][0]*sx,r[0][1]*sy,r[0][2]*sz,x,
+    r[1][0]*sx,r[1][1]*sy,r[1][2]*sz,y,
+    r[2][0]*sx,r[2][1]*sy,r[2][2]*sz,z]);
+  kit.places.push({x,y,z,rows,size:max(sx,sy,sz)});
+}
+// A steady lamp. The 12 nearest to the eye light the scene; gain may change later.
+function farLight(p,color,radius=10){
+  const light={p,color,radius,gain:1};
+  far.lights.push(light);
+  return light;
+}
+// A walkable surface: fn(x, z) gives its height there, or null. bounds [x0, x1, z0, z1]
+// is optional and only speeds the search.
+function farFloor(fn,bounds=null){far.floors.push({fn,bounds})}
+// Things in the way, each between heights y0 and y1.
+function farPillar(x,z,r,y0=-1e4,y1=1e4){far.colliders.push({kind:0,x,z,r,y0,y1,box:[x-r,x+r,z-r,z+r]})}
+function farWall(ax,az,bx,bz,thick,y0=-1e4,y1=1e4){
+  far.colliders.push({kind:1,ax,az,bx,bz,r:thick/2,y0,y1,box:[min(ax,bx)-thick,max(ax,bx)+thick,min(az,bz)-thick,max(az,bz)+thick]});
+}
+function farBox(x0,x1,z0,z1,y0=-1e4,y1=1e4){far.colliders.push({kind:2,x0,x1,z0,z1,y0,y1,box:[x0,x1,z0,z1]})}
+// An indoor volume: the sky's light and the haze fade inside it.
+function farRoom(lo,hi){far.rooms.push({lo,hi})}
+// Runs build with batch pointed at the far side's window glass.
+function farGlass(build){const saved=batch;batch=far.glassTiles;build();batch=saved}
+
+// ---- The ground's height and slope, once it exists.
+function farGround(x,z){
+  const H=far.height,n=FIELD.n;
+  if(!H)return 0;
+  const gx=clamp((x-FIELD.x0)/FIELD.step,0,n-1.001),gz=clamp((z-FIELD.z0)/FIELD.step,0,n-1.001);
+  const i=floor(gx),j=floor(gz),fx=gx-i,fz=gz-j,k=j*n+i;
+  return mix(mix(H[k],H[k+1],fx),mix(H[k+n],H[k+n+1],fx),fz);
+}
+function farNormal(x,z){
+  const e=.5;
+  return norm([farGround(x-e,z)-farGround(x+e,z),2*e,farGround(x,z-e)-farGround(x,z+e)]);
+}
+
+// ---- Shaping the ground: what an area's shape(field) may do before the terrain exists.
+// Covers paint the ground: frost and snow (red, half and full), ash (green), stone (blue)
+// and mud (alpha).
+const farCovers={frost:[0,.5],snow:[0,1],ash:[1,1],stone:[2,1],mud:[3,1]};
+// Calls fn(index, x, z, d, t) for every texel within reach of the polyline, with d its
+// distance from the line and t how far along it (0..1) the nearest point lies.
+function farAlong(points,reach,fn){
+  const n=FIELD.n,s=FIELD.step;
+  let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+  for(const [x,z] of points){x0=min(x0,x);x1=max(x1,x);z0=min(z0,z);z1=max(z1,z)}
+  const i0=max(0,floor((x0-reach-FIELD.x0)/s)),i1=min(n-1,Math.ceil((x1+reach-FIELD.x0)/s));
+  const j0=max(0,floor((z0-reach-FIELD.z0)/s)),j1=min(n-1,Math.ceil((z1+reach-FIELD.z0)/s));
+  const w=i1-i0+1,best=new Float32Array(w*(j1-j0+1)).fill(Infinity),along=new Float32Array(best.length);
+  let total=0;const lengths=[0];
+  for(let k=1;k<points.length;k++){total+=hypot(points[k][0]-points[k-1][0],points[k][1]-points[k-1][1]);lengths.push(total)}
+  for(let k=1;k<points.length;k++){
+    const [ax,az]=points[k-1],[bx,bz]=points[k],dx=bx-ax,dz=bz-az,l2=dx*dx+dz*dz||1;
+    const a0=max(i0,floor((min(ax,bx)-reach-FIELD.x0)/s)),a1=min(i1,Math.ceil((max(ax,bx)+reach-FIELD.x0)/s));
+    const b0=max(j0,floor((min(az,bz)-reach-FIELD.z0)/s)),b1=min(j1,Math.ceil((max(az,bz)+reach-FIELD.z0)/s));
+    for(let j=b0;j<=b1;j++)for(let i=a0;i<=a1;i++){
+      const x=FIELD.x0+i*s,z=FIELD.z0+j*s,t=clamp(((x-ax)*dx+(z-az)*dz)/l2);
+      const d=hypot(x-ax-dx*t,z-az-dz*t),q=(j-j0)*w+(i-i0);
+      if(d<best[q]){best[q]=d;along[q]=(lengths[k-1]+t*(lengths[k]-lengths[k-1]))/(total||1)}
+    }
+  }
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+    const q=(j-j0)*w+(i-i0);
+    if(best[q]<=reach)fn(j*n+i,FIELD.x0+i*s,FIELD.z0+j*s,best[q],along[q]);
+  }
+}
+// Calls fn(index, x, z, d) for every texel within r of (x, z).
+function farAround(x,z,r,fn){
+  const n=FIELD.n,s=FIELD.step;
+  const i0=max(0,floor((x-r-FIELD.x0)/s)),i1=min(n-1,Math.ceil((x+r-FIELD.x0)/s));
+  const j0=max(0,floor((z-r-FIELD.z0)/s)),j1=min(n-1,Math.ceil((z+r-FIELD.z0)/s));
+  for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+    const px=FIELD.x0+i*s,pz=FIELD.z0+j*s,d=hypot(px-x,pz-z);
+    if(d<=r)fn(j*n+i,px,pz,d);
+  }
+}
+const field={
+  height:(x,z)=>farGround(x,z),
+  // A rounded rise (or, with h below zero, a hollow) of radius r.
+  raise(x,z,r,h){farAround(x,z,r,(k,px,pz,d)=>{far.height[k]+=h*.5*(1+cos(PI*d/r))})},
+  // Level ground at height h within r, blending back over edge metres.
+  flatten(x,z,r,h,edge=r*.5){
+    farAround(x,z,r+edge,(k,px,pz,d)=>{
+      const w=1-smooth(r,r+edge,d);
+      far.height[k]=mix(far.height[k],h,w);
+    });
+  },
+  // A channel or bed along the polyline, depth below the ground it starts from, with
+  // banks that blend out over half the width again.
+  carve(points,width,depth){
+    const H=far.height,base=points.map(([x,z])=>farGround(x,z));
+    farAlong(points,width,(k,x,z,d,t)=>{
+      const seg=t*(points.length-1),i=min(points.length-2,floor(seg));
+      const floorY=mix(base[i],base[i+1],seg-i)-depth;
+      const w=1-smooth(width*.5,width,d);
+      H[k]=mix(H[k],min(H[k],floorY+depth*smooth(0,width*.5,d)**2),w);
+    });
+  },
+  // A worn track: the ground along it smoothed and pressed down a little, and muddied.
+  path(points,width){
+    const H=far.height,C=far.cover;
+    // The track's own height, from the ground under it smoothed along its length.
+    const dense=[];
+    for(let k=1;k<points.length;k++){
+      const [ax,az]=points[k-1],[bx,bz]=points[k],steps=max(1,Math.ceil(hypot(bx-ax,bz-az)/2));
+      for(let s=k===1?0:1;s<=steps;s++)dense.push([mix(ax,bx,s/steps),mix(az,bz,s/steps)]);
+    }
+    const raw=dense.map(([x,z])=>farGround(x,z)),level=raw.map((_,i)=>{
+      let sum=0,count=0;
+      for(let o=-4;o<=4;o++){const j=clamp(i+o,0,raw.length-1);sum+=raw[j];count++}
+      return sum/count;
+    });
+    farAlong(dense,width*.5+2,(k,x,z,d,t)=>{
+      const seg=t*(dense.length-1),i=min(dense.length-2,floor(seg)),y=mix(level[i],level[i+1],seg-i);
+      const w=1-smooth(width*.5,width*.5+2,d),core=1-smooth(width*.2,width*.5,d);
+      H[k]=mix(H[k],y-.06*core,w*.9);
+      C[k*4+3]=max(C[k*4+3],floor(255*core*(.55+.45*farNoise(x*.9,z*.9))));
+      C[k*4]=floor(C[k*4]*(1-.7*core));
+    });
+  },
+  // Ground cover within r, strongest at the middle.
+  paint(x,z,r,cover,amount=1){
+    const [channel,value]=farCovers[cover];
+    farAround(x,z,r,(k,px,pz,d)=>{
+      const w=amount*value*(1-smooth(r*.4,r,d))*(.75+.25*farNoise(px*.7,pz*.7));
+      const at=k*4+channel;
+      far.cover[at]=max(far.cover[at],floor(255*clamp(w)));
+    });
+  }
+};
+
+// ---- Geometry gathered by place: triangles fall into square cells by their middle, so
+// each cell can be culled whole.
+class FarTiles {
+  constructor(size){this.size=size;this.cells=new Map();this.pending=[]}
+  vertex(p,n,u,v,c,m){
+    this.pending.push([[p[0],p[1],p[2]],n,u,v,c,m]);
+    if(this.pending.length<3)return;
+    const tri=this.pending;this.pending=[];
+    const cx=(tri[0][0][0]+tri[1][0][0]+tri[2][0][0])/3,cz=(tri[0][0][2]+tri[1][0][2]+tri[2][0][2])/3;
+    const key=floor(cx/this.size)+','+floor(cz/this.size);
+    let cell=this.cells.get(key);
+    if(!cell)this.cells.set(key,cell={stream:new Stream(),lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
+    for(const [q,n2,u2,v2,c2,m2] of tri){
+      cell.stream.vertex(q,n2,u2,v2,c2,m2);
+      for(let a=0;a<3;a++){cell.lo[a]=min(cell.lo[a],q[a]);cell.hi[a]=max(cell.hi[a],q[a])}
+    }
+  }
+}
+// A stream that keeps the box round what it holds.
+class BoundStream extends Stream {
+  constructor(){super();this.lo=[Infinity,Infinity,Infinity];this.hi=[-Infinity,-Infinity,-Infinity]}
+  vertex(p,n,u,v,c,m){
+    super.vertex(p,n,u,v,c,m);
+    for(let a=0;a<3;a++){this.lo[a]=min(this.lo[a],p[a]);this.hi[a]=max(this.hi[a],p[a])}
+  }
+}
+
+// ---- Building, inside the renderer, after the front is built.
+function farBuild(){
+  const n=FIELD.n,H=far.height=new Float32Array(n*n),C=far.cover=new Uint8Array(n*n*4);
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++)H[j*n+i]=farBase(FIELD.x0+i*FIELD.step,FIELD.z0+j*FIELD.step);
+  // Hoarfrost lies thicker in the hollows and on the open ground, in drifts.
+  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+    const x=FIELD.x0+i*FIELD.step,z=FIELD.z0+j*FIELD.step;
+    const drift=farFbm(x*.07+3,z*.07-8,3),hollow=clamp((farFbm(x*.011,z*.011,4)-.5)*-3+.2);
+    // Frost will not lie on the steep faces of the hills; bare rock shows there instead.
+    const il=max(i-1,0),ir=min(i+1,n-1),jd=max(j-1,0),ju=min(j+1,n-1);
+    const slope=hypot((H[j*n+ir]-H[j*n+il])/((ir-il)*FIELD.step),(H[ju*n+i]-H[jd*n+i])/((ju-jd)*FIELD.step));
+    const bare=smooth(.5,1.05,slope+(farFbm(x*.05-6,z*.05+2,3)-.5)*.7);
+    C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift)+.35*hollow,0,.62)*(1-.85*bare));
+    C[(j*n+i)*4+2]=floor(255*.9*bare);
+  }
+  for(const area of far.areas)if(area.shape)aside(farSeed(area.name),()=>area.shape(field));
+  far.tiles=new FarTiles(32);far.glassTiles=new FarTiles(32);
+  const saved=batch;
+  for(const area of far.areas)if(area.build){batch=far.tiles;aside(farSeed(area.name+'/build'),area.build)}
+  for(const kit of far.kits){
+    kit.lods.forEach((lod,i)=>{
+      // Every level of a kit draws from the same seed, so each shows the same thing.
+      lod.stream=batch=new BoundStream();
+      aside(farSeed('kit'+kit.index),()=>lod.build(i));
+    });
+    // The kit's reach from its own origin, for the cells' boxes.
+    const {lo,hi}=kit.lods[0].stream;
+    kit.reach=max(hypot(lo[0],lo[2]),hypot(hi[0],hi[2]),hypot(lo[0],hi[2]),hypot(hi[0],lo[2]));
+    kit.low=lo[1];kit.high=hi[1];
+  }
+  batch=saved;
+  // Colliders and floors sorted into 8 m cells for quick lookup.
+  far.grid=new Map();
+  const put=(item,[x0,x1,z0,z1])=>{
+    for(let i=floor(x0/8);i<=floor(x1/8);i++)for(let j=floor(z0/8);j<=floor(z1/8);j++){
+      const key=i+','+j;
+      if(!far.grid.has(key))far.grid.set(key,{colliders:[],floors:[]});
+      far.grid.get(key)[item.fn?'floors':'colliders'].push(item);
+    }
+  };
+  for(const c of far.colliders)put(c,c.box);
+  far.wideFloors=[];
+  for(const f of far.floors){
+    const b=f.bounds;
+    if(b&&(b[1]-b[0])*(b[3]-b[2])<160000)put(f,b);else far.wideFloors.push(f);
+  }
+  far.built=true;
+}
+
+// ---- Walking on the far side. feet is the height the viewer stands at now.
+function farCell(x,z){return far.grid&&far.grid.get(floor(x/8)+','+floor(z/8))}
+function farFloorAt(x,z,feet){
+  let best=farGround(x,z);
+  const top=feet+.5,cell=farCell(x,z);
+  for(const list of [far.wideFloors||[],cell?cell.floors:[]])for(const f of list){
+    const b=f.bounds;
+    if(b&&(x<b[0]||x>b[1]||z<b[2]||z>b[3]))continue;
+    const h=f.fn(x,z);
+    if(h!==null&&h!==undefined&&h<=top&&h>best)best=h;
+  }
+  return best;
+}
+// Whether a body standing with its feet at y bumps into anything at (x, z).
+function farBlocked(x,z,y){
+  const cell=farCell(x,z);
+  if(!cell)return false;
+  const lo=y+.32,hi=y+1.75;
+  for(const c of cell.colliders){
+    if(c.y1<lo||c.y0>hi)continue;
+    if(c.kind===0&&hypot(x-c.x,z-c.z)<c.r+BODY)return true;
+    if(c.kind===1&&segmentDistance(x,z,c.ax,c.az,c.bx,c.bz)<c.r+BODY)return true;
+    if(c.kind===2&&x>c.x0-BODY&&x<c.x1+BODY&&z>c.z0-BODY&&z<c.z1+BODY)return true;
+  }
+  return false;
+}
+// The doorway: a narrow passage over the sill while the door is open.
+const farDoorway=(x,z)=>x>=-2.58&&x<=-2.02&&z>=-6.05&&z<=-5.2;
+function farStandable(x,z,feet){
+  if(far.door>.6&&farDoorway(x,z))return true;
+  if(x<FAR_WALK.x0||x>FAR_WALK.x1||z<FAR_WALK.z0||z>FAR_WALK.z1)return false;
+  const y=farFloorAt(x,z,feet);
+  if(y-feet>.5)return false;
+  if(far.waterLevel!==null&&y<far.waterLevel-.45)return false;
+  // On open ground, nothing steeper than 40 degrees.
+  if(abs(y-farGround(x,z))<.01){
+    const e=.35,dx=farGround(x+e,z)-farGround(x-e,z),dz=farGround(x,z+e)-farGround(x,z-e);
+    if(hypot(dx,dz)/(2*e)>.84&&y>feet-.05)return false;
+  }
+  return !farBlocked(x,z,y);
+}
+function farWalkTo(x,z,dx,dz,feet){
+  for(const [a,b] of [[x+dx,z+dz],[x+dx,z],[x,z+dz]])if(farStandable(a,b,feet))return [a,b];
+  return [x,z];
+}
+
+// ---- Drawing. The terrain is a quadtree of 32 x 32 tiles over the heightfield, sampled in
+// the vertex shader, with skirts hanging from every edge against cracks between levels.
+const fieldVS=`#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+layout(location=0) in vec3 grid;
+uniform mat4 vp;
+uniform sampler2D farHeight;
+// The tile: its corner (x, z) in metres, the spacing of its grid in metres and in texels.
+uniform vec4 tile;
+uniform ivec2 tileTexel;
+out vec3 P,Nw,C;
+out vec2 uv;
+flat out int mat;
+float height(ivec2 t){return texelFetch(farHeight,clamp(t,ivec2(0),ivec2(${FIELD.n-1})),0).r;}
+void main(){
+  int s=int(tile.w+.5);
+  ivec2 t=tileTexel+ivec2(grid.xy+.5)*s;
+  int e=min(s,4);
+  float dx=height(t+ivec2(e,0))-height(t-ivec2(e,0)),dz=height(t+ivec2(0,e))-height(t-ivec2(0,e));
+  Nw=normalize(vec3(-dx,float(e)*${(FIELD.step*2).toFixed(2)},-dz));
+  P=vec3(tile.x+grid.x*tile.z,height(t)-grid.z*(.6+tile.z*1.5),tile.y+grid.y*tile.z);
+  C=vec3(.1);uv=P.xz;mat=3;
+  gl_Position=vp*vec4(P,1.);
+}`;
+// The planes of the view volume, each [a, b, c, d] with a·x + b·y + c·z + d >= 0 inside.
+function farFrustum(m){
+  const row=r=>[m[r],m[4+r],m[8+r],m[12+r]];
+  const w=row(3),planes=[];
+  for(const r of [0,1,2])for(const s of [1,-1])planes.push(w.map((v,i)=>v+s*row(r)[i]));
+  return planes;
+}
+// From the front, only what shows through the doorway: the planes through the eye and each
+// edge of the opening, and the plane of the doorway itself.
+function farThroughDoor(eye){
+  const c=[[PORTAL.x0,PORTAL.y0],[PORTAL.x1,PORTAL.y0],[PORTAL.x1,PORTAL.y1],[PORTAL.x0,PORTAL.y1]].map(([x,y])=>[x,y,PORTAL.z]);
+  const mid=[(PORTAL.x0+PORTAL.x1)/2,(PORTAL.y0+PORTAL.y1)/2,PORTAL.z-1];
+  const planes=[[0,0,-1,PORTAL.z]];
+  for(let i=0;i<4;i++){
+    let n=cross(sub(c[i],eye),sub(c[(i+1)%4],eye));
+    let d=-dot(n,eye);
+    if(dot(n,mid)+d<0){n=mul(n,-1);d=-d}
+    planes.push([...n,d]);
+  }
+  return planes;
+}
+function farOutside(planes,lo,hi){
+  for(const [a,b,c,d] of planes)
+    if(a*(a>0?hi[0]:lo[0])+b*(b>0?hi[1]:lo[1])+c*(c>0?hi[2]:lo[2])+d<0)return true;
+  return false;
+}
+function farBoxDistance(p,lo,hi){
+  const dx=max(lo[0]-p[0],0,p[0]-hi[0]),dy=max(lo[1]-p[1],0,p[1]-hi[1]),dz=max(lo[2]-p[2],0,p[2]-hi[2]);
+  return hypot(dx,dy,dz);
+}
+
+// Sets up the far side's drawing in the renderer's context. tools carries the renderer's
+// program(), target(), texture() and its depth-only program.
+function farRenderer(gl,{program,target,texture,useDepth,leaves}){
+  const n=FIELD.n,tex2=gl.TEXTURE_2D;
+  const useField=program(fieldVS,sceneFS),useFieldDepth=program(fieldVS,depthFS);
+  // Plain streams leave the instance rows off: hold them at the identity.
+  gl.vertexAttrib4f(4,1,0,0,0);gl.vertexAttrib4f(5,0,1,0,0);gl.vertexAttrib4f(6,0,0,1,0);
+  const heightMap=texture(tex2,gl.NEAREST);
+  gl.texImage2D(tex2,0,gl.R32F,n,n,0,gl.RED,gl.FLOAT,far.height);
+  const coverMap=texture(tex2,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texImage2D(tex2,0,gl.RGBA8,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,far.cover);
+  gl.generateMipmap(tex2);
+  // One grid serves every tile: 33 x 33 points, and a skirt along each edge.
+  const verts=[],index=[];
+  const id=(i,j,s)=>{verts.push(i,j,s);return verts.length/3-1};
+  const grid=[];
+  for(let j=0;j<=32;j++)for(let i=0;i<=32;i++)grid.push(id(i,j,0));
+  const g=(i,j)=>grid[j*33+i];
+  for(let j=0;j<32;j++)for(let i=0;i<32;i++)index.push(g(i,j),g(i,j+1),g(i+1,j+1),g(i,j),g(i+1,j+1),g(i+1,j));
+  const edges=[[k=>[k,0],k=>[k+1,0]],[k=>[32,k],k=>[32,k+1]],[k=>[32-k,32],k=>[31-k,32]],[k=>[0,32-k],k=>[0,31-k]]];
+  for(const [from,to] of edges)for(let k=0;k<32;k++){
+    const a=g(...from(k)),b=g(...to(k)),a2=id(...from(k),1),b2=id(...to(k),1);
+    index.push(a,a2,b2,a,b2,b,a,b2,a2,a,b,b2);
+  }
+  const tileVAO=gl.createVertexArray();gl.bindVertexArray(tileVAO);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,12,0);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(index),gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  const tileCount=index.length;
+  // The lowest and highest ground in every 16 m block, and in every larger block above it.
+  const pyramid=[];
+  {
+    let size=32,lo=new Float32Array(size*size),hi=new Float32Array(size*size);
+    for(let b=0;b<size;b++)for(let a=0;a<size;a++){
+      let l=Infinity,h=-Infinity;
+      for(let j=b*32;j<=b*32+32;j++)for(let i=a*32;i<=a*32+32;i++){const y=far.height[j*n+i];l=min(l,y);h=max(h,y)}
+      lo[b*size+a]=l;hi[b*size+a]=h;
+    }
+    pyramid.push({size,lo,hi});
+    while(size>1){
+      const s2=size/2,l2=new Float32Array(s2*s2),h2=new Float32Array(s2*s2);
+      for(let b=0;b<s2;b++)for(let a=0;a<s2;a++){
+        const q=[(2*b)*size+2*a,(2*b)*size+2*a+1,(2*b+1)*size+2*a,(2*b+1)*size+2*a+1];
+        l2[b*s2+a]=min(...q.map(k=>lo[k]));h2[b*s2+a]=max(...q.map(k=>hi[k]));
+      }
+      size=s2;lo=l2;hi=h2;pyramid.push({size,lo,hi});
+    }
+  }
+  // The tiles to draw: split while the eye is near, down to 16 m tiles of half-metre cells.
+  function tiles(eye,planes,detail=1.7,smallest=16){
+    const out=[];
+    (function visit(level,a,b){
+      const p=pyramid[level],size=FIELD.size/p.size;
+      const x0=FIELD.x0+a*size,z0=FIELD.z0+b*size;
+      const lo=[x0,p.lo[b*p.size+a]-2,z0],hi=[x0+size,p.hi[b*p.size+a]+.5,z0+size];
+      if(planes&&farOutside(planes,lo,hi))return;
+      if(size>smallest&&farBoxDistance(eye,lo,hi)<size*detail){
+        for(const [i,j] of [[0,0],[1,0],[0,1],[1,1]])visit(level-1,a*2+i,b*2+j);
+        return;
+      }
+      out.push([x0,z0,size]);
+    })(pyramid.length-1,0,0);
+    return out;
+  }
+  function drawTiles(use,list){
+    gl.bindVertexArray(tileVAO);
+    for(const [x0,z0,size] of list){
+      const cell=size/32;
+      use.only({tile:[x0,z0,cell,cell/FIELD.step],tileTexel:[Math.round((x0-FIELD.x0)/FIELD.step),Math.round((z0-FIELD.z0)/FIELD.step)]});
+      gl.drawElements(gl.TRIANGLES,tileCount,gl.UNSIGNED_SHORT,0);
+    }
+  }
+  // Static geometry and glass, tile by tile.
+  const cells=[...far.tiles.cells.values()],glassCells=[...far.glassTiles.cells.values()];
+  for(const c of [...cells,...glassCells])c.stream.upload(gl);
+  // Kits: each level of detail shares the kit's instance buffer, sorted by 32 m cell.
+  for(const kit of far.kits){
+    const byCell=new Map();
+    for(const pl of kit.places){
+      const key=floor(pl.x/32)+','+floor(pl.z/32);
+      if(!byCell.has(key))byCell.set(key,[]);
+      byCell.get(key).push(pl);
+    }
+    const data=new Float32Array(max(1,kit.places.length)*12);
+    kit.cells=[];let k=0;
+    for(const list of byCell.values()){
+      const cell={first:k,count:list.length,lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};
+      for(const pl of list){
+        data.set(pl.rows,k*12);k++;
+        const r=kit.reach*pl.size;
+        cell.lo=[min(cell.lo[0],pl.x-r),min(cell.lo[1],pl.y+min(0,kit.low*pl.size)-r*.2),min(cell.lo[2],pl.z-r)];
+        cell.hi=[max(cell.hi[0],pl.x+r),max(cell.hi[1],pl.y+kit.high*pl.size+.2),max(cell.hi[2],pl.z+r)];
+      }
+      kit.cells.push(cell);
+    }
+    kit.instances=gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    for(const lod of kit.lods){
+      lod.stream.upload(gl);
+      gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);
+      for(let i=0;i<3;i++){
+        gl.enableVertexAttribArray(4+i);gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,i*16);gl.vertexAttribDivisor(4+i,1);
+      }
+      gl.bindVertexArray(null);
+    }
+  }
+  function drawKits(eye,planes,shadow=false){
+    for(const kit of far.kits){
+      if(shadow&&!kit.shadow)continue;
+      for(const cell of kit.cells){
+        if(planes&&farOutside(planes,cell.lo,cell.hi))continue;
+        const d=farBoxDistance(eye,cell.lo,cell.hi);
+        const lod=kit.lods.find(l=>d<=l.until);
+        if(!lod||!lod.stream.count)continue;
+        gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);
+        for(let i=0;i<3;i++)gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,cell.first*48+i*16);
+        gl.drawArraysInstanced(gl.TRIANGLES,0,lod.stream.count,cell.count);
+      }
+    }
+  }
+  function drawCells(list,planes){
+    for(const c of list)if(c.stream.count&&!(planes&&farOutside(planes,c.lo,c.hi)))c.stream.draw(gl);
+  }
+  const farActors=Object.values(actors).filter(a=>a.region===1);
+  for(const a of farActors)a.stream.upload(gl);
+  // The moon's shadow over 128 m round a point near the viewer, baked again as they move.
+  let shadowMap=null,shadowAt=null,shadowVP=null;
+  const ident=turnAbout([0,0,0],0);
+  function bake(center){
+    if(!shadowMap){const size=min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE));shadowMap=target(size,size,true)}
+    shadowAt=center;
+    shadowVP=product(ortho(66,50,1,900),view(at(center,farMoon,420),center));
+    gl.bindFramebuffer(gl.FRAMEBUFFER,shadowMap.buffer);gl.viewport(0,0,shadowMap.w,shadowMap.h);
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    const planes=farFrustum(shadowVP),eye=at(center,farMoon,420);
+    useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap,tile:[0,0,1,1],tileTexel:[0,0]});
+    drawTiles(useFieldDepth,tiles(center,planes,.9,32));
+    useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:ident});
+    drawCells(cells,planes);
+    drawKits(center,planes,true);
+    for(const a of farActors)if(a.castShadow){useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:a.model});a.stream.draw(gl)}
+    gl.bindVertexArray(null);
+  }
+  // The uniforms the far side adds to every scene pass.
+  const lightPos=new Float32Array(48),lightColor=new Float32Array(48);
+  const roomLo=new Float32Array(12).fill(1e5),roomHi=new Float32Array(12).fill(1e5);
+  const bounds=[FIELD.x0,FIELD.z0,1/FIELD.size,1/FIELD.size];
+  function uniforms(eye,fallbackShadow){
+    const lights=far.lights.filter(l=>l.gain>0)
+      .map(l=>[hypot(l.p[0]-eye[0],l.p[1]-eye[1],l.p[2]-eye[2])-l.radius,l]).sort((a,b)=>a[0]-b[0]).slice(0,12);
+    lightPos.fill(0);lightColor.fill(0);
+    lights.forEach(([,l],i)=>{
+      lightPos.set([...l.p,l.radius],i*4);
+      lightColor.set([...l.color.map(c=>c*l.gain),1],i*4);
+    });
+    const rooms=far.rooms.map(r=>[farBoxDistance(eye,r.lo,r.hi),r]).sort((a,b)=>a[0]-b[0]).slice(0,4);
+    roomLo.fill(1e5);roomHi.fill(1e5);
+    rooms.forEach(([,r],i)=>{roomLo.set(r.lo,i*3);roomHi.set(r.hi,i*3)});
+    return {farMoon,farCover:coverMap,farBounds:bounds,farHeight:heightMap,
+      farShadow:shadowMap?shadowMap.depth:fallbackShadow,farShadowVP:shadowVP||ident,
+      'farLightPos[0]':lightPos,'farLightColor[0]':lightColor,'farRoomLo[0]':roomLo,'farRoomHi[0]':roomHi,
+      tile:[0,0,1,1],tileTexel:[0,0]};
+  }
+  // Draws the far side's opaque geometry into the bound target. planes limit it to what
+  // can show: the view, and from the front only the doorway.
+  function drawOpaque(useScene,params,planes){
+    const p={...params,region:1};
+    useField(p);
+    drawTiles(useField,tiles(params.eye,planes));
+    useScene({...p,uModel:ident});
+    drawCells(cells,planes);
+    drawKits(params.eye,planes);
+    for(const a of farActors){
+      const r=params.reflected;
+      if(r===0?a.drawInMain:a.drawInMirror){useScene({...p,uModel:a.model});a.stream.draw(gl)}
+    }
+    gl.bindVertexArray(null);
+  }
+  function drawGlass(useGlass,params,planes){
+    if(!glassCells.length)return;
+    useGlass({...params,region:1,uModel:ident});
+    drawCells(glassCells,planes);
+    gl.bindVertexArray(null);
+  }
+  // A new bake when the viewer has walked 20 m from the last one's center, or first sees
+  // the far side. Returns true when it baked.
+  function follow(eye,forward,side){
+    const center=side===1?[eye[0]+forward[0]*30,0,eye[2]+forward[2]*30]:[(PORTAL.x0+PORTAL.x1)/2,0,PORTAL.z-30];
+    center[1]=farGround(center[0],center[2]);
+    if(shadowAt&&hypot(center[0]-shadowAt[0],center[2]-shadowAt[2])<20)return false;
+    bake(center);
+    return true;
+  }
+  return {uniforms,drawOpaque,drawGlass,follow};
+}

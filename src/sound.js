@@ -348,15 +348,18 @@ function ambience(){
     // The storm's held breath: rain, drips and roof patter dip within a quarter second
     // and come back as the director lets go, 1.5 s later.
     const hush=clamp(state.hush||0),hushTime=hush>0||hushed>0?.05:.25;
-    hushed=hush;
+    // Beyond the barred door (state.far) there is no rain and no roof, and the room is
+    // behind; the drips stop with the rain. Footsteps go on.
+    const away=state.far?1:0;
+    hushed=max(hush,away);
     const rainLevel=exp(openAir*Math.log(9000)+porch*Math.log(4200)+inside*Math.log(620));
     glide(rainFilter.frequency,rainLevel);
-    glide(rain.gain,(1-.35*inside)*(1-.93*hush),hushTime);
-    glide(roof.gain,(.45*porch+inside)*(1-.88*hush),hushTime);
-    glide(room.gain,inside,.35);
+    glide(rain.gain,(1-.35*inside)*(1-.93*hush)*(1-away),away?.8:hushTime);
+    glide(roof.gain,(.45*porch+inside)*(1-.88*hush)*(1-away),away?.8:hushTime);
+    glide(room.gain,inside*(1-away),.35);
     const dx=HEARTH[0]-x,dz=HEARTH[1]-z,dist=hypot(dx,dz)||1;
     glide(hearthPan.pan,clamp((dx*cos(yaw)+dz*sin(yaw))/dist,-1,1)*.85,.08);
-    glide(hearth.gain,clamp(1.6/(.6+dist)),.3);
+    glide(hearth.gain,clamp(1.6/(.6+dist))*(1-.75*away),.3);
     // Sounds from the room are muffled by its walls until the viewer is inside;
     // sounds from outside dull with the rain.
     glide(indoorFilter.frequency,exp(mix(Math.log(700),Math.log(16000),inside)),.3);
