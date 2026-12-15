@@ -119,7 +119,11 @@ function understory(){
   }
   for(let i=0;i<45;i++){
     let x=pick([-1,1])*rnd(4.16,11.47),z=rnd(-9.41,5.964);
-    for(let k=0;k<4;k++)twig([x,ground(x,z),z],rnd(0,TAU),rnd(.257,.959),rnd(.02,.043),3);
+    // In the narrow walkable strip at the side of the house these are
+    // coppiced low. Full-size branches would grow across the player's face.
+    const cut=1-.74*(1-smooth(6.56,7.4,x))*smooth(-5.7,-4.6,z)*(1-smooth(3.94,4.86,z));
+    for(let k=0;k<4;k++)twig([x,ground(x,z),z],rnd(0,TAU),cut*rnd(.257,.959),
+      rnd(.02,.043)*sqrt(cut),3);
   }
 }
 

@@ -140,6 +140,7 @@ function spireBuild(){
   const ops=spireOpenings(F,G);
   spirePodium(F);
   spireTower(F,G,ops);
+  aside(farSeed('spire/clock'),()=>spireDial(F));
   spireStair(F,G);
   spireGallery(F,G);
   spireCrown(F,G);
@@ -293,13 +294,115 @@ function spireAshlar(k,a,side,y0,y1,ops,tone){
       const s1=min(L,s+l);
       for(const [p,q] of spireKeep(s,s1,cuts))if(q-p>.07){
         const spall=rnd()<.05,d=spall?.018:proud+rnd(-.008,.012),at0=spireFace(k,a+side*(d-.07),(p+q)/2,(c0+c1)/2);
-        block(at0,mul(u,q-p-.014),mul(Y,h-.014),mul(n,.14),spireStain(mul(tone,rnd(.72,1.12)*(spall?.78:1)),at0),SLATE);
+        // Draw a battered face with four sloping returns to the mortar.
+        // The core already closes the back. Keep block's two UV draws.
+        const col=spireStain(mul(tone,rnd(.72,1.12)*(spall?.78:1)),at0);
+        const s0=rnd(0,8),t0=rnd(0,8),w=q-p-.01,H=h-.01;
+        const bevel=min(w*.2,spall?.029:.009+.01*farHash(floor(s0*97),floor(t0*59)));
+        const origin=at(at0,n,.07-d);
+        const ring=(off,e)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>
+          at(at(at(origin,n,off),u,x*(w*.5-e)),Y,y*(H*.5-e)));
+        const back=ring(-.003,0),front=ring(d,bevel);
+        face(...front,n,col,SLATE,w,H,s0,t0);
+        const out=[mul(Y,-1),u,Y,mul(u,-1)];
+        for(let i=0;i<4;i++){
+          const j=(i+1)%4,normal=norm(add(mul(out[i],d+.003),mul(n,bevel)));
+          face(front[i],front[j],back[j],back[i],normal,mul(col,i===2?1.08:.78),SLATE,i%2?H:w,d,s0,t0);
+        }
       }
       s=s1;
     }
     y=c1;
   }
 }
+// The cracked dial faces the ruin. Its hands are fixed, like the air on this
+// side of the door. Reuse only the round part of the cabin's clock painting.
+function spireDial(F){
+  const T=spireTone,p=spireFace(2,2.545,0,F+4.72),brass=tint(0xb89155),stone=tint(0x827e77);
+  const Q=(x,y,z)=>add(p,[x,y,z]);
+  const on=(r,a,z)=>Q(r*sin(a),r*cos(a),z);
+  tube(Q(0,0,-.19),Q(0,0,-.01),.94,.87,T.core,SLATE,24,true);
+  const ivory=tint(0xe1d6bb);
+  for(let j=0;j<36;j++){
+    const a=j*TAU/36,b=(j+1)*TAU/36;
+    V(p,Z,.75,.25,ivory,PAPER);
+    for(const f of [b,a])V(on(.77,f,0),Z,.75+.226*sin(f),.25-.226*cos(f),ivory,PAPER);
+    if(j%3)continue;
+    const a0=a+.009,a1=a+PI/6-.009;
+    const arc=[on(.765,a0,-.025),on(.765,a1,-.025),on(.956,a1,-.025),on(.956,a0,-.025)];
+    spireSlab(arc,Z,rnd(.063,.097),mul(stone,rnd(.65,1.1)));
+    const pin=on(.84,(a0+a1)*.5,.035);
+    tube(pin,at(pin,Z,.066),.047,.019,brass,BRASS,6,true);
+  }
+  for(const r of [.748,.916]){
+    const points=Array.from({length:37},(_,j)=>on(r,j*TAU/36,r>.8?.069:.023));
+    wire(points,.019,brass,BRASS,5);
+  }
+  for(const [a,L,z] of [[-1.05,.47,.046],[1.08,.659,.072]]){
+    beam(on(-.156,a,z),on(L,a,z),.024,.042,T.iron,IRON,Z);
+    const c=on(L*.76,a,z);
+    const fin=at(c,[cos(a),sin(-a),0],.056);
+    spireSlab([on(L*.51,a,z),fin,on(L,a,z),at(c,sub(c,fin),1)],Z,.012,T.iron,IRON);
+  }
+  tube(p,Q(0,0,.12),.081,.06,brass,BRASS,10,true);
+  // Fracture in the porcelain, forked where it hits the hour ring.
+  for(const line of [[[.19,-.72],[.14,-.54],[.02,-.39],[.048,-.29],[-.15,-.18]],
+    [[.14,-.54],[.21,-.47],[.37,-.45],[.56,-.49]]])
+    wire(line.map(([x,y])=>Q(x,y,.006)),.008,T.core,IRON,3);
+  // A hood with a broken trefoil at its peak.
+  for(const side of [-1,1]){
+    const points=Array.from({length:12},(_,i)=>Q(side*(1.025-.99*(i/11)**2),i*.122,-.045));
+    wire(points,.071,stone,SLATE,6);
+    tube(points.at(-1),Q(side*.23,1.46,-.044),.079,.046,T.stone,SLATE,6,true);
+    tube(points[0],at(points[0],Y,-.24),.092,.02,stone,SLATE,7);
+    spireStandard(F,side);
+  }
+  lathe(Q(0,1.3,-.05),[[.12,0],[.092,.157],[.133,.21],[.037,.36],[0,.55]],6,T.stone,SLATE);
+  // A sanctuary lamp in a bronze cradle, cantilevered over the arch.
+  const wick=Q(0,-1.39,.61);
+  beam(Q(0,-1.5,-.19),at(wick,Y,-.11),.062,.086,T.iron,IRON);
+  for(const s of [-1,1]){
+    beam(Q(s*.44,-1.22,-.19),at(wick,Y,-.1),.041,.04,T.iron,IRON);
+    const foot=Q(s*.44,-1.22,-.16);
+    tube(foot,at(foot,Z,.08),.094,.068,brass,BRASS,6,true);
+  }
+  lathe(at(wick,Y,-.21),[[0,0],[.065,.04],[.048,.094],[.096,.11],[.149,.18],[.139,.208],[0,.202]],8,brass,BRASS);
+  lathe(wick,[[.065,0],[.089,.058],[.079,.13],[.039,.21]],8,tint(0xffae58,1.65),LAMP);
+  lathe(at(wick,Y,.204),[[.119,0],[.082,.04],[.047,.053],[.036,.12],[0,.139]],8,T.iron,IRON);
+  for(let i=0;i<6;i++)tube(at(wick,dir(i*PI/3),.123),at(at(wick,Y,.21),dir(i*PI/3),.103),.009,.009,T.iron,IRON,4);
+  farLight(at(wick,Y,.09),[3.3,1.48,.57],5.7);
+}
+
+// Torn funeral standards drape over the two northern buttresses. Model
+// the heavy folds in stone-relative coordinates, including the sloped cap.
+function spireStandard(F,side){
+  const a=PI/2+side*PI/8,n=dir(a),u=dir(a+PI/2),brass=tint(0xa07a42);
+  const base=[farSpire.x,F,farSpire.z],P=(x,y,r)=>at(at(at(base,n,r),u,x),Y,y);
+  const bar=5.93,reach=2.36/cos(PI/8)-.37*SPIRE_T-.03;
+  tube(P(-.56,bar,3.555),P(.56,bar,3.555),.034,.034,spireTone.iron,IRON,7,true);
+  for(const s of [-1,1]){
+    tube(P(s*.27,bar,3.32),P(s*.27,bar,3.555),.031,.032,brass,BRASS,5);
+    tube(P(s*.54,bar,3.555),P(s*.68,bar,3.555),.067,.002,brass,BRASS,6);
+  }
+  const cloth=tint(0x74132b),N=12,rows=[bar,5.7,4.7,3.72,3.51,3.29,3.1,2.66,2.22];
+  let prev;
+  const ends=Array.from({length:N+1},(_,i)=>side>0?rnd(1.14,1.5)+.63*sin(i*PI/N):rnd(.86,1.34)+.46*sin(i*PI/N));
+  for(let j=0;j<=rows.length;j++){
+    const row=ends.map((end,i)=>{
+      const y=rows[j]??end,t=i/N,x=(t-.5)*.64+.026*sin(2*y)*side;
+      const r=reach+1.05+.45*smooth(3.53,3.12,y);
+      return P(x,y,j===0?3.555:r+.113+.046*sin(t*TAU*3+.5*y)+.062*exp(-((y-3.42)**2)*19));
+    });
+    if(prev)for(let i=0;i<N;i++){
+      const normal=norm(cross(sub(prev[i+1],prev[i]),sub(row[i],prev[i])));
+      const col=mul(cloth,.8+.23*sin(i*1.7+j*.39));
+      for(const [p,k] of [[prev[i],i],[row[i+1],i+1],[row[i],i],[prev[i],i],[prev[i+1],i+1],[row[i+1],i+1]])
+        V(p,normal,k/N,(bar+F-p[1])/(bar-ends[k]),col,BROCADE);
+    }
+    prev=row;
+  }
+}
+
 // The plinth round the tower's foot: big stones with a sloped weathering on top, cut for
 // the door.
 function spirePlinth(F){
@@ -845,6 +948,10 @@ function spireMonolith(sh,origin,axis,across,{from=0,to=1,sink=0}){
     const y=q[1]-farGround(q[0],q[2]),lichen=smooth(.58,.7,farNoise(q[0]*1.4+seed,q[2]*1.4+q[1]*.9));
     let c=mul(sh.col,(.62+.38*smooth(0,1.1,y))*(1+.2*(farNoise(q[0]*2.6-seed,q[1]*2.6+q[2])-.5)));
     c=lerp(c,mul(spireTone.lichen,1.25),lichen*.55);
+    if(to===1&&i>=R-2){
+      const rime=farNoise(q[0]*4+seed,q[2]*4);
+      c=lerp(c,spireTone.ice,.5*smooth(.28,.84,rime));
+    }
     return fresh(i)?mul(sh.col,1.2):c;
   };
   const tones=world.map((r,i)=>r.map(q=>colour(i,q)));
@@ -855,6 +962,22 @@ function spireMonolith(sh,origin,axis,across,{from=0,to=1,sink=0}){
     if(i!==0||from===0){vertex(i,j);vertex(i,j+1);vertex(i+1,j+1)}
     if(i!==R-2){vertex(i,j);vertex(i+1,j+1);vertex(i+1,j)}
   }
+  // A few mineral seams follow the actual surface, tracing a hairline
+  // down from the weathered rim. The dark fissure widens at the break.
+  if(from===0&&to===1&&sink>0)aside(farSeed('spire/split'+seed),()=>{
+    for(const side of [6,18]){
+      const start=side+floor(rnd(-2,3)),steps=floor(rnd(3,9));
+      let prev=null,j=start;
+      for(let i=0;i<=steps;i++){
+        const row=R-3-i,normal=N[row][j],v=world[row][j];
+        const edge=norm(cross(normal,Y)),p=at(v,normal,.004);
+        const w=mix(.022,.003,i/steps),a=at(p,edge,-w),b=at(p,edge,w);
+        if(prev)face(prev[0],prev[1],b,a,normal,mul(sh.col,.18),ROCK,w,.15);
+        prev=[a,b];if(rnd()<.43)j+=rnd()<.5?-1:1;
+        j=clamp(j,1,cols-2);
+      }
+    }
+  });
   return {rim:world[R-2],mid:world[R-1][0]};
 }
 

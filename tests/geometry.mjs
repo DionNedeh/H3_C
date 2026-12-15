@@ -31,6 +31,60 @@ function check(){
   const log=mesh(()=>tube(X,Y,.2,.1,paint,BARK,8,true),32);
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
+  // Raked boards can lean on two axes at once, in either handedness.
+  for(const sign of [1,-1]){
+    const data=mesh(()=>block(X,[1,.26,.05],[.17,1,.2],[0,.41,sign],paint),12);
+    for(let i=0;i<data.length;i+=36){
+      const normal=data.slice(i+3,i+6);
+      assert(abs(hypot(...normal)-1)<1e-6);
+      for(const j of [12,24]){
+        const edge=sub(data.slice(i+j,i+j+3),data.slice(i,i+3));
+        assert(abs(dot(normal,edge))<1e-6);
+      }
+    }
+  }
+  // Negative texture coordinates are common on models with world-space
+  // grain. They must never make ordinary props move with the curtains.
+  const reach=[],sample=new Float32Array(12);
+  sample[6]=-2;sample[7]=21;sample[11]=CLOTH;
+  swayReach(sample,0,reach);
+  assert.deepEqual(reach,[0,0,0]);
+  batch=new Stream();curtain(Y,X,Z,.8,1.2,3,paint);
+  const cloth=batch.merged();
+  for(let i=0;i<cloth.length;i+=12){
+    assert.equal(cloth[i+11],CURTAIN);
+    swayReach(cloth,i,reach);
+    if(cloth[i+7]===1)assert(reach[0]>.016&&reach[0]<.018);
+  }
+
+  // The visible diagonal crosses the saddle at height zero. Bilinear
+  // interpolation there would leave the player three units in the air.
+  const {n,x0,z0,step}=FIELD;
+  far.height=new Float32Array(n*n);
+  far.height[1]=4;far.height[n]=8;far.height[n*n-1]=9;
+  const atCell=(x,z)=>farGround(x0+x*step,z0+z*step);
+  assert.equal(atCell(.5,.5),0);
+  assert.equal(atCell(.75,.25),2);
+  assert.equal(atCell(.25,.75),4);
+  assert.equal(atCell(-1,.25),2);
+  assert.equal(atCell(n-1,n),9);
+  far.height=null;
+
+  // Check the trail lookup against a full scan, including negative
+  // coordinates, cell boundaries and points beyond the scatter radius.
+  for(let x=-96;x<=64;x+=8)for(let z=-300;z<=0;z+=13){
+    let expected=9;
+    for(const path of Object.values(farTracks))for(let i=1;i<path.length;i++)
+      expected=min(expected,segmentDistance(x,z,...path[i-1],...path[i]));
+    assert.equal(farTrackDistance(x,z),expected);
+  }
+  const {clear,reserve}=countrySpacing();
+  reserve(-4.1,3.9,.5);
+  assert(!clear(-3.7,4.2,.1));
+  assert(clear(-3.2,4.2,.1));
+  reserve(1,2,6);
+  assert(!clear(7.2,2,.3));
+  assert(clear(7.4,2,.3));
 
   // Even when viewed almost edge-on, an object just beyond the opening
   // along a sightline through its centre must survive all five planes.
@@ -54,5 +108,8 @@ function check(){
     assert(abs(cell.lo[axis]-min(...values))<1e-5&&abs(cell.hi[axis]-max(...values))<1e-5);
   }
 }
-runInNewContext(read('src/geometry.js')+'\n'+read('src/far.js')+'\n('+check.toString()+')()',{assert});
-console.log('Standalone build, mesh winding, cap geometry, portal visibility and tilted bounds passed.');
+// Load the same definitions as the game, omitting startup and the DOM.
+const definitions=scripts.filter(script=>script.startsWith('\n// ')&&
+  !script.startsWith('\n// ritual.js')&&!script.startsWith('\n// main.js'));
+runInNewContext(definitions.join('\n')+'\n('+check.toString()+')()',{assert});
+console.log('Standalone build, mesh winding, normals, curtain bounds, terrain, trails, portal and tilted bounds passed.');

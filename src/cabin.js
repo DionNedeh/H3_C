@@ -84,7 +84,9 @@ function cabin(){
     beam([x,.33,3.31],[x*1.065,.99,1.86],.064,.08,mul(oak,.7));
     for(let j=0;j<4;j++){
       if(j==2&&d>0)continue;
-      post(x*(1+j*.014),.8+j*.139,3.019-.287*j,.044,.63,.046,oak);
+      const z=3.019-.287*j,t=(3.31-z)/1.45;
+      // Meet both rails even on the steepest part of the stair.
+      baluster(x*(1+t*.065),z,.33+.66*t,1.04+.644*(3.36-z)/1.50,oak);
     }
   }
   // Inner walls framed around the window openings, and timber cladding. The front entrance is open.
@@ -148,7 +150,7 @@ function treadNose(y,z,w,col){
       const pair=side>0?[j,j+1]:[j+1,j];
       for(const i of [0,...pair]){
         const p=row[i];
-        V(p,mul(X,side),p[1],p[2],c,WOOD);
+        V(p,mul(X,side),p[1]-y,p[2]-z,c,END_GRAIN);
       }
     }
   };
@@ -304,10 +306,13 @@ function sash(p,w,h,side,id){
   // Weather-beaten salvage boards and iron nail heads.
   const repairs=[0,[[-.66,-.127,.197]],[[.22,.56,.18],[-.63,-.21,.153]],[[.26,-.17,.153]],[],[[.35,.09,.18],[-.3,-.38,.24]],[[.3,.12,.17],[-.26,-.4,.2]]][id];
   for(const [y1,y2,height] of repairs){
-    let z=rnd(.145,.175);
+    // Sit the board against the casing. Its spikes follow the slope of
+    // the plank rather than the height at its far, overhanging end.
+    let z=rnd(.131,.133);
     beam(pt(-a-.16,y1,z),pt(a+.14,y2,z),height,.057,mul(oak,rnd(.5,1.16)));
     for(let d of [-1,1]) for(let v of [-.036,.036]){
-      let q=pt(d*(a+.046),(d<0?y1:y2)+v,z+.028);
+      const x=d*(a+.046);
+      let q=pt(x,mix(y1,y2,(x+a+.16)/(w+.3))+v,z+.028);
       tube(q,at(q,n,.009),.013,.012,steel,IRON,7,true);
     }
   }
@@ -332,14 +337,28 @@ function door(){
   // the less ornate side that faces the viewer when the door slams.
   aside(82973,()=>{
     const brass=tint(0xa0703e);
+    // Deep inner stiles and fielded panels sit just behind the sealed
+    // door's eyes. The rails are part of the moving leaf on both faces.
+    const inner=mul(oak,.64);
+    for(const x of [.065,1.047])
+      block(p(x,1.15,-.064),mul(Y,2.3),mul(u,.126),mul(n,.065),inner);
+    for(const y of [.086,1.017,2.213])
+      block(p(.556,y,-.063),mul(u,.856),mul(Y,.153),mul(n,.065),inner);
+    for(const [y,h] of [[.551,.736],[1.614,1.003]]){
+      block(p(.556,y,-.057),mul(Y,h),mul(u,.818),mul(n,.048),mul(oak,.55));
+      for(const d of [-1,1]){
+        block(p(.556+d*.391,y,-.083),mul(Y,h),mul(u,.026),mul(n,.023),oak);
+        block(p(.556,y+d*(h/2-.014),-.083),mul(u,.75),mul(Y,.026),mul(n,.023),oak);
+      }
+    }
     for(const d of [-1,1]){
-      const offset=d>0?.092:-.034;
+      const offset=d>0?.092:-.096;
       block(p(.987,.954,offset),mul(u,.089),mul(Y,.219),mul(n,.014),steel,IRON);
       tube(p(.987,1,offset),p(.987,1,offset+d*.037),.047,.017,brass,BRASS,10,true);
       tube(p(.987,.90,offset),p(.987,.90,offset+d*.009),.021,.019,brass,BRASS,8,true);
       block(p(.987,.897,offset+d*.01),mul(u,.008),mul(Y,.024),mul(n,.004),tar,IRON);
     }
-    lump(p(.987,1,-.097),[.042,.042,.044],brass,BRASS,10,6,0);
+    lump(p(.987,1,-.157),[.042,.042,.044],brass,BRASS,10,6,0);
     for(const y of [.29,1.94]){
       tube(p(.015,y-.076,.093),p(.015,y+.076,.093),.024,.024,rust,IRON,7,true);
       for(const x of [.075,.226])tube(p(x,y,.11),p(x,y,.124),.015,.01,brass,BRASS,6,true);
@@ -360,6 +379,18 @@ function door(){
   skip(4); // Two glowing strips that once faked lamplight in the crack behind the door.
 }
 
+// Turned spindle between a pair of square shoes. The two original wood
+// grain offsets remain the only numbers consumed in the house sequence.
+function baluster(x,z,y0,y1,col){
+  const h=y1-y0;
+  aside(seed,()=>{
+    for(const y of [y0+h*.12,y1-h*.12])post(x,y,z,.05,h*.24,.05,col);
+    lathe([x,y0,z],[[.029,h*.22],[.033,h*.26],[.017,h*.31],[.026,h*.44],
+      [.032,h*.47],[.032,h*.53],[.026,h*.56],[.017,h*.69],[.033,h*.74],[.029,h*.78]],7,col,WOOD);
+    tube([x,y0+h*.48,z],[x,y0+h*.52,z],.033,.033,agedGold,BRASS,7);
+  });
+  skip(2);
+}
 function porch(){
   box(0,3.164,1.844,7.626,.192,.213,dark);
   for(let d of [-1,1]){
@@ -378,8 +409,11 @@ function porch(){
       beam([3.46*d,y,1.883],[3.46*d,y,.032],.084,w,c);
     }
     for(let i=0;i<11;i++){
-      if(![2,3].includes(i)||d===1)
-        beam([d*(1.293+i*.196),.99,1.84],[d*(1.293+i*.196+rnd(-.018,.018)),1.555,1.84],.044,.043,mul(oak,rnd(.52,.87)),WOOD,X);
+      if(![2,3].includes(i)||d===1){
+        const x=1.293+i*.196,lean=rnd(-.018,.018),c=mul(oak,rnd(.52,.87));
+        if(i%2===0)baluster(d*x,1.84,.99,1.555,c);
+        else beam([d*x,.99,1.84],[d*(x+lean),1.555,1.84],.044,.043,c,WOOD,X);
+      }
       if(i<8)post(d*3.458,1.251,.204+i*.21,.048,.59,.048,oak);
     }
   }
@@ -496,6 +530,17 @@ function lantern(){
   }
   tube(p(0,-.17,0),p(0,.177,0),.078,.104,[11,4.8,1.3],GLOW,14);
   lump(lamp,[.084,.136,.089],[24,11,3],GLOW,9,6,0);
+  aside(22633,()=>{
+    // Pierced brass edging and a pointed pendant below the gas mantle.
+    lathe(p(0,-.358,0),[[.005,0],[.048,.052],[.018,.096],[.065,.112],[.078,.139]],9,agedGold,BRASS);
+    for(let i=0;i<6;i++){
+      const a=i*TAU/6;
+      const point=t=>at(p(0,.118+.051*sin(t*PI),0),dir(a+t*PI/3),.107);
+      for(let j=0;j<4;j++)tube(point(j/4),point((j+1)/4),.006,.006,agedGold,BRASS,4);
+    }
+    for(const y of [-.213,.187])tube(p(0,y,0),p(0,y+.013,0),y<0?.117:.154,y<0?.117:.154,agedGold,BRASS,12);
+    lathe(p(0,1.05,0),[[.01,0],[.027,.045],[.039,.052],[.049,.119],[.104,.132]],10,steel);
+  });
 }
 // The rocking chair stands on the porch in its own stream, so it can rock and turn.
 // Its rockers run along ahead; side runs across the seat.
@@ -552,7 +597,7 @@ function logs(){
     // heart, and a radial check. Two offsets replace tube's random pair.
     const col=mul(oak,rnd(.74,1.25)),s=rnd(0,8),t=rnd(0,8);
     const cut=(a,k,depth)=>add(p,[depth,sin(a)*r*k,cos(a)*r*k]);
-    const v=(q,c)=>V(q,X,s+q[1],t+q[2],c,WOOD);
+    const v=(q,c)=>V(q,X,q[1]-h+.003*(s-4),q[2]-z+.003*(t-4),c,END_GRAIN);
     const core=cut(s,.086,.008),center=mul(col,.48),bark=mul(col,.72);
     for(let j=0;j<9;j++){
       const a=TAU*j/9,b=TAU*(j+1)/9;

@@ -59,7 +59,7 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       SEAM_RIFT=24, VAPOR=25,
       // The far side's own surfaces (PLAN-FAR-SIDE.md 6.3).
       CHAR=26, LAMP=27, ICE=28, PLASTER=29, SLATE=30, END_GRAIN=31,
-      BROCADE=36, ENAMEL=37, GARNET=38;
+      BROCADE=36, ENAMEL=37, GARNET=38, CURTAIN=39;
 let closedDepth=0;
 class Stream {
   constructor(){
@@ -324,16 +324,21 @@ function block(p,u,v,w,col,m=WOOD){
   const A=sub(sub(sub(p,a),b),c),B=add(A,u),C=add(B,v),D=add(A,v);
   const E=add(A,w),F=add(B,w),G=add(C,w),H=add(D,w);
   const x=hypot(...u),y=hypot(...v),z=hypot(...w),s=rnd(0,8),t=rnd(0,8);
+  // A leaning board or a raked roof is often a sheared parallelepiped.
+  // Its edge direction is not the normal of the opposite pair of faces.
+  const handed=dot(cross(u,v),w)<0?-1:1;
+  const faceNormal=(a,b)=>norm(handed>0?cross(a,b):cross(b,a));
+  const nu=faceNormal(v,w),nv=faceNormal(w,u),nw=faceNormal(u,v);
   closedDepth++;
-  face(E,F,G,H,norm(w),col,m,x,y,s,t);
-  face(A,B,C,D,mul(norm(w),-1),col,m,x,y,s+1,t);
-  face(D,C,G,H,norm(v),col,m,x,z,s,t+3);
-  face(A,B,F,E,mul(norm(v),-1),col,m,x,z,s,t+2);
+  face(E,F,G,H,nw,col,m,x,y,s,t);
+  face(A,B,C,D,mul(nw,-1),col,m,x,y,s+1,t);
+  face(D,C,G,H,nv,col,m,x,z,s,t+3);
+  face(A,B,F,E,mul(nv,-1),col,m,x,z,s,t+2);
   // Both sawn ends share the same pith, usually off-centre on a plank.
   const end=m===WOOD?END_GRAIN:m;
   const U=m===WOOD?(s-4)*.035-y*.5:s,T=m===WOOD?(t-4)*.035-z*.5:t;
-  face(A,D,H,E,mul(norm(u),-1),mul(col,.83),end,y,z,U,m===WOOD?T:T+.7);
-  face(B,C,G,F,norm(u),mul(col,.83),end,y,z,U,m===WOOD?T:T+.2);
+  face(A,D,H,E,mul(nu,-1),mul(col,.83),end,y,z,U,m===WOOD?T:T+.7);
+  face(B,C,G,F,nu,mul(col,.83),end,y,z,U,m===WOOD?T:T+.2);
   closedDepth--;
 }
 function box(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m)}
@@ -455,8 +460,8 @@ function lathe(o,profile,k,col,m=IRON){
   closedDepth--;
 }
 // A pleated drape hanging from top, a point on its rail. u runs along the rail and n into
-// the room. Its texture u is negative, which marks it as cloth that moves in the draught,
-// and v runs 0 at the rail to 1 at the hem.
+// the room. Only this material moves in the draught. A negative u also occurs on
+// ordinary props whose coordinates come from their position in the world.
 function curtain(top,u,n,w,h,folds,col){
   const steps=folds*4,depth=.035;
   const at2=(x,y)=>{const f=x/w*folds*TAU;return add(at(at(top,u,x),Y,-y),mul(n,depth*sin(f)*(.6+.4*y/h)))};
@@ -465,6 +470,6 @@ function curtain(top,u,n,w,h,folds,col){
     const x0=w*i/steps,x1=w*(i+1)/steps,y0=h*j/4,y1=h*(j+1)/4;
     const c=[at2(x0,y0),at2(x1,y0),at2(x1,y1),at2(x0,y1)],k=[normal(x0),normal(x1),normal(x1),normal(x0)];
     const st=[[x0-w-.01,y0/h],[x1-w-.01,y0/h],[x1-w-.01,y1/h],[x0-w-.01,y1/h]];
-    for(const q of [0,1,2,0,2,3])V(c[q],k[q],st[q][0],st[q][1],col,CLOTH);
+    for(const q of [0,1,2,0,2,3])V(c[q],k[q],st[q][0],st[q][1],col,CURTAIN);
   }
 }
