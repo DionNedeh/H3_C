@@ -4,7 +4,9 @@ const help=document.getElementById('help');
 const cameras=[
   {eye:[5.247,1.306,13.862], focus:[-.427,2.584,-.71],fov:.772},
   {eye:[.437,1.58,7.92], focus:[-.19,2.143,-.61],fov:.827},
-  {eye:[1.043,1.142,10.98], focus:[-.515,2.631,-.414],fov:.956}
+  {eye:[1.043,1.142,10.98], focus:[-.515,2.631,-.414],fov:.956},
+  // Inside, from beside the hearth: across the table to the door and the left front window.
+  {eye:[1.38,2.22,-4.1], focus:[-1.14,1.82,-.99],fov:.956}
 ];
 const draw=renderer(canvas);
 // Watches where the viewer goes and what they can see, and moves what waits in the windows.
@@ -15,21 +17,29 @@ let paused=still||matchMedia('(prefers-reduced-motion: reduce)').matches;
 let sound=null,audible=false,cam,x,z,yaw,pitch,fov,eyeHeight,walk=0;
 let t=0,changed=true,cut=true,subframe=0,prevTime=performance.now();
 let scale=1,qualityCounter=0,interval=0;
+// A moment's closer look at something: the view turns toward it and narrows, then eases
+// back. w is how far it has turned (0..1); it holds for hold seconds, then lets go.
+let look=null;
+function lookAt(at,narrow,hold){look={at,narrow,hold,t:0,w:look?look.w:0}}
+function letGo(){if(look)look.hold=min(look.hold,look.t)}
+// The barred door's cold light swells when it is tried: seconds since, or -1.
+let coldTried=-1;
 function selectView(i){
   cam=cameras[i]||cameras[0];
   x=cam.eye[0];z=cam.eye[2];eyeHeight=cam.eye[1];
   const d=norm(sub(cam.focus,cam.eye));
   yaw=atan2(d[0],-d[2]);pitch=Math.asin(d[1]);fov=cam.fov;
-  changed=cut=true;walk=0;
+  changed=cut=true;walk=0;look=null;
   restDoor();
 }
 function pan(dx,dy){
+  letGo();
   // Turn all the way round; look up and down short of straight.
   yaw=(yaw+dx*fov/innerHeight)%TAU;
   pitch=clamp(pitch-dy*fov/innerHeight,-1.25,1.25);
   changed=true;
 }
-function zoom(f){fov=clamp(fov*f,.338,1.233);changed=true}
+function zoom(f){letGo();fov=clamp(fov*f,.338,1.233);changed=true}
 function step(side,forward){
   const [a,b]=walkTo(x,z,forward*sin(yaw)+side*cos(yaw),-forward*cos(yaw)+side*sin(yaw));
   const dist=hypot(x-a,z-b);
@@ -38,12 +48,96 @@ function step(side,forward){
   changed=true;
 }
 selectView(Number(options.get('view'))-1);
+
+// Things in the cabin that answer when the viewer reaches for them, with E or a click or
+// tap that doesn't drag. There are no prompts: the cursor turns to a pointer over them.
+const REACH=2.1;
+// How far along the ray o + d·t (d of unit length) it first meets a plane or a sphere.
+function rayPlane(o,d,p,n){
+  const den=dot(d,n),t=abs(den)<1e-6?-1:dot(sub(p,o),n)/den;
+  return t>0?t:Infinity;
+}
+function raySphere(o,d,c,r){
+  const oc=sub(o,c),b=dot(oc,d),q=dot(oc,oc)-r*r,disc=b*b-q;
+  if(disc<0)return Infinity;
+  const t=-b-sqrt(disc);
+  return t>0?t:q<0?0:Infinity;
+}
+// The same point at the hit, for the flat things, to check it lands on them.
+const landing=(o,d,t,inside)=>t<Infinity&&inside(at(o,d,t))?t:Infinity;
+const touchables={
+  // The front door's leaf, wherever it has swung to.
+  door(o,d){
+    const a=doorSwing.angle,along=[-cos(a),0,-sin(a)],n=[sin(a),0,-cos(a)];
+    return landing(o,d,rayPlane(o,d,doorHinge,n),p=>{
+      const s=dot(sub(p,doorHinge),along);
+      return s>=0&&s<=doorSwing.length&&p[1]>=.8&&p[1]<=3.1;
+    });
+  },
+  // The severed telephone (its receiver and box).
+  handset:(o,d)=>raySphere(o,d,HANDSET,.2),
+  // The barred door at the back, from the room side only.
+  barred:(o,d)=>d[2]>=0?Infinity:landing(o,d,rayPlane(o,d,[0,0,-5.47],Z),
+    p=>p[0]>=-2.86&&p[0]<=-1.74&&p[1]>=.8&&p[1]<=2.96),
+  // The sketch on the table, from above.
+  sketch:(o,d)=>d[1]>=0?Infinity:landing(o,d,rayPlane(o,d,sketchAt,Y),
+    p=>hypot(p[0]-sketchAt[0],p[2]-sketchAt[2])<.24)
+};
+// The nearest thing within reach along a ray, or null.
+function reachFor(o,d){
+  let best=null,near=REACH;
+  for(const [name,hit] of Object.entries(touchables)){
+    const t=hit(o,d);
+    if(t<=near){near=t;best=name}
+  }
+  return best;
+}
+// Where a sound from p sits for the viewer, left (-1) to right (1), as sound.js pans it.
+function panOf(p){
+  const dx=p[0]-x,dz=p[2]-z,dist=hypot(dx,dz)||1e-3;
+  return clamp((dx*cos(yaw)+dz*sin(yaw))/dist,-1,1)*.85;
+}
+function play(name,p,gain=1){if(sound)sound.trigger(name,panOf(p),gain)}
+function touch(name){
+  changed=true;
+  if(name==='door'){pushDoor(x,z);play('hinge',[doorHinge[0]-.5,0,doorHinge[2]-.4])}
+  // Lifting the receiver: lean in to it for a couple of seconds while the line answers.
+  if(name==='handset'){lookAt(HANDSET,.22,2.2);play('handset',HANDSET)}
+  // The bar holds. The cold light under it swells and fades.
+  if(name==='barred'){play('latch',coldSeam);coldTried=0}
+  // Lean over the sketch and stay there until the viewer moves or reaches again.
+  if(name==='sketch')lookAt(sketchAt,.5,Infinity);
+}
+// What was drawn last, so a click or the cursor can be traced into the scene.
+let shown=null;
+function rayThrough(cx,cy){
+  const {eye,forward,fov:angle,aspect}=shown,f=Math.tan(angle/2);
+  const right=norm(cross(forward,Y)),up=cross(right,forward);
+  const u=(2*cx/innerWidth-1)*f*aspect,v=(1-2*cy/innerHeight)*f;
+  return [eye,norm(at(at(forward,right,u),up,v))];
+}
+// Reaching: a held look lets go; otherwise whatever is in reach along the ray answers.
+function reach(ray){
+  if(look&&look.t<look.hold){letGo();changed=true;return}
+  const name=ray&&reachFor(...ray);
+  if(name)touch(name);
+}
+let mouse=null,pointing=false,press=null;
 canvas.addEventListener('pointerdown',e=>{
   canvas.setPointerCapture(e.pointerId);
   touches.set(e.pointerId,[e.clientX,e.clientY]);
+  press=touches.size===1&&e.button===0?{id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp,far:0}:null;
+});
+canvas.addEventListener('pointerup',e=>{
+  if(press&&press.id===e.pointerId&&press.far<7&&e.timeStamp-press.at<450&&shown&&!still)
+    reach(rayThrough(e.clientX,e.clientY));
+  press=null;
 });
 canvas.addEventListener('pointermove',e=>{
+  if(e.pointerType==='mouse')mouse=[e.clientX,e.clientY];
+  if(press&&press.id===e.pointerId)press.far=max(press.far,hypot(e.clientX-press.x,e.clientY-press.y));
   if(!touches.has(e.pointerId))return;
+  if(press&&press.far<7)return;
   const next=[e.clientX,e.clientY],old=touches.get(e.pointerId);
   if(touches.size===1)pan(next[0]-old[0],next[1]-old[1]);
   else{
@@ -54,6 +148,8 @@ canvas.addEventListener('pointermove',e=>{
   touches.set(e.pointerId,next);
 });
 for(let evt of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,e=>touches.delete(e.pointerId));
+canvas.addEventListener('pointercancel',()=>{press=null});
+canvas.addEventListener('pointerleave',e=>{if(e.pointerType==='mouse')mouse=null});
 canvas.addEventListener('wheel',e=>{
   e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.035:.001),-.29,.29)));
 },{passive:false});
@@ -71,7 +167,8 @@ window.addEventListener('keydown',e=>{
   if(key.startsWith('arrow'))e.preventDefault();
   if(e.repeat)return;
   keys.add(key);
-  if(['1','2','3'].includes(key))selectView(+key-1);
+  if(['1','2','3','4'].includes(key))selectView(+key-1);
+  if(key==='e'&&shown&&!still)reach([shown.eye,shown.forward]);
   if(key==='h')help.hidden=!help.hidden;
   if(key==='p'){paused=!paused;changed=cut=true}
   if(key==='m'){
@@ -101,6 +198,7 @@ function frame(now){
   let side=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
   const walking=side!==0||forward!==0;
   if(walking){
+    letGo();
     const speed=dt*(keys.has('shift')?2.75:1.67)/hypot(side,forward);
     step(side*speed,forward*speed);
   }
@@ -119,9 +217,36 @@ function frame(now){
   // The director sees the same view the frame will draw, every frame, drawn or not.
   const aspect=innerWidth/innerHeight;
   const eye=[x,eyeHeight+(walking&&!paused?.018*sin(walk*9.84):0),z];
-  const forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)];
-  const viewAngle=min(1.88,2*Math.atan(Math.tan(fov/2)*max(1,.969/aspect)));
-  if(director.update({eye,forward:forwardDir,fov:viewAngle,aspect,zoom:fov,dt:paused?0:dt,cut}))changed=true;
+  let forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)],sight=fov;
+  // A closer look turns the view toward the thing and narrows it, on the real clock,
+  // so it still happens while the scene is paused.
+  if(look){
+    look.t+=dt;
+    const goal=look.t<look.hold?1:0;
+    look.w+=(goal-look.w)*(1-exp(-dt*4.5));
+    if(!goal&&look.w<.002)look=null;
+    else{
+      const w=look.w*look.w*(3-2*look.w);
+      forwardDir=norm(lerp(forwardDir,norm(sub(look.at,eye)),w));
+      sight=fov*(1-look.narrow*w);
+    }
+    changed=true;
+  }
+  // The cold light under the barred door: up in a moment, down over a couple of seconds.
+  if(coldTried>=0){
+    coldTried+=dt;
+    director.scene.coldPulse=(1-exp(-coldTried*14))*exp(-coldTried*1.7);
+    if(coldTried>4){coldTried=-1;director.scene.coldPulse=0}
+    changed=true;
+  }
+  const viewAngle=min(1.88,2*Math.atan(Math.tan(sight/2)*max(1,.969/aspect)));
+  shown={eye,forward:forwardDir,fov:viewAngle,aspect};
+  // The cursor shows a hand over anything within reach.
+  if(!still){
+    const over=!!mouse&&!touches.size&&!!reachFor(...rayThrough(...mouse));
+    if(over!==pointing){pointing=over;canvas.style.cursor=over?'pointer':''}
+  }
+  if(director.update({eye,forward:forwardDir,fov:viewAngle,aspect,zoom:sight,dt:paused?0:dt,cut}))changed=true;
   // Sound follows the director, so this frame's events (a tick, a creak) play now.
   if(sound)sound.update(listener(walking),dt);
   if(changed)subframe=0;

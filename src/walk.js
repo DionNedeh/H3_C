@@ -37,7 +37,9 @@ function segmentDistance(px,pz,ax,az,bx,bz){
   const dx=bx-ax,dz=bz-az,t=clamp(((px-ax)*dx+(pz-az)*dz)/(dx*dx+dz*dz||1));
   return hypot(px-ax-dx*t,pz-az-dz*t);
 }
-const doorSwing={angle:doorRest,open:doorRest+.86,length:1.11};
+// pushed is null while the door follows the viewer, or 'open' / 'rest' once they have
+// pushed it themselves; it holds there until they walk away from it.
+const doorSwing={angle:doorRest,open:doorRest+.86,length:1.11,pushed:null};
 function doorTip(angle){return [doorHinge[0]-cos(angle)*doorSwing.length,doorHinge[2]-sin(angle)*doorSwing.length]}
 // The posts of each fence, left and right, in order from the cabin outward.
 let fences=null;
@@ -69,13 +71,23 @@ function floorAt(x,z){
 }
 // The door swings wide while the viewer is close or inside, and back when they leave.
 // It never swings into them.
+const doorDistance=(x,z)=>hypot(x*.8,z-.2);
+function doorWants(x,z){
+  if(doorSwing.pushed)return doorSwing.pushed==='open'?doorSwing.open:doorRest;
+  return doorDistance(x,z)<1.6||z<-.1&&abs(x)<3.28?doorSwing.open:doorRest;
+}
+// A push sends the door the other way from where it was going: wide if it was settling
+// ajar, back to ajar if it was opening for them.
+function pushDoor(x,z){
+  doorSwing.pushed=doorWants(x,z)===doorSwing.open?'rest':'open';
+}
 function swingDoorToward(x,z,dt){
-  const near=hypot(x*.8,z-.2)<1.6||z<-.1&&abs(x)<3.28;
-  const want=near?doorSwing.open:doorRest;
+  if(doorSwing.pushed&&doorDistance(x,z)>2.8&&!(z<-.1&&abs(x)<3.28))doorSwing.pushed=null;
+  const want=doorWants(x,z);
   const next=doorSwing.angle+(want-doorSwing.angle)*(1-exp(-dt*3.2));
   if(abs(next-doorSwing.angle)<1e-5)return false;
   if(blocked(x,z,next)&&!blocked(x,z,doorSwing.angle))return false;
   doorSwing.angle=next;swingDoor(next);
   return true;
 }
-function restDoor(){doorSwing.angle=doorRest;swingDoor(doorRest)}
+function restDoor(){doorSwing.angle=doorRest;doorSwing.pushed=null;swingDoor(doorRest)}

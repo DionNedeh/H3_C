@@ -245,7 +245,7 @@ function dreadDirector(){
     events:[],watchingClock:false,seamNear:0,rockerSwing:0,
     // What the renderer needs each frame.
     scene:{figure:null,figureHead:null,figureOn:0,breath:[0,0,0,0],ring:[0,0,0,0],rainLag:0,stormFlow:1,
-      dustLag:0,lampDim:0,dread:0,presence:0,seamA:[...seamAAt,0],seamB:[...seamBAt,0],
+      dustLag:0,lampDim:0,coldPulse:0,dread:0,presence:0,seamA:[...seamAAt,0],seamB:[...seamBAt,0],
       bake:{lunar:0,porch:0,room:0}},
     update
   };

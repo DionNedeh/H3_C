@@ -1,6 +1,6 @@
 # The Cabin
 
-A boarded-up cabin in a forest on a rainy night, rendered in real time with WebGL 2.
+A boarded-up cabin in a forest on a rainy night, rendered in real time with WebGL 2. You can walk up the trail, go inside and look around.
 
 Everything in the scene is generated in code when the page loads: the geometry, textures, foliage, rain and the ambient sound. There are no 3D models, image textures, audio files or libraries. The whole thing ships as one self-contained `index.html`.
 
@@ -20,13 +20,18 @@ If WebGL 2 isn't available, the page says so instead of showing the scene.
 | `W` `A` `S` `D` or arrow keys | Walk |
 | `Shift` (while walking) | Walk faster |
 | Mouse wheel or pinch | Zoom |
-| `1` `2` `3` | Jump to one of three preset views |
+| `E`, or a click or tap without dragging | Reach for what's in front of you |
+| `1` `2` `3` `4` | Jump to one of four preset views (`4` is inside, by the hearth) |
 | `M` | Sound on / off |
 | `P` | Pause / resume |
 | `F` | Fullscreen |
 | `H` | Show / hide the controls overlay |
 
-You can walk the trail, climb the porch, go in through the front door (it swings open as you come near), walk around the room, and follow the clearing down the right side of the cabin. You can turn all the way round. The woods past the fence stay out of reach. Sound stays off until you press `M`. If your system asks for reduced motion, the scene starts paused; press `P` to start it.
+You can walk the trail, climb the porch, go in through the front door (it swings open as you come near), walk around the room, and follow the clearing down the right side of the cabin. You can turn all the way round. The woods past the fence stay out of reach.
+
+A few things answer when you reach for them from close by: the front door, the telephone, the barred door and the sketch on the table. There are no prompts; the cursor turns to a pointer when something is within reach. A closer look lets go when you walk, drag or zoom, or reach again.
+
+Sound stays off until you press `M`, and it's worth turning on. If your system asks for reduced motion, the scene starts paused; press `P` to start it.
 
 ### URL options
 
@@ -34,7 +39,7 @@ Add these to the end of the page address:
 
 | Option | Effect |
 | --- | --- |
-| `?view=2` | Start at preset view 1, 2 or 3. |
+| `?view=2` | Start at preset view 1, 2, 3 or 4. |
 | `?still` | Render one high-quality still frame instead of animating. Several jittered samples are averaged, with a slight depth of field. |
 | `?still&samples=24` | Sets the number of samples for a still (1–32, default 12). |
 
@@ -52,7 +57,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 - **Wind:** pine needles, grass and low plants sway.
 - **Image quality:** HDR render targets where the browser supports float colour buffers, and temporal accumulation with sub-pixel jitter for anti-aliasing. Resolution adapts automatically: it steps down if frames run slow and back up when there's headroom.
 - **Sound:** synthesised with the Web Audio API from filtered noise, low resonant tones and randomised, stereo-panned water drips. The rain dulls under the porch roof and inside the cabin, and footsteps change with the ground underfoot. The things in and around the cabin make their own small sounds, placed where they are. There are no recordings.
-- **Deterministic:** a seeded random-number generator builds the same forest on every load.
+- **Deterministic:** a seeded random-number generator builds the same forest on every load, and the preset views and still renders come out the same every time. What changes, changes as you explore.
 
 ## Project structure
 
@@ -72,8 +77,8 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `src/rain.js` | Rain, porch-drip and room dust shaders. |
 | `src/render.js` | The WebGL 2 renderer: render targets, shadow passes (including the table lamp's), the puddle and mirror reflection pass, the glass pass, temporal accumulation and rain. |
 | `src/sound.js` | The synthesised ambience: zone-filtered rain, interior room tone, footsteps, and the sounds that go with the dread director's changes. |
-| `src/walk.js` | Where you can walk, what you bump into, the floor height and the swinging front door. |
-| `src/main.js` | Preset views, input, walking, pause, adaptive resolution and the frame loop. |
+| `src/walk.js` | Where you can walk, what you bump into, the floor height and the front door, which swings open as you come near and when you push it. |
+| `src/main.js` | Preset views, input, walking, reaching for things (`E`, click or tap) and the closer look that goes with some of them, pause, adaptive resolution and the frame loop. |
 | `src/assemble.mjs` | The build script that produces `index.html`. |
 
 ## Editing and rebuilding
@@ -84,7 +89,7 @@ Edit the files in `src/`, then rebuild `index.html` from the repository root:
 node src/assemble.mjs
 ```
 
-This requires Node.js; it has been run with v24. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone.
+This requires Node.js; it has been run with v22 and v24. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone.
 
 A few things to keep in mind:
 

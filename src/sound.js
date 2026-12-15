@@ -110,7 +110,7 @@ function ambience(){
     }
   }
   // The severed handset still carries a line: mains hum, two faint detuned tones that
-  // never settle into a chord, and the hiss of a distant open room. Lifting it (phase 6)
+  // never settle into a chord, and the hiss of a distant open room. Lifting it (main.js)
   // raises the whole line through lift.
   const handset=spot(HANDSET,indoorVoices),lift=bus(1,handset.amp);
   drone(lift,[60],.05);drone(lift,[120],.012);
@@ -248,7 +248,7 @@ function ambience(){
     burst(out,t,.006,'highpass',3800,.7,.06*gain);
     burst(out,t+.004,.022,'bandpass',1200,4,.09*gain);
   };
-  // Lifting the receiver (phase 6 calls this): the line swells for two seconds while
+  // Lifting the receiver (main.js plays this when the telephone is reached for): the line swells for two seconds while
   // three clicks come down it, evenly, as if someone at the other end had been waiting.
   voices.handset=(t,pan,gain)=>{
     lift.gain.cancelScheduledValues(t);
@@ -256,7 +256,7 @@ function ambience(){
     lift.gain.setTargetAtTime(1,t+2,.45);
     for(let i=0;i<3;i++)voices.relay(t+.55+i*.14,pan,gain*1.4);
   };
-  // The bar on the sealed door rattling against its iron when tried (phase 6 calls this).
+  // The bar on the sealed door rattling against its iron when tried (main.js plays this).
   voices.latch=(t,pan,gain)=>{
     const out=panned(pan,indoorVoices);
     for(let i=0,s=t;i<4;i++,s+=.06+Math.random()*.05){
@@ -265,6 +265,14 @@ function ambience(){
       burst(out,s,.07,'bandpass',420,2.5,.16*g);
       thump(out,s,92,60,.09,.05*g);
     }
+  };
+  // The front door's iron hinges when it is pushed: a long dry complaint with a thinner
+  // squeal riding on it, and the leaf knocking softly as it settles.
+  voices.hinge=(t,pan,gain)=>{
+    const out=panned(pan),length=.8+Math.random()*.4;
+    groan(out,t,.04*gain,150+Math.random()*50,1050+Math.random()*300,length,11+Math.random()*6);
+    groan(out,t+.06,.016*gain,330+Math.random()*70,2300,length*.7,17);
+    thump(out,t+length,96,70,.1,.03*gain);
   };
   // Something shifting behind the barred door: one muffled hollow thump, then timber settling.
   voices.doorShift=(t,pan,gain)=>{
