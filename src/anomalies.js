@@ -157,8 +157,8 @@ function inverseRigid(m){
 // beside the lantern, seen only in the puddles, and in the doorway, seen only in the room's
 // mirror. Neither stands behind a pane.
 const watcherSpots={
-  WINDOW_1:{at:[-2.41,.8,-.52],yaw:0,pitch:0,roll:0,pane:1,draw:EVERY},
-  WINDOW_1_TILT:{at:[-2.41,.8,-.52],yaw:0,pitch:0,roll:-.19,pane:1,draw:EVERY},
+  WINDOW_1:{at:[-2.59,.8,-.52],yaw:0,pitch:0,roll:0,pane:1,draw:EVERY},
+  WINDOW_1_TILT:{at:[-2.59,.8,-.52],yaw:0,pitch:0,roll:-.19,pane:1,draw:EVERY},
   ATTIC_3:{at:[.25,3.65,-.62],yaw:0,pitch:.26,roll:0,pane:3,draw:EVERY},
   WINDOW_5:{at:[3.44,.8,-4.6],yaw:PI/2,pitch:0,roll:0,pane:5,draw:EVERY},
   REFLECTION_ONLY:{at:[-1.42,.827,.78],yaw:0,pitch:.12,roll:0,pane:0,draw:PUDDLE},

@@ -1,10 +1,16 @@
-# The Cabin
+# The Walls Grew Eyes
 
-A boarded-up cabin in a forest on a rainy night, rendered in real time with WebGL 2. You can walk up the trail, go inside and look around. The barred door at the back of the room opens, and behind it is somewhere else: the far side, a frozen, windless country a third of a kilometre deep, where the cabin is a burned ruin. Paths lead from the ruin to a broken spire in a ring of standing stones, a black lake with a boathouse, an empty village with every window lit, a birch wood above a ravine, and a railway halt where no train comes.
+*A Voelori horror experience*
+
+Follow the bats up the rain-soaked trail. Someone is watching from the left window. Once you step inside, the front door slams shut. Watch the boards above the mirror.
+
+One eye opens. Then another. When the room goes quiet, follow the cold light to the barred door. Beyond it, the rain has stopped and the cabin has burned to the ground. Paths lead to a broken spire in a ring of standing stones, a black lake with a boathouse, an empty village with every window lit, a birch wood above a ravine, and a railway halt where no train comes.
+
+**Flashing imagery** — There are two brief red and monochrome effects. [Play without flashes](index.html?noflash) or add `?noflash` to the page address. The system reduced-motion preference also disables both effects and starts the scene paused. Press **P** to begin.
 
 Everything in the scene is generated in code when the page loads: the geometry, textures, foliage, rain and the ambient sound. There are no 3D models, image textures, audio files or libraries. The whole thing ships as one self-contained `index.html`.
 
-![The cabin at night: lantern-lit porch, rain falling through the mist, and the windows reflected in a puddle on the trail](cabin-4k.png)
+![Bats circle above the roof as the cabin lights reflect in the rain](the-walls-grew-eyes.png)
 
 ## Running it
 
@@ -29,13 +35,13 @@ If WebGL 2 isn't available, the page says so instead of showing the scene.
 | `F` | Fullscreen |
 | `H` | Show / hide the controls overlay |
 
-You can walk the trail, climb the porch, go in through the front door (it swings open as you come near), walk around the room, and follow the clearing down the right side of the cabin. You can turn all the way round. The woods past the fence stay out of reach.
+The first mouse click captures the pointer. After that, aim at an object and press **E** or click when its prompt appears. On a touchscreen, tap the object. Try the front door, the severed telephone and the sketch on the table. Move, look away, zoom or reach again to end a closer look.
 
-The first click only captures the mouse, like a game; after that a click reaches for whatever is in the middle of the screen. Reach for the barred door and its bar lifts and the door swings open. Walk through it and down the steps onto the far side, and back again whenever you like: each side shows through the doorway from the other.
+The front door opens as you approach. Once inside, you can move freely while the eyes spread. After about 13 seconds, a small diamond points toward the back door. An arrow at the edge of the screen means you need to turn. Walk around the **right** side of the table, turn left and look at the bar. When **E  Lift the bar** appears, press **E** and give the door room to swing toward you. Walk down the steps to the far side.
 
-A few things answer when you reach for them from close by: the front door, the telephone, the barred door and the sketch on the table. There are no prompts, menus or crosshair. A closer look lets go when you walk, look away or zoom, or reach again.
+Once you cross, you can return through the ruin and leave by the front door. The clearing continues down the right side of the cabin. The woods past the fence stay out of reach.
 
-Sound stays off until you press `M`, and it's worth turning on. If your system asks for reduced motion, the scene starts paused; press `P` to start it.
+Sound starts off. Press **M** to hear the rain, wingbeats and the pulse inside the walls.
 
 ### Preset views
 
@@ -49,7 +55,7 @@ Sound stays off until you press `M`, and it's worth turning on. If your system a
 | `8` | The Hollow Village, on the entry lane: the green, its well and market cross, and the chapel tower |
 | `9` | The north bank of the ravine, at the foot of the footbridge, with its lantern lit over the far end |
 
-From views `5` to `9` you can walk anywhere on the far side, and back through the ruin's doorway into the room.
+Views `1` to `4` reset the cabin sequence. View `4` starts inside, facing the front window. Turn around to see the mirror. Views `5` to `9` are shortcuts for exploring the far side with the door already open.
 
 ### URL options
 
@@ -58,12 +64,16 @@ Add these to the end of the page address:
 | Option | Effect |
 | --- | --- |
 | `?view=2` | Start at preset view 1 to 9. |
+| `?noflash` | Skip both red flashes and keep the door timing and cues. |
 | `?still` | Render one high-quality still frame instead of animating. Several jittered samples are averaged, with a slight depth of field. |
 | `?still&samples=24` | Sets the number of samples for a still (1–32, default 12). |
 
 Options can be combined, for example `index.html?view=3&still&samples=32`. Still mode renders at the window's size in CSS pixels and ignores the display's pixel ratio.
 
 ## What's in the scene
+
+- Voelori’s [liquid eye](https://github.com/DionNedeh/voelori.online/blob/main/client/public/assets/hero-eye-700.webp) inspired the fluted irises, drops and brass charms. The wall eyes grow in waves, blink, follow the player and appear in the mirror. The same shape is drawn in ink on the sketch and worked into the door bar, lamps and standing stones.
+- A flock circles the roof. Some bats sleep through your approach. Others drop from beams and lamp arms and take flight. Watch the moon and its reflection after you pass the first standing stones.
 
 - **The cabin:** rubble footing and piers, open-riser porch steps with handrails, timber cladding and split gable boards, boarded and curtained windows, a split-cedar shake roof with an exposed truss, a chimney, a rusted downspout and a porch lantern.
 - **The room:** board-lined walls on studs, tie beams and rafters under the roof, a loft over the front with a ladder, and a stone hearth whose stack rises into the chimney. On the table are an oil lamp, an enamel mug and an ink sketch of the clearing. There's a wall clock, a wall telephone with its cord cut, a tarnished mirror, curtains that stir in the draught, a woodbox, and a barred door at the back with cold light under it, which opens onto the far side.
@@ -81,7 +91,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 - **Rain:** 18,200 instanced streaks in a single draw call, with 185 slower drips falling from the porch eave. The rain is depth-tested against the scene and lit by the lantern. Dust hangs in the air inside, caught by the lamp and the fire.
 - **Wind:** pine needles, grass and low plants sway.
 - **Image quality:** HDR render targets where the browser supports float colour buffers, and temporal accumulation with sub-pixel jitter for anti-aliasing. Resolution adapts automatically: it steps down if frames run slow and back up when there's headroom.
-- **Performance:** every pass draws its opaque surfaces twice, first for depth alone and then shaded where the depth matches, so each pixel is shaded once however much lies behind it, and the sky fills in last where nothing was drawn. The clearing's still geometry is indexed and cut into small pieces at load, and each pass draws only the pieces in its view: from the far side only what shows through the doorway, and in the puddle and mirror pass only what can show in the glass or the water. The far side's thousands of instanced things are sorted along a Z-order curve and walked as a quadtree each pass, so each kind draws once for each level of detail it shows at, and its terrain tiles go in one instanced draw. The Black Mere's mirror pass draws only what can show in the water, each thing at the detail its reflected line of sight calls for. At 1920 × 1080 the nine preset views take 133 to 416 draw calls a frame.
+- **Performance** — A depth pass identifies the nearest opaque surfaces before shading. The renderer culls the clearing in chunks, clips each reflection to the visible glass or water and limits portal views to what can show through the doorway. On the far side, a quadtree groups instances by distance and level of detail. The terrain tiles share an instanced draw.
 - **Sound:** synthesised with the Web Audio API from filtered noise, low resonant tones and randomised, stereo-panned water drips. The rain dulls under the porch roof and inside the cabin, and footsteps change with the ground underfoot. The things in and around the cabin make their own small sounds, placed where they are. The far side is nearly silent instead: a low moan like wind over far hills, steps that crunch on frost, knock on boards and stone and ring on the Mere's ice, ice ticking round the lake, the village bell, the creek under the ravine's ice, wires singing beside the line, the lamps' hiss and a train whistle very far off. The room is heard faintly through the doorway behind you. There are no recordings.
 - **Deterministic:** a seeded random-number generator builds the same forest on every load, and the preset views and still renders come out the same every time. What changes, changes as you explore.
 
@@ -90,7 +100,12 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | Path | Contents |
 | --- | --- |
 | `index.html` | The built, self-contained page. This is the file you open. |
-| `cabin-4k.png` | A 3840 × 2160 still render of the scene. |
+| `cabin-4k.png` | A 3840 × 2160 still of the original clearing before the Voelori changes. |
+| `the-walls-grew-eyes.png` | In-game capture of the opening view. |
+| `src/ritual.js` | Cabin timing, door permissions, the two exposures and interaction guidance. |
+| `src/voelori.js` | Procedural eye shaders, placement, votives, wax and brasswork. |
+| `src/bats.js` | Instanced bat mesh, flight paths and roosts. |
+| `tests/ritual.mjs` | Headless logic checks for the door sequence, movement, inputs and flash settings. |
 | `PLAN-FAR-SIDE.md` | The plan for the far side, in phases. |
 | `src/template.html` | Page shell: canvas, loading and error overlay, controls overlay, and the script load order. |
 | `src/geometry.js` | Seeded random numbers, vector and matrix helpers, material IDs and mesh builders (box, beam, tube and others). |
@@ -123,9 +138,14 @@ Edit the files in `src/`, then rebuild `index.html` from the repository root:
 
 ```sh
 node src/assemble.mjs
+node tests/ritual.mjs
 ```
 
 This requires Node.js; it has been run with v22 and v24, on Windows as well. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone. On the way in it drops comments and indentation from the scripts and from the shaders inside them; names and strings are left alone, and the script prints the built size. There is no longer a size cap (`PLAN-FAR-SIDE.md`, section 10), but everything stays procedural.
+
+The test runs the gameplay scripts in Node with rendering stubbed out. It checks the lock, pause, interaction ray, crossing in both directions, presets and flash timing. Visual and performance checks need a WebGL 2 browser.
+
+The wall eyes use one indexed draw per visible room pass, including the mirror. The bats share a mesh and one instanced draw in the main view when in range. The two exposures use the existing display shader after temporal accumulation, so they need no extra render target.
 
 A few things to keep in mind:
 

@@ -640,6 +640,21 @@ function spireRing(){
   spireStones.forEach(([deg,H,W,D,kind],i)=>aside(farSeed('spire stone '+i),()=>{
     const r=13.5+rnd(-.35,.35),t=deg*PI/180,x=S.x+r*cos(t),z=S.z+r*sin(t),g=farGround(x,z);
     const out=[cos(t),0,sin(t)],along=[-sin(t),0,cos(t)];
+    if(i<2)aside(6701+i,()=>{
+      // The first pair of stones wears the same sign as the burned lintel.
+      const h=g+H*.61;
+      const front=z+D*1.23;
+      votive([x,h,front],W*1.36,[.067,.28,.41]);
+      for(const s of [-1,1]){
+        const end=[x+s*W*.68,h,front];
+        wire([[x+s*.12,h+.53,z],end,[x+s*.12,h-.58,z]],.013,T.bronze);
+      }
+      for(let j=-3;j<=3;j++){
+        const a=x+j*.133,b=front+.04+rnd(0,.13);
+        taper(a,farGround(a,b),b,rnd(.1,.27),j%2?null:[.5,1.7,3.7]);
+      }
+      farLight([x,g+.38,front+.12],[.36,.62,1.09],2.35);
+    });
     const sh={H,W,D,seed:rnd(0,100),tilt:kind==='recumbent'?rnd(-.03,.03):rnd(-.32,.32),taper:kind==='recumbent'?.04:rnd(.08,.24),
       col:mul(pick([T.ring,T.ring,T.lichen]),rnd(.75,1.05))};
     if(kind==='fallen'){

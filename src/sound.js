@@ -176,6 +176,28 @@ function ambience(){
 
   // One-shot voices. Phase 5b registers the anomaly sounds through voice().
   const voices=Object.create(null);
+  voices.slam=(t,pan,gain)=>{
+    const out=panned(pan);
+    burst(out,t,.23,'lowpass',540,1.2,.18*gain);
+    thump(out,t,119,36,.45,.24*gain);
+    burst(out,t+.11,.1,'bandpass',1850,4,.08*gain);
+  };
+  voices.pulse=(t,pan,gain)=>{
+    const out=panned(pan);
+    thump(out,t,92,39,.36,.12*gain);
+    thump(out,t+.16,70,38,.21,.06*gain);
+    burst(out,t,.32,'bandpass',830,3,.026*gain);
+  };
+  voices.rupture=(t,pan,gain)=>{
+    const out=panned(pan);
+    burst(out,t,.35,'bandpass',430,1.5,.19*gain);
+    thump(out,t,164,28,.92,.22*gain);
+    groan(out,t,.052*gain,80,270,.78,5);
+  };
+  voices.flutter=(t,pan,gain)=>{
+    const out=panned(pan);
+    for(let i=0;i<6;i++)burst(out,t+i*.083,.08,'bandpass',1200+i*140,1,.045*gain);
+  };
   let surface='trail';
   voices.step=(t,pan,gain)=>{
     const out=panned(pan);

@@ -3,19 +3,37 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
-<title>The Cabin</title>
+<title>The Walls Grew Eyes · Voelori</title>
 <style>
 * {box-sizing:border-box}
 body {margin:0;background:#060c10;color:#adb8b9;font:14px/1.6 system-ui;overflow:hidden}
 canvas {width:100vw;height:100dvh;display:block;touch-action:none;cursor:pointer}
 #status {position:absolute;inset:0;display:grid;align-content:center;justify-content:center;white-space:pre-wrap;background:#060c10;overflow:auto;padding:6vmin}
 #help {position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);padding:18px 25px;background:#071011d9;text-align:center;letter-spacing:.05em;color:#ede2d0;width:max-content;max-width:92vw;pointer-events:none}
-#help[hidden],#status[hidden]{display:none}
+[hidden]{display:none!important}
+#opening,#prompt,#hint,#mark{position:fixed;pointer-events:none;color:#f3e6ce;text-shadow:0 1px 5px #000,0 0 12px #000;font-family:Georgia,serif}
+#opening{opacity:0;left:6vw;bottom:10vh;font-size:clamp(24px,3.5vw,64px);line-height:1.1;letter-spacing:.015em}
+#opening small{display:flex;align-items:center;gap:1em;margin-bottom:1em;font:normal clamp(10px,.86vw,14px) Georgia,serif;text-transform:uppercase;color:#e1b795;letter-spacing:.52em}
+#opening small:before{content:'';width:3.5em;height:1px;background:#b65146}
+#opening span{display:block;font:normal clamp(12px,1vw,16px) Georgia,serif;letter-spacing:.08em;color:#eadbc3;margin-top:1.2em}
+.arrive #opening{animation:title 8s both}
+@keyframes title{0%,100%{opacity:0}16%,68%{opacity:1}}
+#prompt,#hint{left:50%;transform:translateX(-50%);width:max-content;max-width:94vw;text-align:center;font-size:clamp(14px,1.1vw,19px);letter-spacing:.07em}
+#prompt{top:59%}#hint{bottom:10%;font-style:italic}
+kbd{display:inline-block;border:1px solid #dbbc97a6;border-radius:3px;padding:0 .45em;background:#110c0ac9;color:#f3dcb7;font:inherit;margin-right:.55em}
+#mark{width:12px;height:12px;filter:drop-shadow(0 0 4px #000)}
+#mark:before{content:'';display:block;width:8px;height:8px;transform:rotate(45deg);border:1px solid #f4d8ab;background:#54141fb0;box-shadow:0 0 9px #ff9d57}
+#mark.edge:before{border-width:2px 2px 0 0;background:none;box-shadow:none}
+@media(pointer:coarse){kbd{font-size:0}kbd:before{content:'Tap';font-size:14px;padding:0 6px}}
 </style>
 </head>
 <body>
 <canvas id="night" aria-label="The cabin at night. Click to look around with the mouse and press Escape to let go. Use WASD to walk, press E or click to reach for what is in front of you, and press H for controls."></canvas>
-<div id="status" role="status">Building the forest…</div>
+<div id="opening"><small>Voelori</small>The Walls Grew Eyes<span>WASD to walk &nbsp; · &nbsp; M for sound &nbsp; · &nbsp; H for controls</span></div>
+<div id="mark" hidden></div>
+<div id="prompt" hidden><kbd>E</kbd><span></span></div>
+<div id="hint" hidden></div>
+<div id="status" role="status">The Walls Grew Eyes · Voelori<br>Building the forest…</div>
 <div id="help" hidden>Click to look &nbsp;·&nbsp; Esc to let go &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Wheel to zoom<br>1 – 9 Views &nbsp;·&nbsp; E or click Inspect &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; H Hide</div>
 <script>
 const statusBox=document.getElementById('status');
@@ -40,11 +58,14 @@ window.addEventListener('error', e=>{
 <script src="anomalies.js"></script>
 <script src="lighting.js"></script>
 <script src="rain.js"></script>
+<script src="voelori.js"></script>
+<script src="bats.js"></script>
 <script src="render.js"></script>
 <script src="sound.js"></script>
 <script src="far-sound.js"></script>
 <script src="far-director.js"></script>
 <script src="walk.js"></script>
+<script src="ritual.js"></script>
 <script src="main.js"></script>
 </body>
 </html>
