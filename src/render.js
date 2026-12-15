@@ -143,8 +143,10 @@ function renderer(canvas){
   const castAt=a=>a.shadowModel||loadModel.get(a);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
   const room=target(1536,1024,true);
+  // Each bake turns the depth test on itself: a frame ends with it off, and with it off
+  // nothing is written to the depth buffer, so a map baked again later would come out empty.
   function bake(buf,vp){
-    bind(buf);
+    bind(buf);gl.enable(gl.DEPTH_TEST);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     useDepth({leaves,vp,clock:0,region:0,uModel:ident});
     solid.draw(gl);
@@ -154,7 +156,7 @@ function renderer(canvas){
   // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
   // matching lampVisibility in the scene shader.
   function bakeRoom(){
-    bind(room);gl.clear(gl.DEPTH_BUFFER_BIT);
+    bind(room);gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
     [X,mul(X,-1),Y,mul(Y,-1),Z,mul(Z,-1)].forEach((w,face)=>{
       const up=abs(w[1])>.5?Z:Y,u=norm(cross(up,w)),v=cross(w,u),L=tableLamp;
       const A=(roomFar+roomNear)/(roomFar-roomNear),B=-2*roomFar*roomNear/(roomFar-roomNear);

@@ -620,7 +620,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     shadowAt=center;
     shadowVP=product(ortho(66,50,1,900),view(at(center,farMoon,420),center));
     gl.bindFramebuffer(gl.FRAMEBUFFER,shadowMap.buffer);gl.viewport(0,0,shadowMap.w,shadowMap.h);
-    gl.clear(gl.DEPTH_BUFFER_BIT);
+    // Without the depth test nothing is written to the map, and the frame before left it off.
+    gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
     const planes=farFrustum(shadowVP),eye=at(center,farMoon,420);
     useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap,tile:[0,0,1,1],tileTexel:[0,0]});
     drawTiles(useFieldDepth,tiles(center,planes,.9,32));
