@@ -47,7 +47,8 @@ function renderer(canvas){
   const useScene=program(meshVS,sceneFS),useDepth=program(meshVS,depthFS),useSky=program(quadVS,skyFS);
   const useFinish=program(quadVS,finishFS),useSurface=program(quadVS,surfaceFS);
   const useDisplay=program(quadVS,displayFS);
-  const useRain=program(rainVS,rainFS);
+  const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
+  const useGlass=program(meshVS,glassFS);
   const drawQuad=()=>{gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3)};
   function validate(){
     const state=gl.checkFramebufferStatus(fb);
@@ -93,7 +94,7 @@ function renderer(canvas){
   const array=new Uint8Array(256*256*4);
   for(let i=0;i<array.length;i++)array[i]=floor(rnd(0,256));
   gl.texImage2D(tex2,0,gl.RGBA8,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,array);
-  const leaves=foliageMaps(gl);
+  const leaves=foliageMaps(gl),props=propAtlas(gl);
   const relief=texture(arr,gl.LINEAR_MIPMAP_LINEAR,gl.REPEAT);
   gl.texStorage3D(arr,11,gl.RGBA8,1024,1024,4);
   const surfaces=gl.createFramebuffer();
@@ -110,8 +111,8 @@ function renderer(canvas){
   const porchVP=product(perspective(2.498,1,.107,12),view(lamp,at(lamp,[0,-1,.56],1)));
   const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
   const porch=target(1536,1536,true);
-  cabin();forest();creepers();understory();
-  for(let group of [terrain,solid,plants,woods,pond])group.upload(gl);
+  cabin();forest();creepers();understory();aside(70117,interior);
+  for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   const moving=Object.values(actors),ident=turnAbout([0,0,0],0);
   for(const a of moving)a.stream.upload(gl);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
@@ -124,8 +125,24 @@ function renderer(canvas){
     // Moving parts cast their shadows where they stand at load: the door at rest.
     for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
   }
-  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,lunarShadow:lunar.depth,porchShadow:porch.depth,lightVP,porchVP};
+  // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
+  // matching lampVisibility in the scene shader.
+  const room=target(1536,1024,true);
+  bind(room);gl.clear(gl.DEPTH_BUFFER_BIT);
+  [X,mul(X,-1),Y,mul(Y,-1),Z,mul(Z,-1)].forEach((w,face)=>{
+    const up=abs(w[1])>.5?Z:Y,u=norm(cross(up,w)),v=cross(w,u),L=tableLamp;
+    const A=(roomFar+roomNear)/(roomFar-roomNear),B=-2*roomFar*roomNear/(roomFar-roomNear);
+    const rows=[mul(u,1/roomTan),mul(v,1/roomTan),mul(w,A),w],shift=[0,0,B,0];
+    const vp=new Float32Array(16);
+    rows.forEach((r,i)=>{vp[i]=r[0];vp[4+i]=r[1];vp[8+i]=r[2];vp[12+i]=shift[i]-dot(r,L)});
+    gl.viewport(face%3*512,floor(face/3)*512,512,512);
+    useDepth({leaves,vp,clock:0,uModel:ident});solid.draw(gl);
+    for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
+  });
+  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
+  // Reflection in the plane of the back-wall mirror.
+  const back=[1,0,0,0,0,1,0,0,0,0,-1,0,0,0,2*mirrorZ,1];
   function halton(i,b){
     let value=0,f=1;
     for(;i>0;i=floor(i/b)){f/=b;value+=f*(i%b)}
@@ -158,20 +175,29 @@ function renderer(canvas){
     const vp=product(proj,view(eye,add(eye,forward)));
     const rays=[...mul(right,f*aspect),...mul(up,f),...at(at(forward,right,proj[8]*f*aspect),up,proj[9]*f)];
     const fire=.976+.029*sin(clock*5.16)+.017*sin(clock*21.83)+.027*noise(4.5,clock*11.3);
-    const all={...base,vp,eye,clock,fire,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color};
+    const hearth=.82+.1*sin(clock*1.3)+.06*sin(clock*3.7+1)+.05*noise(2.1,clock*2.3);
+    // One reflection target serves both mirrors: the puddles outside, or the room's
+    // mirror while the viewer is in the room.
+    const inside=inRoom(eye[0],eye[2]);
+    const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1};
     function world(buf,params){
       bind(buf);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);useSky(params);drawQuad();gl.enable(gl.DEPTH_TEST);
       useScene(params);
       solid.draw(gl);
-      if(!params.reflected)terrain.draw(gl);
+      if(params.reflected!==1)terrain.draw(gl);
       plants.draw(gl);woods.draw(gl);
-      if(!params.reflected)pond.draw(gl);
+      if(params.reflected!==1)pond.draw(gl);
       for(const a of moving)if(params.reflected?a.drawInMirror:a.drawInMain){
         useScene({...params,uModel:a.model});a.stream.draw(gl);
       }
+      gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+      useGlass(params);glass.draw(gl);
+      gl.depthMask(true);gl.disable(gl.BLEND);
     }
-    world(mirror,{...all,reflected:1,mirrorMap:randomMap,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]});
+    const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
+      :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
+    world(mirror,{...all,...reflection,mirrorMap:randomMap,mirrorMode:0});
     world(main,all);
     bind(null);gl.disable(gl.DEPTH_TEST);
     gl.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
@@ -182,6 +208,10 @@ function renderer(canvas){
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     useRain({...all,depthMap:main.depth});
     gl.drawArraysInstanced(gl.TRIANGLES,0,6,36400);
+    if(hypot(eye[0],eye[2]+2.94)<8){
+      useDust({...all,depthMap:main.depth});
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6,650);
+    }
     gl.disable(gl.BLEND);
     [prev,next]=[next,prev];previous=vp;sample++;
   }

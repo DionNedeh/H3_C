@@ -186,9 +186,12 @@ function sash(p,w,h,side,id){
     bar(0,-b-.0525,-.046,w+.21,.105,.1,tar);
     for(let d of [-1,1])bar(d*(a+.0525),0,-.046,.105,h,.1,tar);
   });
-  // Window-specific UV offsets encode dirt, curtain and silhouette patterns.
+  // The pane is real glass now, with the room behind it. Its UV offset says which window
+  // it is, and its color is the warm haze its grime picks up from the lamplit room.
   const light=[null,[2.66,.848,.204],[1.46,.394,.081],[.381,.092,.023],[1.483,.427,.125],[.09,.11,.14],[.07,.09,.115]][id];
-  face(pt(-a,-b,.015),pt(a,-b,.015),pt(a,b,.015),pt(-a,b,.015),n,light,lit?WINDOW:GLASS,1,1,id*2,0);
+  batch=glass;
+  face(pt(-a,-b,.015),pt(a,-b,.015),pt(a,b,.015),pt(-a,b,.015),n,lit?light:[0,0,0],GLASS_PANE,1,1,id*2,0);
+  batch=solid;
   for(let d of [-1,1]){
     bar(d*(a+.058),0,.058,.11,h+.23,.083,mul(trim,.87));
     bar(0,d*(b+.057),.058,w+.25,.115,.107,mul(trim,.89));
