@@ -65,8 +65,8 @@ function guidance({eye,forward,fov,aspect},barredMoved){
       msg=far.door>.6?'Cross to the far side':'The bar is lifting';
     }else if(!action)msg='Find the barred door';
   }else if(sealed()&&touchables.door(eye,forward)<=REACH)msg='The door has sealed shut';
-  if(!msg&&!action&&t<viewNoticeUntil)msg='The far side  ·  Views 1 – 9 unlocked';
-  if(paused)msg='Paused  ·  P to resume';
+  if(!msg&&!action&&t<viewNoticeUntil)msg=touchInput.matches?'Views unlocked  ·  Tap Pause to choose':'The far side  ·  Views 1 – 9 unlocked';
+  if(paused)msg=touchInput.matches?'':'Paused  ·  P to resume';
   const hidden=!entered||!help.hidden;
   const hidePrompt=hidden||!action||paused,hideHint=hidden||!msg;
   if(promptBox.hidden!==hidePrompt)promptBox.hidden=hidePrompt;

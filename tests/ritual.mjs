@@ -12,12 +12,18 @@ function exercise(search,mode='full',systemReduce=false){
   const events={},window={addEventListener:(name,fn)=>events[name]=fn};
   const elements={},classes=new Set();
   const element=id=>elements[id]??={hidden:!['threshold','status'].includes(id),style:{},
-    classList:{toggle(name){if(classes.has(name))classes.delete(name);else classes.add(name)},
+    classList:{contains:name=>classes.has(name),toggle(name){if(classes.has(name))classes.delete(name);else classes.add(name)},
       add:name=>classes.add(name),remove:name=>classes.delete(name)},
-    lastElementChild:{style:{}},addEventListener(name,fn){this[name]=fn},focus(){},
+    getAttribute(name){return this[name]},setAttribute(name,value){this[name]=value},
+    open:false,showModal(){this.open=true},close(){this.open=false},
+    lastElementChild:{style:{}},addEventListener(name,fn){
+      const previous=this[name];
+      this[name]=previous?event=>{previous(event);fn(event)}:fn;
+    },focus(){},
     requestPointerLock(){},setPointerCapture(){},getBoundingClientRect(){return {left:1,top:1,width:96,height:96}}};
   const context={document:{getElementById:element,body:element('body'),addEventListener:(name,fn)=>events[name]=fn},window,URLSearchParams,location:{search},
-    matchMedia:()=>({matches:systemReduce}),performance,assert,events,innerWidth:1024,innerHeight:640,devicePixelRatio:1,
+    matchMedia:query=>({matches:query.includes('reduced-motion')&&systemReduce,addEventListener(name,fn){this[name]=fn}}),
+    performance,assert,events,innerWidth:1024,innerHeight:640,devicePixelRatio:1,
     mode,classes,
     frames:0,requestAnimationFrame(){context.frames++}};
   const source=scripts.map(file=>file==='render.js'?
@@ -44,6 +50,32 @@ function test(){
   key('i');assert(classes.has('clean'));
   key('h');assert(!classes.has('clean')&&!help.hidden);
   key('h');assert(help.hidden);
+  const mobile=mode==='gentle';
+  if(mobile){
+    touchInput.matches=true;touchInput.change();
+    assert.equal(button('reachKey').textContent,'Tap');
+    const pad=button('stride');
+    pad.pointerdown({pointerId:3,clientX:49,clientY:11});
+    assert(stickY>0);
+    button('pauseGame').click();advance(.2);
+    assert(paused&&pauseMenu.open&&viewChoice.hidden&&t===0);
+    assert(!stickY&&finger===null&&hint.hidden);
+    key('w');key('8');viewChoice.value='8';
+    button('resumeGame').click();
+    assert(!paused&&!pauseMenu.open&&!keys.size&&cam===cameras[0]);
+    key('p');assert(pauseMenu.open);
+    button('hideControls').click();assert(!paused&&classes.has('clean'));
+    const tap={pointerType:'touch',pointerId:7,button:0,clientX:52,clientY:85,timeStamp:100};
+    canvas.pointerdown(tap);canvas.pointerup(tap);
+    assert(!classes.has('clean')&&!touches.size);
+    key('h');assert(pauseMenu.open&&help.hidden);
+    pauseMenu.cancel({preventDefault(){}});
+    assert(!paused&&!pauseMenu.open);
+  }else{
+    key('p');advance(.05);
+    assert(paused&&!pauseMenu.open&&hint.textContent.includes('P to resume'));
+    key('p');
+  }
   if(forceNoFlash)return;
   function lockedViews(){
     const before=[x,z,yaw,pitch,region,ritual.age,far.door];
@@ -150,11 +182,17 @@ function test(){
   assert.equal(reachFor(shown.eye,shown.forward),'barred');
   assert(!promptBox.hidden);
   yaw=PI;advance(.05);assert(!mark.hidden);yaw=0;advance(.05);
-  key('e');advance(.1);key('e');advance(4);
+  if(mobile)promptBox.click();else key('e');
+  advance(.1);key('e');advance(4);
   assert.equal(far.door,1);
   lockedViews();
   go(-2.3,-6);assert.equal(region,1);assert(!sealed());
   assert(viewsUnlocked&&!viewKeys.hidden);
+  if(mobile){
+    advance(.05);assert(hint.textContent.includes('Tap Pause'));
+    button('pauseGame').click();assert(pauseMenu.open&&!viewChoice.hidden);
+    button('resumeGame').click();
+  }
   go(-2.3,-4.19);assert.equal(region,0);assert(canLift());
   advance(1);assert(doorSwing.angle>1);
   go(-2.3,-6);go(-2.3,-31);
@@ -167,7 +205,11 @@ function test(){
   assert.equal(motionX,0);assert.equal(motionY,0);
   key('1');assert(!sealed()&&!canLift());
   key('5');assert.equal(far.door,1);assert.equal(region,1);
+  if(mobile){
+    button('pauseGame').click();viewChoice.value='8';button('resumeGame').click();
+    assert(!paused&&!pauseMenu.open&&cam===cameras[7]&&region===1);
+  }
 }
 exercise('?view=9');exercise('?view=4','gentle');
 exercise('?noflash','gentle');exercise('','gentle',true);exercise('?still');
-console.log('Warning, flash choices, still mode, HUD, mouse, close-up, locked views, cabin, crossing and return passed.');
+console.log('Warning, flash choices, still mode, HUD, touch pause and views, mouse, close-up, locked views, cabin, crossing and return passed.');

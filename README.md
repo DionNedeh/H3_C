@@ -28,6 +28,10 @@ To publish a release, open **Actions â†’ Check and publish The Walls Grew Eyes â
 
 ### Controls
 
+On a touchscreen, drag the circle to walk, swipe to look and pinch to zoom. Tap an object or its **Tap** prompt to interact. The **Pause** button above the sound switch opens the gesture guide. Tap **Resume** to return to the game.
+
+The pause menu also offers **Fullscreen** when supported. **Hide controls** resumes play with the interface hidden. Tap the scene once to bring the controls back.
+
 | Input | Action |
 | --- | --- |
 | Click the scene | Capture the mouse; then move it to look around |
@@ -38,16 +42,16 @@ To publish a release, open **Actions â†’ Check and publish The Walls Grew Eyes â
 | `Shift` (while walking) | Walk faster |
 | Mouse wheel or pinch | Zoom |
 | `E`, a click while the mouse is captured, or a tap without dragging | Reach for what's in front of you (the middle of the screen) |
-| `1` to `9` | Jump to a preset view after crossing to the far side |
+| `1` to `9` or the view picker in the touch pause menu | Jump to a preset view after crossing to the far side |
 | `M` or the touchscreen sound button | Sound on / off |
-| `P` | Pause / resume |
-| `F` | Fullscreen |
+| `P` or the **Pause** and **Resume** buttons | Pause / resume |
+| `F` or **Fullscreen** in the touch pause menu | Toggle fullscreen where supported |
 | `H` | Show / hide the controls overlay |
 | `I` | Hide / restore the interface during play |
 
 The first mouse click captures the pointer. After that, aim at an object and press **E** or click when its prompt appears. On a touchscreen, tap the object. Try the front door, the severed telephone, the sketch and the leather journal on the table. Move, look away, zoom or reach again to end a closer look. Turning the mouse takes over from the direction you are looking.
 
-The front door opens as you approach. Once inside, you can move freely while the eyes spread. After about 13 seconds, a small diamond points toward the back door. An arrow at the edge of the screen means you need to turn. Walk around the **right** side of the table, turn left and look at the bar. When **E  Lift the bar** appears, press **E** and give the door room to swing toward you. Walk down the steps to the far side.
+The front door opens as you approach. Once inside, you can move freely while the eyes spread. After about 13 seconds, a small diamond points toward the back door. An arrow at the edge of the screen means you need to turn. Walk around the **right** side of the table, turn left and look at the bar. When **Lift the bar** appears, tap the prompt or press **E** and give the door room to swing toward you. Walk down the steps to the far side.
 
 Once you cross, you can return through the ruin and leave by the front door. The clearing continues down the right side of the cabin. The woods past the fence stay out of reach.
 
@@ -57,7 +61,7 @@ For a clean recording, press **I** after entering. This hides the opening tips, 
 
 ### Preset views
 
-Walk through the back doorway to unlock **1â€“9**. The keys appear in **H** when you reach the far side. They stay available when you return to the cabin or replay the sequence. Reloading starts a fresh visit on the trail. Old `?view=` links also start on the trail.
+Walk through the back doorway to unlock the nine views. On touchscreens, tap **Pause**, choose a destination from the view picker and tap **Resume**. On a keyboard, press **H** to see the shortcuts. Views stay available when you return to the cabin or replay the sequence. Reloading starts a fresh visit on the trail. Old `?view=` links also start on the trail.
 
 | Key | Where |
 | --- | --- |

@@ -2,6 +2,9 @@
 const canvas=document.getElementById('night'),options=new URLSearchParams(location.search);
 const help=document.getElementById('help');
 const viewKeys=document.getElementById('viewKeys');
+const touchInput=matchMedia('(pointer:coarse)');
+const pauseMenu=document.getElementById('pauseMenu'),viewChoice=document.getElementById('viewChoice');
+const fullScreenSwitch=document.getElementById('fullScreenSwitch');
 // Unlock once per page, independently of the ritual a preset can restart.
 let viewsUnlocked=false,viewNoticeUntil=0;
 const cameras=[
@@ -233,7 +236,7 @@ function captureDrag(target,id){
   }
 }
 stride.addEventListener('pointerdown',e=>{
-  if(!entered||finger!==null||!captureDrag(stride,e.pointerId))return;
+  if(!entered||paused||finger!==null||!captureDrag(stride,e.pointerId))return;
   finger=e.pointerId;moveStride(e);
 });
 stride.addEventListener('pointermove',moveStride);
@@ -281,8 +284,10 @@ canvas.addEventListener('pointerdown',e=>{
   press=touches.size===1&&e.button===0&&!(e.pointerType==='mouse'&&canLock)?{id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp,far:0}:null;
 });
 canvas.addEventListener('pointerup',e=>{
-  if(press&&press.id===e.pointerId&&press.far<7&&e.timeStamp-press.at<450&&shown&&!still)
-    reach(rayThrough(e.clientX,e.clientY));
+  if(press&&press.id===e.pointerId&&press.far<7&&e.timeStamp-press.at<450&&shown&&!still){
+    if(touchInput.matches&&document.body.classList.contains('clean'))document.body.classList.remove('clean');
+    else reach(rayThrough(e.clientX,e.clientY));
+  }
   press=null;
 });
 canvas.addEventListener('pointermove',e=>{
@@ -310,7 +315,7 @@ canvas.addEventListener('wheel',e=>{
   e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.035:.001),-.29,.29)));
 },{passive:false});
 function syncAudio(){
-  if(sound)sound.setAudible(audible&&!document.hidden);
+  if(sound)sound.setAudible(audible&&!document.hidden&&!pauseMenu.open);
 }
 function toggleAudio(){
   if(!entered||!window.AudioContext)return;
@@ -323,6 +328,54 @@ function toggleAudio(){
   audioSwitch.setAttribute('aria-pressed',String(audible));
 }
 audioSwitch.addEventListener('click',toggleAudio);
+function toggleFullscreen(){
+  if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});
+  else if(document.fullscreenEnabled)document.documentElement.requestFullscreen().catch(()=>{});
+}
+function fullscreenLabel(){
+  fullScreenSwitch.hidden=!document.fullscreenEnabled;
+  fullScreenSwitch.textContent=document.fullscreenElement?'Exit fullscreen':'Fullscreen';
+}
+document.addEventListener('fullscreenchange',fullscreenLabel);
+fullScreenSwitch.addEventListener('click',toggleFullscreen);
+// Pause also serves as the touch controls guide. A native dialog keeps focus
+// inside the menu and stops taps on its backdrop from reaching the scene.
+function setPaused(value){
+  if(!entered)return;
+  keys.clear();resetPointer();
+  paused=value;changed=cut=true;
+  if(paused&&touchInput.matches){
+    help.hidden=true;
+    viewChoice.hidden=!viewsUnlocked;viewChoice.value='';
+    fullscreenLabel();
+    pauseMenu.showModal();
+  }else if(pauseMenu.open)pauseMenu.close();
+  syncAudio();
+}
+document.getElementById('pauseGame').addEventListener('click',()=>setPaused(true));
+function resumeGame(){
+  if(viewChoice.value)selectView(Number(viewChoice.value)-1);
+  setPaused(false);
+}
+document.getElementById('resumeGame').addEventListener('click',resumeGame);
+pauseMenu.addEventListener('cancel',e=>{e.preventDefault();setPaused(false)});
+document.getElementById('hideControls').addEventListener('click',()=>{
+  document.body.classList.remove('arrive');
+  document.body.classList.add('clean');
+  resumeGame();
+});
+promptBox.addEventListener('click',()=>{if(shown)reach([shown.eye,shown.forward])});
+const keyboardLabel=canvas.getAttribute('aria-label');
+function inputLabels(){
+  const touch=touchInput.matches;
+  if(touch)help.hidden=true;
+  canvas.setAttribute('aria-label',touch?'The cabin at night. Swipe to look, drag the circle to walk, tap to interact. Tap Pause for controls.':keyboardLabel);
+  document.getElementById('reachKey').textContent=touch?'Tap':'E';
+  promptBox.tabIndex=touch?0:-1;
+  if(entered&&paused)setPaused(true);
+}
+inputLabels();
+touchInput.addEventListener('change',inputLabels);
 // What the sound engine hears each frame: where the viewer is, and what the director
 // knows and has just done.
 // On the far side the front's rain, roof and room fall silent (far: true).
@@ -332,22 +385,24 @@ const listener=walking=>({x,z,yaw,walk,walking,dread:director.dread,visits:direc
 window.addEventListener('keydown',e=>{
   if(!entered||e.ctrlKey||e.altKey||e.metaKey)return;
   const key=e.key.toLowerCase();
+  if(pauseMenu.open){
+    if(!e.repeat&&e.target!==viewChoice&&(key==='p'||key==='h'))setPaused(false);
+    return;
+  }
   if(key.startsWith('arrow'))e.preventDefault();
   if(e.repeat)return;
   keys.add(key);
   if(key>='1'&&key<='9'&&key.length===1)selectView(+key-1);
   if(key==='e'&&shown&&!still)reach([shown.eye,shown.forward]);
+  if(key==='h'&&touchInput.matches){setPaused(true);return}
   if(key==='h'||key==='i'){
     document.body.classList.remove('arrive');
     if(key==='h'){document.body.classList.remove('clean');help.hidden=!help.hidden}
     else{help.hidden=true;releaseStride();document.body.classList.toggle('clean')}
   }
-  if(key==='p'){paused=!paused;changed=cut=true}
+  if(key==='p')setPaused(!paused);
   if(key==='m')toggleAudio();
-  if(key==='f'){
-    if(document.fullscreenElement)document.exitFullscreen();
-    else if(document.fullscreenEnabled)document.documentElement.requestFullscreen().catch(()=>{});
-  }
+  if(key==='f')toggleFullscreen();
 });
 window.addEventListener('keyup',e=>keys.delete(e.key.toLowerCase()));
 window.addEventListener('blur',()=>{keys.clear();resetPointer()});
@@ -364,6 +419,7 @@ canvas.addEventListener('webglcontextrestored',()=>location.reload());
 function frame(now){
   const delta=max(.0001,(now-prevTime)/1000),dt=min(.071,delta);
   prevTime=now;
+  if(pauseMenu.open){requestAnimationFrame(frame);return}
   applyMotion();
   const forward=stickY+Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
   const side=stickX+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
