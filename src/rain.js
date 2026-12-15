@@ -10,6 +10,9 @@ uniform float rainClock,stormFlow;
 uniform vec3 eye,bulb;
 // The seam in the side clearing: streaks near it bend away round it.
 uniform vec4 seamA;
+// portalOpen is 1 while the barred door stands open and the viewer is in the room's side
+// of it: no streak falls in what shows through the doorway.
+uniform float portalOpen;
 out vec2 coord;
 out vec3 light;
 uint hash(uint x){
@@ -43,6 +46,13 @@ void main(){
     vec2 off=p.xz-seamA.xz;
     float r=length(off);
     if(r<.9&&abs(p.y-seamA.y)<1.6)p.xz+=off/max(r,.01)*seamA.w*.22*exp(-r*r/.09);
+  }
+  if(portalOpen>.5){
+    float a=eye.z+5.69,b=p.z+5.69;
+    if(a>0.&&b<0.){
+      vec3 h=mix(eye,p,a/(a-b));
+      if(h.x>-2.9&&h.x<-1.7&&h.y>.74&&h.y<3.02){gl_Position=vec4(2.,2.,2.,1.);return;}
+    }
   }
   float dist=distance(eye,p);
   vec4 from=vp*vec4(p,1.),to=vp*vec4(p+speed*(.012+.015*k)*max(stormFlow,.15),1.);

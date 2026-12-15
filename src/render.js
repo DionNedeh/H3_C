@@ -23,27 +23,38 @@ function renderer(canvas){
       const u=gl.getActiveUniform(prog,i);
       names[u.name]=[gl.getUniformLocation(prog,u.name),u.type];
     }
-    return values=>{
+    // Sets one plain value; false for a texture, which takes a slot.
+    function set(loc,type,val){
+      switch(type){
+        case gl.INT:gl.uniform1i(loc,val);break;
+        case gl.INT_VEC2:gl.uniform2iv(loc,val);break;
+        case gl.FLOAT:gl.uniform1f(loc,val);break;
+        case gl.FLOAT_VEC2:gl.uniform2fv(loc,val);break;
+        case gl.FLOAT_VEC3:gl.uniform3fv(loc,val);break;
+        case gl.FLOAT_VEC4:gl.uniform4fv(loc,val);break;
+        case gl.FLOAT_MAT3:gl.uniformMatrix3fv(loc,false,val);break;
+        case gl.FLOAT_MAT4:gl.uniformMatrix4fv(loc,false,val);break;
+        default:return false;
+      }
+      return true;
+    }
+    const use=values=>{
       gl.useProgram(prog);
       let slot=0;
       for(const [name,[loc,type]] of Object.entries(names)){
         const val=values[name];
         if(val===undefined)throw Error('Missing '+name);
-        switch(type){
-          case gl.INT:gl.uniform1i(loc,val);break;
-          case gl.FLOAT:gl.uniform1f(loc,val);break;
-          case gl.FLOAT_VEC2:gl.uniform2fv(loc,val);break;
-          case gl.FLOAT_VEC3:gl.uniform3fv(loc,val);break;
-          case gl.FLOAT_VEC4:gl.uniform4fv(loc,val);break;
-          case gl.FLOAT_MAT3:gl.uniformMatrix3fv(loc,false,val);break;
-          case gl.FLOAT_MAT4:gl.uniformMatrix4fv(loc,false,val);break;
-          default:
-            gl.activeTexture(gl.TEXTURE0+slot);
-            gl.bindTexture(type===gl.SAMPLER_2D_ARRAY?arr:tex2,val);
-            gl.uniform1i(loc,slot++);
+        if(!set(loc,type,val)){
+          gl.activeTexture(gl.TEXTURE0+slot);
+          gl.bindTexture(type===gl.SAMPLER_2D_ARRAY?arr:tex2,val);
+          gl.uniform1i(loc,slot++);
         }
       }
     };
+    // Changes only the plain values given, on the program already in use: the far side's
+    // terrain tiles each move the grid this way.
+    use.only=values=>{for(const name in values)if(names[name])set(...names[name],values[name])};
+    return use;
   }
   const useScene=program(meshVS,sceneFS),useDepth=program(meshVS,depthFS),useSky=program(quadVS,skyFS);
   const useFinish=program(quadVS,finishFS),useSurface=program(quadVS,surfaceFS);
@@ -118,10 +129,14 @@ function renderer(canvas){
   // The last of the plan, also each from its own seed: nail heads in the floor, the steam
   // off the mug and the seam in the side clearing.
   aside(40433,floorNails);aside(40501,mugVapor);aside(40613,seamRift);
+  // Everything behind the barred door (far.js), each area from a seed of its own.
+  aside(farSeed('far side'),farBuild);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
-  const moving=Object.values(actors),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
+  // The front's moving parts; the far side keeps its own.
+  const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
   const opaque=moving.filter(a=>!a.translucent),veils=moving.filter(a=>a.translucent);
   for(const a of moving)a.stream.upload(gl);
+  const farSide=farRenderer(gl,{program,target,texture,useDepth,leaves});
   // Moving parts cast their shadows where they stood at load (the door at rest), unless
   // the director has given one a shadowModel: the rocker and the stool, once turned.
   const loadModel=new Map(casting.map(a=>[a,a.model]));
@@ -131,10 +146,10 @@ function renderer(canvas){
   function bake(buf,vp){
     bind(buf);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    useDepth({leaves,vp,clock:0,uModel:ident});
+    useDepth({leaves,vp,clock:0,region:0,uModel:ident});
     solid.draw(gl);
     if(buf===lunar){terrain.draw(gl);plants.draw(gl);woods.draw(gl)}
-    for(const a of casting){useDepth({leaves,vp,clock:0,uModel:castAt(a)});a.stream.draw(gl)}
+    for(const a of casting){useDepth({leaves,vp,clock:0,region:0,uModel:castAt(a)});a.stream.draw(gl)}
   }
   // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
   // matching lampVisibility in the scene shader.
@@ -147,8 +162,8 @@ function renderer(canvas){
       const vp=new Float32Array(16);
       rows.forEach((r,i)=>{vp[i]=r[0];vp[4+i]=r[1];vp[8+i]=r[2];vp[12+i]=shift[i]-dot(r,L)});
       gl.viewport(face%3*512,floor(face/3)*512,512,512);
-      useDepth({leaves,vp,clock:0,uModel:ident});solid.draw(gl);
-      for(const a of casting){useDepth({leaves,vp,clock:0,uModel:castAt(a)});a.stream.draw(gl)}
+      useDepth({leaves,vp,clock:0,region:0,uModel:ident});solid.draw(gl);
+      for(const a of casting){useDepth({leaves,vp,clock:0,region:0,uModel:castAt(a)});a.stream.draw(gl)}
     });
   }
   const bakers={lunar:()=>bake(lunar,lightVP),porch:()=>bake(porch,porchVP),room:bakeRoom};
@@ -182,7 +197,12 @@ function renderer(canvas){
     let eye=cam.eye;
     const forward=norm(sub(cam.focus,eye)),right=norm(cross(forward,Y)),up=cross(right,forward),f=Math.tan(cam.fov*.5);
     if(reset)sample=0;
-    const proj=perspective(cam.fov,aspect),j=sample%32+1;
+    // Which side of the barred door the viewer is on, and whether the open doorway faces
+    // them. The far side's longer views need the far plane moved out to 700 m.
+    const side=far.region,portalOpen=far.door>0&&(side===0?eye[2]>PORTAL.z:eye[2]<PORTAL.z)?1:0;
+    const showFar=side===1||portalOpen===1,showFront=side===0||portalOpen===1;
+    const near=side===1?.08:.055,farPlane=showFar?700:135;
+    const proj=perspective(cam.fov,aspect,near,farPlane),j=sample%32+1;
     proj[8]=(2*halton(j,2)-1)/w;proj[9]=(2*halton(j,3)-1)/h;
     if(frozen){
       // Distributed aperture samples keep the facade sharp in still photographs.
@@ -198,32 +218,53 @@ function renderer(canvas){
     const hearth=.82+.1*sin(clock*1.3)+.06*sin(clock*3.7+1)+.05*noise(2.1,clock*2.3);
     // One reflection target serves both mirrors: the puddles outside, or the room's
     // mirror while the viewer is in the room.
-    const inside=inRoom(eye[0],eye[2]);
-    const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1,
+    const inside=side===0&&inRoom(eye[0],eye[2]);
+    const farWater=side===1&&far.waterLevel!==null;
+    const all={...base,...farSide.uniforms(eye,porch.depth),vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
+      mirrorMap:mirror.color,mirrorMode:farWater?3:inside?2:1,mirrorLevel:0,region:0,side,portalOpen,
+      depthK:showFar?[near*farPlane,farPlane,farPlane-near]:[7.425,135,134.945],depthScale:showFar?.0074*135/farPlane:.0074,
       figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
       rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,
       dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse};
     // A shadow map is drawn again when the director has moved something it holds.
     for(const k in bakers)if(scene.bake[k]!==baked[k]){bakers[k]();baked[k]=scene.bake[k]}
-    function world(buf,params){
+    // show says which sides to draw: the front, the far side, and the planes that limit the
+    // far side to what can be seen (from the front, only what shows through the doorway).
+    function world(buf,params,show){
       bind(buf);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);useSky(params);drawQuad();gl.enable(gl.DEPTH_TEST);
-      useScene(params);
-      solid.draw(gl);
-      if(params.reflected!==1)terrain.draw(gl);
-      plants.draw(gl);woods.draw(gl);
-      if(params.reflected!==1)pond.draw(gl);
       const r=params.reflected;
-      for(const a of opaque)if(shows(a,r)){useScene({...params,uModel:placed(a,r)});a.stream.draw(gl)}
+      if(show.front){
+        useScene(params);
+        solid.draw(gl);
+        if(params.reflected!==1)terrain.draw(gl);
+        plants.draw(gl);woods.draw(gl);
+        if(params.reflected!==1)pond.draw(gl);
+        for(const a of opaque)if(shows(a,r)){useScene({...params,uModel:placed(a,r)});a.stream.draw(gl)}
+      }
+      if(show.far)farSide.drawOpaque(useScene,params,show.planes);
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
-      useGlass(params);glass.draw(gl);
-      for(const a of veils)if(shows(a,r)){usePresence({...params,uModel:placed(a,r)});a.stream.draw(gl)}
+      if(show.far&&params.side===0)farSide.drawGlass(useGlass,params,show.planes);
+      if(show.front){
+        useGlass(params);glass.draw(gl);
+        for(const a of veils)if(shows(a,r)){usePresence({...params,uModel:placed(a,r)});a.stream.draw(gl)}
+      }
+      if(show.far&&params.side===1)farSide.drawGlass(useGlass,params,show.planes);
       gl.depthMask(true);gl.disable(gl.BLEND);
     }
-    const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
-      :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
-    world(mirror,{...all,...reflection,mirrorMap:randomMap,mirrorMode:0});
-    world(main,all);
+    if(showFar)farSide.follow(eye,forward,side);
+    if(farWater){
+      // The far side's still water, flipped about its surface.
+      const L=far.waterLevel,flipL=[1,0,0,0,0,-1,0,0,0,0,1,0,0,2*L,0,1],rvp=product(vp,flipL);
+      world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},
+        {front:false,far:true,planes:farFrustum(rvp)});
+    }else if(side===0){
+      const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
+        :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
+      world(mirror,{...all,...reflection,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:true,far:false});
+    }
+    const planes=showFar?[...farFrustum(vp),...(side===0?farThroughDoor(eye):[])]:null;
+    world(main,all,{front:showFront,far:showFar,planes});
     bind(null);gl.disable(gl.DEPTH_TEST);
     gl.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
     bind(next);
@@ -231,9 +272,11 @@ function renderer(canvas){
     useFinish({...all,frame:main.color,depthMap:main.depth,history:prev.color,previous:previous||vp,settle});drawQuad();
     bind(null);useDisplay({resolved:next.color});drawQuad();
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
-    useRain({...all,depthMap:main.depth});
-    gl.drawArraysInstanced(gl.TRIANGLES,0,6,36400);
-    if(hypot(eye[0],eye[2]+2.94)<8){
+    if(side===0){
+      useRain({...all,depthMap:main.depth});
+      gl.drawArraysInstanced(gl.TRIANGLES,0,6,36400);
+    }
+    if(side===0&&hypot(eye[0],eye[2]+2.94)<8){
       useDust({...all,depthMap:main.depth});
       gl.drawArraysInstanced(gl.TRIANGLES,0,6,650);
     }

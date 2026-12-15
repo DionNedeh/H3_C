@@ -7,17 +7,16 @@
 <style>
 * {box-sizing:border-box}
 body {margin:0;background:#060c10;color:#adb8b9;font:14px/1.6 system-ui;overflow:hidden}
-canvas {width:100vw;height:100dvh;display:block;touch-action:none;cursor:grab}
-canvas:active {cursor:grabbing}
+canvas {width:100vw;height:100dvh;display:block;touch-action:none;cursor:pointer}
 #status {position:absolute;inset:0;display:grid;align-content:center;justify-content:center;white-space:pre-wrap;background:#060c10;overflow:auto;padding:6vmin}
 #help {position:fixed;bottom:5vh;left:50%;transform:translateX(-50%);padding:18px 25px;background:#071011d9;text-align:center;letter-spacing:.05em;color:#ede2d0;width:max-content;max-width:92vw;pointer-events:none}
 #help[hidden],#status[hidden]{display:none}
 </style>
 </head>
 <body>
-<canvas id="night" aria-label="The cabin at night. Drag to look, use WASD to walk, press E to reach for what is in front of you, and press H for controls."></canvas>
+<canvas id="night" aria-label="The cabin at night. Click to look around with the mouse and press Escape to let go. Use WASD to walk, press E or click to reach for what is in front of you, and press H for controls."></canvas>
 <div id="status" role="status">Building the forest…</div>
-<div id="help" hidden>Drag to look &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Wheel to zoom<br>1 – 4 Views &nbsp;·&nbsp; E Inspect &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; H Hide</div>
+<div id="help" hidden>Click to look &nbsp;·&nbsp; Esc to let go &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Wheel to zoom<br>1 – 6 Views &nbsp;·&nbsp; E or click Inspect &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; H Hide</div>
 <script>
 const statusBox=document.getElementById('status');
 window.addEventListener('error', e=>{
@@ -30,12 +29,21 @@ window.addEventListener('error', e=>{
 <script src="interior.js"></script>
 <script src="forest.js"></script>
 <script src="details.js"></script>
+<script src="far.js"></script>
+<script src="far-ruin.js"></script>
+<script src="far-spire.js"></script>
+<script src="far-mere.js"></script>
+<script src="far-village.js"></script>
+<script src="far-wood.js"></script>
+<script src="far-rail.js"></script>
 <script src="maps.js"></script>
 <script src="anomalies.js"></script>
 <script src="lighting.js"></script>
 <script src="rain.js"></script>
 <script src="render.js"></script>
 <script src="sound.js"></script>
+<script src="far-sound.js"></script>
+<script src="far-director.js"></script>
 <script src="walk.js"></script>
 <script src="main.js"></script>
 </body>
