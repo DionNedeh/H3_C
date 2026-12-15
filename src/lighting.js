@@ -276,10 +276,15 @@ vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,bool v
     vec3 dead=mix(vec3(.07,.064,.05),vec3(.125,.11,.08),grain)*(.8+.4*fine);
     albedo=dead*(.6+.8*albedo/max(.001,dot(albedo,vec3(.333))));
     albedo=mix(albedo,vec3(.05,.048,.047)*(.65+.7*fine),k.g);
-    albedo=mix(albedo,vec3(.13,.13,.138)*(.7+.6*fine),k.b);
+    // Bare rock: on the steep hill faces it shows in dark bands and seams, with rime caught
+    // on whatever ledges lean back toward the sky.
+    float steep=1.-smoothstep(.55,.9,n.y),strata=fb(vec2(P.y*.42+fb(P.xz*.06)*2.,(P.x-P.z)*.035));
+    vec3 rock=vec3(.13,.13,.138)*(.7+.6*fine)*mix(1.,.35+.9*strata*strata,steep);
+    albedo=mix(albedo,rock,k.b);
     albedo=mix(albedo,vec3(.036,.031,.027)*(.8+.4*fine),k.a);
     spec+=.1*k.a;gloss=mix(gloss,36.,k.a);
     frost=k.r*(1.-.6*k.a)*(1.-.7*k.g);
+    frost=max(frost,k.b*steep*smoothstep(.62,.8,fb(vec2(P.y*.9,(P.x+P.z)*.08)+grain*.3))*.55);
   }
   if(!roomed&&mat!=3)frost=max(frost,smoothstep(.3,.95,n.y)*(.2+.8*fb(P.xz*3.7+P.y*2.))*(mat==26?.45:.75));
   float snow=smoothstep(.55,.95,frost);

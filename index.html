@@ -245,7 +245,7 @@ function farNoise(x,z){const i=floor(x),j=floor(z),fx=x-i,fz=z-j,u=fx*fx*(3-2*fx
 function farFbm(x,z,octaves=5){let sum=0,amp=.5,f=1;for(let k=0;k<octaves;k++){sum+=amp*farNoise(x*f+k*17.3,z*f-k*9.1);f*=2.03;amp*=.5}
 return sum;}
 function farSeed(name){let h=2166136261;for(const ch of name)h=Math.imul(h^ch.charCodeAt(0),16777619);return h>>>0;}
-function farBase(x,z){let h=(farFbm(x*.011,z*.011,4)-.5)*8+(farFbm(x*.043,z*.043,3)-.5)*1.6+(farFbm(x*.19,z*.19,2)-.5)*.25;h-=smooth(-20,-260,z)*3;const rim=max(smooth(132,200,abs(x)),smooth(-292,-372,z),smooth(30,80,z));const ridge=farFbm(x*.0065+11,z*.0065-4,4);h+=rim*rim*(26+44*ridge)+rim*(farFbm(x*.03,z*.03,3)-.5)*9;return h;}
+function farBase(x,z){let h=(farFbm(x*.011,z*.011,4)-.5)*8+(farFbm(x*.043,z*.043,3)-.5)*1.6+(farFbm(x*.19,z*.19,2)-.5)*.25;h-=smooth(-20,-260,z)*3;const rim=max(smooth(132,200,abs(x)),smooth(-292,-372,z),smooth(30,80,z));const ridge=farFbm(x*.0065+11,z*.0065-4,4),peaks=smooth(.35,.72,farFbm(x*.013-5,z*.013+7,3));h+=rim*rim*(14+34*ridge+46*peaks)+rim*(farFbm(x*.03,z*.03,3)-.5)*9;return h;}
 function farArea(name,{shape,build}={}){far.areas.push({name,shape,build})}
 function farKit(lods,{shadow=true}={}){const kit={lods:lods.map(([build,until=Infinity])=>({build,until})),shadow,places:[],index:far.kits.length};far.kits.push(kit);return kit;}
 function farPlace(kit,x,z,{y,turn=0,scale=1,lean=[0,0]}={}){if(y===undefined)y=farGround(x,z);const[sx,sy,sz]=typeof scale==='number'?[scale,scale,scale]:scale;const ct=cos(turn),st=sin(turn),ca=cos(lean[0]),sa=sin(lean[0]),cb=cos(lean[1]),sb=sin(lean[1]);const lz=[[ca,-sa,0],[sa,ca,0],[0,0,1]],lx=[[1,0,0],[0,cb,-sb],[0,sb,cb]];const ry=[[ct,0,-st],[0,1,0],[st,0,ct]];const m3=(a,b)=>a.map((row,i)=>row.map((_,j)=>a[i][0]*b[0][j]+a[i][1]*b[1][j]+a[i][2]*b[2][j]));const r=m3(ry,m3(lx,lz));const rows=new Float32Array([r[0][0]*sx,r[0][1]*sy,r[0][2]*sz,x,r[1][0]*sx,r[1][1]*sy,r[1][2]*sz,y,r[2][0]*sx,r[2][1]*sy,r[2][2]*sz,z]);kit.places.push({x,y,z,rows,size:max(sx,sy,sz)});}
@@ -269,7 +269,7 @@ return sum/count;});farAlong(dense,width*.5+2,(k,x,z,d,t)=>{const seg=t*(dense.l
 vertex(p,n,u,v,c,m){this.pending.push([[p[0],p[1],p[2]],n,u,v,c,m]);if(this.pending.length<3)return;const tri=this.pending;this.pending=[];const cx=(tri[0][0][0]+tri[1][0][0]+tri[2][0][0])/3,cz=(tri[0][0][2]+tri[1][0][2]+tri[2][0][2])/3;const key=floor(cx/this.size)+','+floor(cz/this.size);let cell=this.cells.get(key);if(!cell)this.cells.set(key,cell={stream:new Stream(),lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});for(const[q,n2,u2,v2,c2,m2]of tri){cell.stream.vertex(q,n2,u2,v2,c2,m2);for(let a=0;a<3;a++){cell.lo[a]=min(cell.lo[a],q[a]);cell.hi[a]=max(cell.hi[a],q[a])}}}}
 class BoundStream extends Stream{constructor(){super();this.lo=[Infinity,Infinity,Infinity];this.hi=[-Infinity,-Infinity,-Infinity]}
 vertex(p,n,u,v,c,m){super.vertex(p,n,u,v,c,m);for(let a=0;a<3;a++){this.lo[a]=min(this.lo[a],p[a]);this.hi[a]=max(this.hi[a],p[a])}}}
-function farBuild(){const n=FIELD.n,H=far.height=new Float32Array(n*n),C=far.cover=new Uint8Array(n*n*4);for(let j=0;j<n;j++)for(let i=0;i<n;i++)H[j*n+i]=farBase(FIELD.x0+i*FIELD.step,FIELD.z0+j*FIELD.step);for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=FIELD.x0+i*FIELD.step,z=FIELD.z0+j*FIELD.step;const drift=farFbm(x*.07+3,z*.07-8,3),hollow=clamp((farFbm(x*.011,z*.011,4)-.5)*-3+.2);C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift)+.35*hollow,0,.62));}
+function farBuild(){const n=FIELD.n,H=far.height=new Float32Array(n*n),C=far.cover=new Uint8Array(n*n*4);for(let j=0;j<n;j++)for(let i=0;i<n;i++)H[j*n+i]=farBase(FIELD.x0+i*FIELD.step,FIELD.z0+j*FIELD.step);for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=FIELD.x0+i*FIELD.step,z=FIELD.z0+j*FIELD.step;const drift=farFbm(x*.07+3,z*.07-8,3),hollow=clamp((farFbm(x*.011,z*.011,4)-.5)*-3+.2);const il=max(i-1,0),ir=min(i+1,n-1),jd=max(j-1,0),ju=min(j+1,n-1);const slope=hypot((H[j*n+ir]-H[j*n+il])/((ir-il)*FIELD.step),(H[ju*n+i]-H[jd*n+i])/((ju-jd)*FIELD.step));const bare=smooth(.5,1.05,slope+(farFbm(x*.05-6,z*.05+2,3)-.5)*.7);C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift)+.35*hollow,0,.62)*(1-.85*bare));C[(j*n+i)*4+2]=floor(255*.9*bare);}
 for(const area of far.areas)if(area.shape)aside(farSeed(area.name),()=>area.shape(field));far.tiles=new FarTiles(32);far.glassTiles=new FarTiles(32);const saved=batch;for(const area of far.areas)if(area.build){batch=far.tiles;aside(farSeed(area.name+'/build'),area.build)}
 for(const kit of far.kits){kit.lods.forEach((lod,i)=>{lod.stream=batch=new BoundStream();aside(farSeed('kit'+kit.index),()=>lod.build(i));});const{lo,hi}=kit.lods[0].stream;kit.reach=max(hypot(lo[0],lo[2]),hypot(hi[0],hi[2]),hypot(lo[0],hi[2]),hypot(hi[0],lo[2]));kit.low=lo[1];kit.high=hi[1];}
 batch=saved;far.grid=new Map();const put=(item,[x0,x1,z0,z1])=>{for(let i=floor(x0/8);i<=floor(x1/8);i++)for(let j=floor(z0/8);j<=floor(z1/8);j++){const key=i+','+j;if(!far.grid.has(key))far.grid.set(key,{colliders:[],floors:[]});far.grid.get(key)[item.fn?'floors':'colliders'].push(item);}};for(const c of far.colliders)put(c,c.box);far.wideFloors=[];for(const f of far.floors){const b=f.bounds;if(b&&(b[1]-b[0])*(b[3]-b[2])<160000)put(f,b);else far.wideFloors.push(f);}
@@ -813,10 +813,13 @@ float grain=fb(P.xz*1.7),fine=fb(P.xz*8.3+3.);
 vec3 dead=mix(vec3(.07,.064,.05),vec3(.125,.11,.08),grain)*(.8+.4*fine);
 albedo=dead*(.6+.8*albedo/max(.001,dot(albedo,vec3(.333))));
 albedo=mix(albedo,vec3(.05,.048,.047)*(.65+.7*fine),k.g);
-albedo=mix(albedo,vec3(.13,.13,.138)*(.7+.6*fine),k.b);
+float steep=1.-smoothstep(.55,.9,n.y),strata=fb(vec2(P.y*.42+fb(P.xz*.06)*2.,(P.x-P.z)*.035));
+vec3 rock=vec3(.13,.13,.138)*(.7+.6*fine)*mix(1.,.35+.9*strata*strata,steep);
+albedo=mix(albedo,rock,k.b);
 albedo=mix(albedo,vec3(.036,.031,.027)*(.8+.4*fine),k.a);
 spec+=.1*k.a;gloss=mix(gloss,36.,k.a);
 frost=k.r*(1.-.6*k.a)*(1.-.7*k.g);
+frost=max(frost,k.b*steep*smoothstep(.62,.8,fb(vec2(P.y*.9,(P.x+P.z)*.08)+grain*.3))*.55);
 }
 if(!roomed&&mat!=3)frost=max(frost,smoothstep(.3,.95,n.y)*(.2+.8*fb(P.xz*3.7+P.y*2.))*(mat==26?.45:.75));
 float snow=smoothstep(.55,.95,frost);

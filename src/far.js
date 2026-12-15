@@ -57,8 +57,10 @@ function farBase(x,z){
   // The land falls away gently southward, toward the ravine and the line.
   h-=smooth(-20,-260,z)*3;
   const rim=max(smooth(132,200,abs(x)),smooth(-292,-372,z),smooth(30,80,z));
-  const ridge=farFbm(x*.0065+11,z*.0065-4,4);
-  h+=rim*rim*(26+44*ridge)+rim*(farFbm(x*.03,z*.03,3)-.5)*9;
+  // The crest rises and dips along its length, in shoulders and a few peaks, so the skyline
+  // is never a level line.
+  const ridge=farFbm(x*.0065+11,z*.0065-4,4),peaks=smooth(.35,.72,farFbm(x*.013-5,z*.013+7,3));
+  h+=rim*rim*(14+34*ridge+46*peaks)+rim*(farFbm(x*.03,z*.03,3)-.5)*9;
   return h;
 }
 
@@ -250,7 +252,12 @@ function farBuild(){
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const x=FIELD.x0+i*FIELD.step,z=FIELD.z0+j*FIELD.step;
     const drift=farFbm(x*.07+3,z*.07-8,3),hollow=clamp((farFbm(x*.011,z*.011,4)-.5)*-3+.2);
-    C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift)+.35*hollow,0,.62));
+    // Frost will not lie on the steep faces of the hills; bare rock shows there instead.
+    const il=max(i-1,0),ir=min(i+1,n-1),jd=max(j-1,0),ju=min(j+1,n-1);
+    const slope=hypot((H[j*n+ir]-H[j*n+il])/((ir-il)*FIELD.step),(H[ju*n+i]-H[jd*n+i])/((ju-jd)*FIELD.step));
+    const bare=smooth(.5,1.05,slope+(farFbm(x*.05-6,z*.05+2,3)-.5)*.7);
+    C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift)+.35*hollow,0,.62)*(1-.85*bare));
+    C[(j*n+i)*4+2]=floor(255*.9*bare);
   }
   for(const area of far.areas)if(area.shape)aside(farSeed(area.name),()=>area.shape(field));
   far.tiles=new FarTiles(32);far.glassTiles=new FarTiles(32);
