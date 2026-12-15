@@ -1,6 +1,8 @@
 // Run with node src/assemble.mjs after editing the sources.
 // The resulting index.html needs only a local WebGL 2 browser.
 import {readFileSync,writeFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {resolve} from 'node:path';
 const source=name=>readFileSync(new URL(name,import.meta.url),'utf8');
 
 // The sources keep their comments and indentation; the page is built without them, which
@@ -106,7 +108,9 @@ export function build(){
   if(!count||/(src|href)\s*=|https?:\/\/|fetch\s*\(/i.test(page.replace(/<script>[^]*?<\/script>/g,'')))throw Error('Check standalone HTML');
   return {page,count};
 }
-if(process.argv[1]&&new URL(import.meta.url).pathname===process.argv[1]){
+// Built when run directly, not when imported. Compared as file paths, so that it also
+// holds on Windows, where a URL's path and the command line spell the same file differently.
+if(process.argv[1]&&fileURLToPath(import.meta.url)===resolve(process.argv[1])){
   const {page,count}=build();
   writeFileSync(new URL('../index.html',import.meta.url),page);
   console.log('Built index.html ('+(Buffer.byteLength(page)/1024).toFixed(1)+' KB) with '+count+' scripts embedded.');

@@ -38,10 +38,11 @@ function renderer(canvas){
       }
       return true;
     }
+    const entries=Object.entries(names);
     const use=values=>{
       gl.useProgram(prog);
       let slot=0;
-      for(const [name,[loc,type]] of Object.entries(names)){
+      for(const [name,[loc,type]] of entries){
         const val=values[name];
         if(val===undefined)throw Error('Missing '+name);
         if(!set(loc,type,val)){
@@ -51,12 +52,13 @@ function renderer(canvas){
         }
       }
     };
-    // Changes only the plain values given, on the program already in use: the far side's
-    // terrain tiles each move the grid this way.
+    // Changes only the plain values given, on the program already in use: each moving part
+    // is placed this way, one after another.
     use.only=values=>{for(const name in values)if(names[name])set(...names[name],values[name])};
     return use;
   }
-  const useScene=program(meshVS,sceneFS),useDepth=program(meshVS,depthFS),useSky=program(quadVS,skyFS);
+  const useScene=program(meshVS,sceneFS),useDepth=program(meshVS,depthFS),useSky=program(skyVS,skyFS);
+  const usePre=program(meshVS,prepassFS);
   const useFinish=program(quadVS,finishFS),useSurface=program(quadVS,surfaceFS);
   const useDisplay=program(quadVS,displayFS);
   const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
@@ -131,6 +133,14 @@ function renderer(canvas){
   aside(40433,floorNails);aside(40501,mugVapor);aside(40613,seamRift);
   // Everything behind the barred door (far.js), each area from a seed of its own.
   aside(farSeed('far side'),farBuild);
+  // Where the puddles can show: the water lies in one sheet at height 0 under the ground,
+  // so only where the ground comes down near it. A tenth of a metre keeps in any ground
+  // close enough for the depth test to let the water through.
+  const puddles=terrain.below(.1,2,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
+  // Cut the still streams up so each pass draws only what lies in its view. The ground is
+  // one sheet, free to sort; the rest keep the order they were built in.
+  terrain.partition(4);
+  for(const s of [solid,plants,woods])s.chunk(6,swayReach);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   // The front's moving parts; the far side keeps its own.
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
@@ -143,8 +153,10 @@ function renderer(canvas){
   const castAt=a=>a.shadowModel||loadModel.get(a);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
   const room=target(1536,1024,true);
+  // Each bake turns the depth test on itself: a frame ends with it off, and with it off
+  // nothing is written to the depth buffer, so a map baked again later would come out empty.
   function bake(buf,vp){
-    bind(buf);
+    bind(buf);gl.enable(gl.DEPTH_TEST);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     useDepth({leaves,vp,clock:0,region:0,uModel:ident});
     solid.draw(gl);
@@ -154,7 +166,7 @@ function renderer(canvas){
   // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
   // matching lampVisibility in the scene shader.
   function bakeRoom(){
-    bind(room);gl.clear(gl.DEPTH_BUFFER_BIT);
+    bind(room);gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
     [X,mul(X,-1),Y,mul(Y,-1),Z,mul(Z,-1)].forEach((w,face)=>{
       const up=abs(w[1])>.5?Z:Y,u=norm(cross(up,w)),v=cross(w,u),L=tableLamp;
       const A=(roomFar+roomNear)/(roomFar-roomNear),B=-2*roomFar*roomNear/(roomFar-roomNear);
@@ -181,6 +193,33 @@ function renderer(canvas){
   // Each pass asks an actor separately whether it shows: main (0), puddles (1), room mirror (2).
   const shows=(a,r)=>r===0?a.drawInMain:r===1?a.drawInMirror:a.drawInRoomMirror;
   const placed=(a,r)=>r===2&&a.roomModel||a.model;
+  // The room mirror's glass (interior.js).
+  const glassOfMirror=[[-.29,-.39],[.29,-.39],[.29,.39],[-.29,.39]].map(([x,y])=>[mirrorAt[0]+x,mirrorAt[1]+y,mirrorZ]);
+  // The part of the screen that flat polygons cover seen through vp, as [u0, v0, u1, v1]
+  // from 0 to 1, or null when none of them shows. Each polygon is cut at the near plane.
+  function cover(vp,polys){
+    let u0=1,v0=1,u1=0,v1=0;
+    for(const poly of polys){
+      const c=poly.map(p=>[0,1,2,3].map(r=>vp[r]*p[0]+vp[4+r]*p[1]+vp[8+r]*p[2]+vp[12+r]));
+      c.forEach((a,i)=>{
+        const b=c[(i+1)%c.length],da=a[2]+a[3],db=b[2]+b[3],kept=[];
+        if(da>=0)kept.push(a);
+        if((da>=0)!==(db>=0))kept.push(a.map((q,k)=>q+(b[k]-q)*da/(da-db)));
+        for(const [x,y,,w] of kept){
+          const u=(x/w+1)/2,v=(y/w+1)/2;
+          u0=min(u0,u);v0=min(v0,v);u1=max(u1,u);v1=max(v1,v);
+        }
+      });
+    }
+    u0=max(u0,0);v0=max(v0,0);u1=min(u1,1);v1=min(v1,1);
+    return u0<u1&&v0<v1?[u0,v0,u1,v1]:null;
+  }
+  // The matrix that stretches the part [u0, v0, u1, v1] of the screen over the whole of it:
+  // farFrustum of it times a view gives the planes that bound only that part.
+  function narrow([u0,v0,u1,v1]){
+    const sx=1/(u1-u0),sy=1/(v1-v0);
+    return [sx,0,0,0, 0,sy,0,0, 0,0,1,0, sx*(1-u0-u1),sy*(1-v0-v1),0,1];
+  }
   let main,mirror,prev,next,previous,sample=0;
   // scene is what the dread director sets each frame: the figure's place, its breath on the
   // glass, the ring it leaves and how the rain is falling.
@@ -189,7 +228,9 @@ function renderer(canvas){
       if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose()}
       canvas.width=w;canvas.height=h;
       main=target(w,h,false,true);
-      mirror=target(max(2,floor(w*.515)),max(2,floor(h*.515)));
+      // Reflections at the view's own resolution. Each pass draws only the part of the
+      // screen where a mirror is read, so the sharper reflection costs little.
+      mirror=target(w,h);
       prev=target(w,h,false,false,true);next=target(w,h,false,false,true);
       reset=true;
     }
@@ -231,29 +272,48 @@ function renderer(canvas){
     Object.assign(all,farDirectorUniforms(all.lampDim));
     // A shadow map is drawn again when the director has moved something it holds.
     for(const k in bakers)if(scene.bake[k]!==baked[k]){bakers[k]();baked[k]=scene.bake[k]}
-    // show says which sides to draw: the front, the far side, and the planes that limit the
-    // far side to what can be seen (from the front, only what shows through the doorway).
+    // show says which sides to draw: the front, the far side, and the planes that limit each
+    // to what can be seen: show.frontPlanes the front (from the far side, only what shows
+    // through the doorway) and show.planes the far side (from the front, the same).
+    // show.scissor, if given, is the only part of buf the pass draws, in its pixels.
+    // The opaque scene is drawn twice: once for depth alone, then shaded with the depth
+    // test passing only the nearest surface, so sceneFS runs once per pixel however many
+    // surfaces lie behind it. Every surface the shading pass keeps lies at or behind the
+    // depth already there, so testing for equal depth passes the same ones as before; it
+    // also turns away the clear parts of the foliage cards before they are shaded, where
+    // passing less-or-equal would run them until plant() throws them out. The sky goes in
+    // last, on the far plane, where nothing is.
     function world(buf,params,show){
-      bind(buf);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      gl.disable(gl.DEPTH_TEST);useSky(params);drawQuad();gl.enable(gl.DEPTH_TEST);
+      bind(buf);gl.enable(gl.DEPTH_TEST);
+      if(show.scissor){gl.enable(gl.SCISSOR_TEST);gl.scissor(...show.scissor)}
+      gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       const r=params.reflected;
-      if(show.front){
-        useScene(params);
-        solid.draw(gl);
-        if(params.reflected!==1)terrain.draw(gl);
-        plants.draw(gl);woods.draw(gl);
-        if(params.reflected!==1)pond.draw(gl);
-        for(const a of opaque)if(shows(a,r)){useScene({...params,uModel:placed(a,r)});a.stream.draw(gl)}
-      }
-      if(show.far)farSide.drawOpaque(useScene,params,show.planes);
-      gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
+      const front=show.front&&[solid,...r!==1?[terrain]:[],plants,woods].map(s=>[s,s.visible(show.frontPlanes)]);
+      const farPlan=show.far&&farSide.plan(params,show.planes);
+      const opaqueScene=(use,depthOnly)=>{
+        if(front){
+          use(params);
+          for(const [s,list] of front)s.drawSome(gl,list);
+          if(r!==1)pond.draw(gl);
+          // Only the placing changes from one moving part to the next.
+          for(const a of opaque)if(shows(a,r)){use.only({uModel:placed(a,r)});a.stream.draw(gl)}
+        }
+        if(farPlan)farSide.drawOpaque(use,params,farPlan,depthOnly);
+      };
+      gl.colorMask(false,false,false,false);
+      opaqueScene(usePre,true);
+      gl.colorMask(true,true,true,true);gl.depthMask(false);gl.depthFunc(gl.EQUAL);
+      opaqueScene(useScene,false);
+      gl.depthFunc(gl.LEQUAL);
+      useSky(params);drawQuad();
+      gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       if(show.far&&params.side===0)farSide.drawGlass(useGlass,params,show.planes);
       if(show.front){
         useGlass(params);glass.draw(gl);
         for(const a of veils)if(shows(a,r)){usePresence({...params,uModel:placed(a,r)});a.stream.draw(gl)}
       }
       if(show.far&&params.side===1)farSide.drawGlass(useGlass,params,show.planes);
-      gl.depthMask(true);gl.disable(gl.BLEND);
+      gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
     }
     if(showFar)farSide.follow(eye,forward,side);
     if(farWater){
@@ -262,15 +322,31 @@ function renderer(canvas){
       world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},
         {front:false,far:true,planes:[...farFrustum(rvp),...(far.waterBox?farThroughWater(eye,far.waterBox,L):[])]});
     }else if(side===0){
+      // The front's mirror pass is read only where the puddles or the room's mirror show
+      // on screen, so it draws only there. The puddles look up to .025 and .064 of the
+      // screen across and up from where they lie (the largest ripple in sceneFS, 1.31,
+      // times its scale there), the room's mirror straight back; and the reflection is read
+      // between texels, so two more texels of margin round each.
       const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
         :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
-      world(mirror,{...all,...reflection,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:true,far:false});
+      const seen=inside?cover(vp,[glassOfMirror]):cover(vp,puddles);
+      if(seen){
+        const mx=(inside?0:.0328)+2/mirror.w,my=(inside?0:.0839)+2/mirror.h;
+        const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];
+        const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);
+        const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];
+        // What lies behind the mirror's plane is never drawn in it: under the water, or
+        // beyond the glass in the wall.
+        const frontPlanes=[...farFrustum(product(narrow(part),reflection.vp)),inside?[0,0,1,5.53]:[0,1,0,-.002]];
+        world(mirror,{...all,...reflection,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:true,far:false,frontPlanes,scissor});
+      }
     }
     const planes=showFar?[...farFrustum(vp),...(side===0?farThroughDoor(eye):[])]:null;
     // From the far side the front shows only through the doorway (lighting.js enter()), so
     // it is left out while the doorway lies wholly outside the view.
     const frontShows=side===0||showFront&&!farOutside(farFrustum(vp),[PORTAL.x0-.05,PORTAL.y0-.05,PORTAL.z-.05],[PORTAL.x1+.05,PORTAL.y1+.05,PORTAL.z+.05]);
-    world(main,all,{front:frontShows,far:showFar,planes});
+    const frontPlanes=[...farFrustum(vp),...(side===1?farThroughDoor(eye):[])];
+    world(main,all,{front:frontShows,far:showFar,planes,frontPlanes});
     bind(null);gl.disable(gl.DEPTH_TEST);
     gl.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
     bind(next);
