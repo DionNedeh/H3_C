@@ -152,7 +152,8 @@ function porchIron(){
 function victorianCabin(){
   batch=solid;
   porchIron();journal();
-  chalice([-.385,1.561,-3.044]);
+  // Cast its shadow toward the near edge, clear of the ink on the sketch.
+  chalice([-.385,1.561,-2.856]);
   // A single stem, fallen across the page edge.
   wire([[.315,1.57,-3.03],[.284,1.571,-3.21],[.18,1.573,-3.345]],.004,tint(0x344328),BARK,4);
   driedRose([.18,1.57,-3.345],.055);

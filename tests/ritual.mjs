@@ -5,20 +5,46 @@ import {runInNewContext} from 'node:vm';
 // Exercise the actual input, walking and gate code without a WebGL context.
 // The floor at the far end of the sill is enough for the crossing tests.
 const read=name=>readFileSync(new URL('../src/'+name,import.meta.url),'utf8');
-const scripts=[...read('template.html').matchAll(/<script src="(.*?)"/g)].map(m=>m[1]);
-function exercise(search){
+const template=read('template.html');
+const scripts=[...template.matchAll(/<script src="(.*?)"/g)].map(m=>m[1]);
+const bootstrap=template.match(/<script>([^]*?)<\/script>/)[1];
+function exercise(search,mode='full',systemReduce=false){
   const events={},window={addEventListener:(name,fn)=>events[name]=fn};
-  const element=()=>({hidden:true,style:{},classList:{toggle(){}},lastElementChild:{},addEventListener(){}});
-  const context={document:{getElementById:element,addEventListener:(name,fn)=>events[name]=fn},window,URLSearchParams,location:{search},
-    matchMedia:()=>({matches:false}),performance,assert,events,innerWidth:1024,innerHeight:640,devicePixelRatio:1,
-    statusBox:element(),requestAnimationFrame(){}};
+  const elements={},classes=new Set();
+  const element=id=>elements[id]??={hidden:!['threshold','status'].includes(id),style:{},
+    classList:{toggle(name){if(classes.has(name))classes.delete(name);else classes.add(name)},
+      add:name=>classes.add(name),remove:name=>classes.delete(name)},
+    lastElementChild:{style:{}},addEventListener(name,fn){this[name]=fn},focus(){},
+    setPointerCapture(){},getBoundingClientRect(){return {left:1,top:1,width:96,height:96}}};
+  const context={document:{getElementById:element,body:element('body'),addEventListener:(name,fn)=>events[name]=fn},window,URLSearchParams,location:{search},
+    matchMedia:()=>({matches:systemReduce}),performance,assert,events,innerWidth:1024,innerHeight:640,devicePixelRatio:1,
+    mode,classes,
+    frames:0,requestAnimationFrame(){context.frames++}};
   const source=scripts.map(file=>file==='render.js'?
     'function renderer(){barredActors();return ()=>{}}':read(file)).join('\n');
-  runInNewContext(source+'\n('+test.toString()+')()',context);
+  runInNewContext(bootstrap+'\n'+source+'\n('+test.toString()+')()',context);
 }
 function test(){
   const key=key=>{events.keydown({key});events.keyup({key})};
   const advance=(seconds)=>{for(let i=0;i<Math.round(seconds*60);i++)frame(prevTime+1000/60)};
+  const button=id=>document.getElementById(id);
+  for(const k of ['p','w','e','m','1','h','i'])key(k);
+  assert(!entered&&paused&&t===0&&!audible&&keys.size===0&&frames===0);
+  assert(help.hidden&&hint.hidden&&promptBox.hidden&&mark.hidden);
+  assert(button('touchControls').hidden);
+  if(still){assert(entryScreen.hidden&&choices.hidden);return}
+  assert(!entryScreen.hidden&&!choices.hidden&&statusBox.hidden);
+  assert.equal(button('full').hidden,forceNoFlash);
+  button(mode).click();
+  assert(entered&&!paused&&entryScreen.hidden&&frames===1);
+  assert(!button('touchControls').hidden);
+  assert.equal(reduced,forceNoFlash||mode==='gentle');
+  button('full').click();assert.equal(reduced,forceNoFlash||mode==='gentle');
+  assert.equal(frames,1);
+  key('i');assert(classes.has('clean'));
+  key('h');assert(!classes.has('clean')&&!help.hidden);
+  key('h');assert(help.hidden);
+  if(forceNoFlash)return;
   function lockedViews(){
     const before=[x,z,yaw,pitch,region,ritual.age,far.door];
     for(let k=1;k<=9;k++)key(String(k));
@@ -26,6 +52,20 @@ function test(){
     assert(!viewsUnlocked&&viewKeys.hidden);
   }
   lockedViews();assert.equal(cam,cameras[0]);
+  const pad=button('stride');
+  pad.pointerdown({pointerId:1,clientX:49,clientY:48});
+  assert(stickX===0&&stickY===0);
+  pad.pointermove({pointerId:1,clientX:49,clientY:27});
+  assert(stickY>.45&&stickY<.55);
+  pad.pointerdown({pointerId:2,clientX:109,clientY:70});
+  pad.pointercancel({pointerId:2});
+  const oldZ=z;
+  advance(.1);assert(z<oldZ&&oldZ-z<.1);
+  pad.pointermove({pointerId:1,clientX:190,clientY:-180});
+  assert(abs(hypot(stickX,stickY)-1)<.00001);
+  pad.lostpointercapture({pointerId:1});assert(stickX===0&&stickY===0);
+  pad.pointerdown({pointerId:2,clientX:65,clientY:20});events.blur();
+  assert(stickX===0&&stickY===0);
   const mouse=(movementX,movementY)=>events.mousemove({movementX,movementY});
   document.pointerLockElement=canvas;events.pointerlockchange();
   const initial=yaw;
@@ -111,5 +151,6 @@ function test(){
   key('1');assert(!sealed()&&!canLift());
   key('5');assert.equal(far.door,1);assert.equal(region,1);
 }
-exercise('?view=9');exercise('?noflash&view=4');
-console.log('Mouse, close-up, locked views, cabin, crossing, return and flash checks passed.');
+exercise('?view=9');exercise('?view=4','gentle');
+exercise('?noflash','gentle');exercise('','gentle',true);exercise('?still');
+console.log('Warning, flash choices, still mode, HUD, mouse, close-up, locked views, cabin, crossing and return passed.');

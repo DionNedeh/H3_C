@@ -151,9 +151,79 @@ function hearth(soot,stone){
   for(let i=0;i<14;i++)lump([rnd(2.36,2.9),.905,rnd(-3.86,-3.27)],[rnd(.025,.045),rnd(.015,.025),rnd(.025,.045)],char,EMBER,6,3,.2);
   // An iron crane with its hook, and a blackened kettle over the coals.
   wire([[2.33,.95,-3.9],[2.33,1.56,-3.9]],.012,tar);
-  wire([[2.33,1.52,-3.9],[2.62,1.52,-3.5],[2.62,1.38,-3.5],[2.665,1.35,-3.5]],.009,tar);
+  wire([[2.33,1.52,-3.9],[2.62,1.52,-3.5],[2.62,1.347,-3.51],[2.62,1.362,-3.477]],.009,tar);
   lathe([2.62,1.07,-3.5],[[0,0],[.08,0],[.11,.05],[.11,.12],[.07,.17],[.03,.18],[0,.19]],12,mul(tar,.8));
-  wire([[2.51,1.24,-3.5],[2.55,1.33,-3.5],[2.62,1.36,-3.5],[2.69,1.33,-3.5],[2.73,1.24,-3.5]],.005,tar);
+  wire([[2.52,1.19,-3.5],[2.55,1.33,-3.5],[2.62,1.36,-3.5],[2.69,1.33,-3.5],[2.72,1.19,-3.5]],.005,tar);
+  aside(10331,()=>{
+    // Hearth dogs, corbels under the mantel and a worn edge on the shelf.
+    box(1.975,1.821,cz,.04,.036,1.4,frame2());
+    for(const d of [-1,1]){
+      const z=cz+d*.275;
+      beam([2.22,1.592,cz+d*.526],[2.02,1.824,cz+d*.526],.076,.067,frame2());
+      beam([2.161,.902,z],[2.418,.902,z],.038,.034,tar,IRON);
+      lathe([2.179,.86,z],[[.051,0],[.036,.024],[.018,.055],[.017,.177],
+        [.036,.191],[.037,.206],[.012,.24],[.002,.27]],7,steel);
+    }
+    // Two stoppered bottles of garnet glass. The large one sits in a brass
+    // holder just behind its small companion.
+    for(const [x,z,k] of [[2.116,-3.99,1],[2.067,-3.851,.56]]){
+      const q=[x,1.90,z];
+      const profile=(rows,col,mat)=>lathe(q,rows.map(([r,h])=>[r*k,h*k]),12,col,mat);
+      profile([[.058,.002],[.074,.024],[.068,.146],[.051,.182],[.019,.217],
+        [.017,.278],[.024,.286],[.019,.295]],tint(0x621024),GARNET);
+      profile([[.071,0],[.081,.014],[.078,.038],[.068,.044]],agedGold,BRASS);
+      profile([[.022,.264],[.027,.272],[.027,.297],[.011,.303],
+        [.032,.337],[.004,.372]],agedGold,BRASS);
+    }
+    // Gilt page edges and raised bands on two smoke-darkened bindings.
+    for(const [x,y,z,w,c] of [[2.078,1.9,-3.137,.297,0x341729],[2.064,1.954,-3.16,.241,0x392a22]]){
+      box(x,y+.027,z,.148,.039,w-.019,tint(0xb5945c),CLOTH);
+      for(const h of [.004,.05])box(x,y+h,z,.166,.008,w,tint(c),CLOTH);
+      box(x-.078,y+.027,z,.017,.048,w,tint(c),CLOTH);
+      for(const f of [-.41,-.28,.28,.41])box(x-.086,y+.027,z+f*w,.006,.049,.007,agedGold,BRASS);
+    }
+  });
+}
+// A folded sheet held flat by its own weight, with a raised crease at the
+// break in the ink and an upturned corner. Preserve the atlas registration.
+function sketchSheet(){
+  const right=dir(.2),down=dir(.2+PI/2);
+  const fold=300/512,us=[0,.08,fold-.04,fold,fold+.04,.89,1],vs=[0,.1,.83,1];
+  const p=(u,v)=>{
+    const q=at(at(sketchAt,right,(u-.5)*.34),down,(v-.5)*.30);
+    q[1]+=.0019*max(0,1-abs(u-fold)*25)+.014*smooth(.83,1,v)*smooth(.82,1,u)
+      +.004*(1-smooth(0,.1,u))*(1-v)-.0015;
+    return q;
+  };
+  for(let i=1;i<us.length;i++)for(let j=1;j<vs.length;j++){
+    const u=us[i-1],v=vs[j-1],a=p(u,v),b=p(us[i],v),c=p(us[i],vs[j]),d=p(u,vs[j]);
+    const n=norm(cross(sub(d,b),sub(c,a)));
+    face(a,b,c,d,n,tint(0xd9cfb8),PAPER,(us[i]-u)*.498,(vs[j]-v)*.498,.001+u*.498,.001+v*.498);
+  }
+}
+// A short scalloped valance over the moving panels. The middle of the pane
+// stays clear. Its tarnished braid follows the folds all the way to the hem.
+function valance(start,u,n,span,col){
+  const count=32;
+  const p=(t,f)=>{
+    const drop=.049+.139*sin(3*PI*t)**2;
+    return at(at(at(start,u,span*t),Y,-drop*f),n,f*(.066+.019*cos(TAU*8*t)));
+  };
+  for(let i=0;i<count;i++){
+    const a=i/count,b=(i+1)/count;
+    for(const [top,bottom,paint] of [[0,.86,col],[.86,1,tint(0xad7b43)]]){
+      const A=p(a,top),B=p(b,top),C=p(b,bottom),D=p(a,bottom);
+      const normal=norm(cross(sub(C,A),sub(D,B)));
+      face(A,B,C,D,dot(normal,n)>0?normal:mul(normal,-1),paint,CLOTH,
+        span/count,.115*(bottom-top),(a-1)*span-.01,.115*top);
+    }
+  }
+  for(const d of [-1,1]){
+    const q=at(start,u,(d<0?0:span)+d*.042);
+    lump(q,[.028,.03,.028],agedGold,BRASS,7,4,0);
+    const tip=p(d<0?1/6:5/6,1);
+    lathe(at(tip,Y,-.087),[[.019,0],[.009,.047],[.015,.064],[.004,.09]],7,agedGold,BRASS);
+  }
 }
 function furnish(soot){
   const bakelite=tint(0x1b1714),brass=tint(0xa0703e),dull=tint(0x6b5233);
@@ -168,11 +238,18 @@ function furnish(soot){
   lathe(L,[[.028,.3],[.045,.36],[.05,.41],[.03,.5],[.028,.56],[0,.56]],12,[4.2,1.9,.5],GLOW);
   lathe([-.18,1.56,-3.32],[[0,0],[.038,0],[.042,.01],[.042,.095],[.036,.095],[.036,.012],[0,.012]],12,tint(0xc9c1aa));
   wire([[-.138,1.64,-3.32],[-.11,1.635,-3.32],[-.105,1.6,-3.32],[-.138,1.59,-3.32]],.006,tint(0xc9c1aa));
-  {
-    const c=sketchAt,r=[cos(.2),0,sin(.2)],f=[-sin(.2),0,cos(.2)];
-    const p=(x,z)=>at(at(c,r,x),f,z);
-    face(p(-.17,-.15),p(.17,-.15),p(.17,.15),p(-.17,.15),Y,tint(0xd9cfb8),PAPER,.5,.5,0,0);
-  }
+  sketchSheet();
+  aside(22739,()=>{
+    // Wick adjuster and rolled brass seams at the oil reservoir.
+    for(const [h,r] of [[.011,.077],[.17,.081],[.236,.041]])
+      tube(at(L,Y,h-.005),at(L,Y,h+.005),r,r,brass,BRASS,14);
+    tube(add(L,[.026,.281,0]),add(L,[.076,.281,0]),.005,.005,dull,BRASS,7);
+    tube(add(L,[.071,.281,0]),add(L,[.081,.281,0]),.021,.02,brass,BRASS,10,true);
+    // Dark tea below the enamel lip and a ring around the rim.
+    const cup=[-.18,1.56,-3.32];
+    lathe(cup,[[.042,.086],[.044,.093],[.04,.097],[.036,.095]],16,tint(0x373d3a));
+    tube(at(cup,Y,.077),at(cup,Y,.08),.036,.036,tint(0x391809),GARNET,12,true);
+  });
   // A plain stool beside it, its long side toward the hearth. It stands in its own stream
   // so it can be found turned another way.
   batch=actors.stool.stream;
@@ -182,6 +259,18 @@ function furnish(soot){
   batch=solid;
   // The runner has a woven border, just above the tallest floorboard.
   face([-1.75,.805,-3.95],[.95,.805,-3.95],[.95,.805,-2.35],[-1.75,.805,-2.35],Y,tint(0x702134),BROCADE);
+  aside(12269,()=>{
+    for(const d of [-1,1]){
+      const x=-.4+d*1.35;
+      for(let i=0;i<56;i++){
+        if(rnd()<.09)continue;
+        const z=-3.934+i*.0285,h=rnd(.029,.076),k=rnd(-.015,.015);
+        const outer=[x+d*h,.805,z+k];
+        face([x,.805,z-.008],at(outer,Z,-.003),at(outer,Z,.003),[x,.805,z+.008],Y,
+          mul(tint(0xbb8647),rnd(.36,.9)),CLOTH);
+      }
+    }
+  });
   // The wall clock, on the stud left of the moonward window.
   // The hands and the pendulum each hang in their own stream, so the clock can run and stop.
   const cx=-3.11,cz=-3.85;
@@ -190,13 +279,27 @@ function furnish(soot){
   {
     const [x,y]=clockFace,s=.13;
     face([x,y+s,cz+s],[x,y+s,cz-s],[x,y-s,cz-s],[x,y-s,cz+s],X,tint(0xd6ccb2),PAPER,.5,.5,.5,0);
-    const hand=(angle,len,w)=>beam([x+.004,y,cz],[x+.004,y+cos(angle)*len,cz-sin(angle)*len],w,.004,tar,IRON);
+    const hand=(angle,len,w)=>{
+      const atX=x+(len<.1?.004:.009);
+      beam([atX,y,cz],[atX,y+cos(angle)*len,cz-sin(angle)*len],w,.004,tar,IRON);
+    };
     batch=actors.clockHour.stream;hand(-1.05,.075,.012);
     batch=actors.clockMinute.stream;hand(1.08,.105,.008);
     batch=actors.pendulum.stream;
     beam([x+.006,y-.11,cz],[x+.006,y-.36,cz],.006,.004,dull,IRON);
     lump([x+.012,y-.38,cz],[.008,.045,.045],dull,BRASS,10,4,0);
     batch=solid;
+    aside(64473,()=>{
+      tube([x,y,cz],[x+.016,y,cz],.014,.01,brass,BRASS,10,true);
+      box(cx,2.318,cz,.148,.061,.379,frame2());
+      box(cx,2.28,cz,.13,.015,.34,brass,BRASS);
+      for(const d of [-1,1]){
+        const z=cz+d*.147;
+        lathe([x,2.346,z],[[.02,0],[.019,.043],[.012,.068],[.012,.376],[.021,.396],[.021,.424]],7,dull,BRASS);
+        beam([cx,3.24,cz+d*.185],[cx,3.34,cz],.039,.128,frame2());
+        tube([x+.001,3.239,cz+d*.17],[x+.001,3.331,cz],.009,.009,dull,BRASS,6);
+      }
+    });
   }
   // The telephone, on the stud by the front corner. Its cord hangs in coils and stops,
   // cut clean, a hand's width above the floor.
@@ -205,7 +308,7 @@ function furnish(soot){
   box(-3.09,2.0,tz,.12,.3,.2,bakelite,IRON);
   for(const d of [-1,1])lump([-3.06,2.2,tz+d*.055],[.035,.04,.035],dull,BRASS,10,5,0);
   tube([-3.03,2.05,tz],[-2.97,2.08,tz],.022,.034,bakelite,IRON,9,true);
-  tube([-3.06,1.91,tz+.125],[-3.06,2.09,tz+.125],.02,.02,bakelite,IRON,8,true);
+  skip(2); // The plain receiver is now turned in the fitting pass below.
   wire([[-3.13,2.1,tz+.1],[-3.06,2.1,tz+.135]],.005,steel);
   tube([-3.09,1.98,tz-.1],[-3.09,1.98,tz-.15],.008,.008,steel,IRON,5);
   const coil=[],top=[-3.07,1.84,tz+.03],end=[-3.0,.96,tz+.07];
@@ -215,6 +318,26 @@ function furnish(soot){
     coil.push([p[0]+.012*cos(a),p[1],p[2]+.012*sin(a)]);
   }
   wire(coil,.004,bakelite,IRON,4);
+  aside(73028,()=>{
+    // Receiver cradle and the missing strain relief over the cut cord.
+    tube([-3.07,1.81,tz+.03],[-3.07,1.861,tz+.03],.016,.021,brass,BRASS,8);
+    lathe([-3.06,1.881,tz+.125],[[0,0],[.043,0],[.042,.011],[.021,.048],[.021,.183],
+      [.029,.203],[.027,.219],[.012,.227],[0,.227]],10,bakelite);
+    for(const y of [1.892,2.075])tube([-3.06,y,tz+.125],[-3.06,y+.008,tz+.125],
+      y<2?.043:.031,y<2?.038:.031,brass,BRASS,10);
+    for(const d of [-1,1]){
+      // The bells have stems and share a clapper.
+      tube([-3.15,2.2,tz+d*.055],[-3.06,2.2,tz+d*.055],.013,.012,dull,BRASS,6);
+      for(const y of [1.878,2.12])tube([-3.031,y,tz+d*.071],[-3.022,y,tz+d*.071],.008,.007,brass,BRASS,6,true);
+    }
+    tube([-3.065,2.144,tz],[-3.065,2.2,tz],.006,.005,steel,IRON,5);
+    lump([-3.065,2.206,tz],[.014,.014,.014],brass,BRASS,7,4,0);
+    // Flared speaking trumpet with a shadowed throat and a brass lip.
+    const point=t=>[-2.97+t,2.08+.5*t,tz];
+    tube(point(-.002),point(.023),.033,.049,bakelite,IRON,12);
+    tube(point(.023),point(.028),.05,.046,brass,BRASS,12);
+    tube(point(.028),point(.001),.046,.022,tint(0x0b0908),IRON,12);
+  });
   const copper=tint(0xa8643a);
   for(let i=0;i<4;i++){const d=dir(i*1.7);tube(end,add(end,[d[0]*.012,-.022-.006*i,d[2]*.012]),.0016,.0012,copper,BRASS,4)}
   // The tarnished mirror on the back wall.
@@ -242,6 +365,14 @@ function furnish(soot){
   batch=solid;
   for(const x of [-3.0,-1.6])box(x,1.6,-5.45,.05,.18,.12,rust,IRON);
   batch=actors.barredLeaf.stream;
+  aside(11944,()=>{
+    // Mount the escutcheon to the leaf, behind the moving bar.
+    box(-1.88,1.947,-5.492,.078,.192,.042,frame2());
+    for(const y of [1.15,2.55]){
+      tube([-2.818,y-.063,-5.478],[-2.818,y+.063,-5.478],.021,.021,steel,IRON,7,true);
+      for(const x of [-2.74,-2.47])tube([x,y,-5.48],[x,y,-5.463],.012,.008,brass,BRASS,6,true);
+    }
+  });
   box(-1.88,1.95,-5.47,.05,.16,.012,rust,IRON);
   lump([-1.88,1.86,-5.45],[.025,.032,.014],rust,IRON,8,4,0);
   batch=actors.barredLight.stream;
@@ -259,6 +390,7 @@ function furnish(soot){
     tube(at(start,u,-.04),at(start,u,span+.04),.011,.011,steel,IRON,6,true);
     curtain(start,u,n,panel,drop,4,col);
     curtain(at(start,u,span-panel),u,n,panel,drop,4,mul(col,.92));
+    aside(65833+id,()=>valance(start,u,n,span,col));
   }
   // Window 5 is half behind the chimney breast, so it was boarded over from inside.
   for(let i=0;i<7;i++)box(3.235,1.42+i*.205,-4.39+rnd(-.03,.03),.03,.195,1.2,mul(oak,rnd(.3,.45)));

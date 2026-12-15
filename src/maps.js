@@ -72,8 +72,40 @@ function foliageMaps(gl){
   return tex;
 }
 
-// Four painted maps for the room, each a quarter of one texture: the ink sketch left on the
-// table, the clock dial, the mirror's lost silvering and the grime on the window panes.
+// Draw cracks only once in the spare red channel of the pane grime. The
+// blue channel holds separate pockets of trapped air under the surface.
+function paintIce(ctx,h){
+  ctx.save();ctx.translate(h,h);
+  ctx.beginPath();ctx.rect(0,0,h,h);ctx.clip();
+  ctx.globalCompositeOperation='lighter';
+  ctx.lineCap='round';
+  function vein(x,y,angle,len,width,branches){
+    const steps=Math.ceil(len/11);
+    for(let i=0;i<steps;i++){
+      angle+=rnd(-.23,.23);
+      const a=angle+rnd(-.29,.29),s=rnd(7,14);
+      ctx.lineWidth=width*(1-i/steps*.76);
+      ctx.strokeStyle='rgba(255,0,0,'+rnd(.39,.78)+')';
+      ctx.beginPath();ctx.moveTo(x,y);x+=cos(a)*s;y+=sin(a)*s;ctx.lineTo(x,y);ctx.stroke();
+      if(branches&&rnd()<.17)vein(x,y,a+pick([-1,1])*rnd(.48,1.32),len*rnd(.16,.34),width*.56,branches-1);
+    }
+  }
+  for(const [x,y,count,size] of [[161,172,6,185],[355,326,5,148],[378,68,3,83]]){
+    for(let i=0;i<count;i++)vein(x,y,i*TAU/count+rnd(-.3,.3),size*rnd(.58,1.36),rnd(1.6,3.2),2);
+  }
+  for(let i=0;i<46;i++){
+    const x=rnd(32,480),y=rnd(32,480);
+    for(let j=0;j<14;j++){
+      const r=rnd(.5,3.2);
+      ctx.fillStyle='rgba(0,0,255,'+rnd(.17,.54)+')';
+      ctx.beginPath();ctx.ellipse(x+rnd(-9,9),y+rnd(-26,26),r,r*.68,-.51,0,TAU);ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+// Four painted quarters of one atlas. The sketch, clock and mirror share
+// their texture with window grime, enamel, damask and frozen water.
 function propAtlas(gl){
   const canvas=document.createElement('canvas'),s=1024,h=512;
   canvas.width=canvas.height=s;
@@ -82,17 +114,43 @@ function propAtlas(gl){
   const line=pts=>{ctx.beginPath();pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke()};
   aside(9013,()=>{
     // Paper: the pond, a ring of trees, the cabin as a square, and a path that stops at a cross.
+    ctx.save();ctx.beginPath();ctx.rect(0,0,h,h);ctx.clip();
     ctx.fillStyle='rgb(236,226,204)';ctx.fillRect(0,0,h,h);
     for(let i=0;i<60;i++){
-      ctx.fillStyle='rgba(120,90,50,'+rnd(.02,.07)+')';
-      ctx.beginPath();ctx.arc(rnd(0,h),rnd(0,h),rnd(10,90),0,TAU);ctx.fill();
+      const fade=rnd(.03,.09),x=rnd(0,h),y=rnd(0,h),r=rnd(10,90);
+      const wash=ctx.createRadialGradient(x,y,0,x,y,r);
+      wash.addColorStop(0,'rgba(120,82,47,'+fade+')');wash.addColorStop(.86,'rgba(120,82,47,'+fade*.55+')');
+      wash.addColorStop(1,'rgba(120,82,47,0)');ctx.fillStyle=wash;ctx.fillRect(x-r,y-r,2*r,2*r);
     }
-    ink(.85,3);ctx.strokeRect(214,236,70,56);line([[214,236],[249,206],[284,236]]);
+    // The surveyor's folded plate. Toned edges, ruling and faded pinholes.
+    const border=ctx.createRadialGradient(247,252,138,256,256,335);
+    border.addColorStop(0,'rgba(87,34,12,0)');border.addColorStop(1,'rgba(87,34,12,.32)');
+    ctx.fillStyle=border;ctx.fillRect(0,0,h,h);
+    ink(.52,2);ctx.strokeRect(12,12,488,488);ink(.5,.8);ctx.strokeRect(17,17,478,478);
+    for(const x of [24,488])for(const y of [24,488]){
+      ctx.beginPath();ctx.arc(x,y,7,0,TAU);ctx.stroke();
+      ctx.fillStyle='#5c3b2b';ctx.beginPath();ctx.arc(x,y,2.5,0,TAU);ctx.fill();
+    }
+    ink(.85,3);ctx.strokeRect(214,236,70,56);line([[208,238],[249,201],[290,238]]);
+    ink(.75,1.5);line([[264,213],[264,202],[273,202],[273,223]]);
+    ctx.strokeRect(242,259,14,33);
+    for(const x of [220,262]){
+      ctx.strokeRect(x,247,15,17);line([[x,255],[x+15,255]]);line([[x+7,247],[x+7,264]]);
+    }
+    ink(.62,1);
+    for(let i=0;i<10;i++)line([[249+i*3.8,202+i*3.36],[244+i*3.8,235]]);
+    for(let i=0;i<4;i++)line([[232-i*2,295+i*3],[266+i*2,295+i*3]]);
     ink(.7,2);ctx.beginPath();ctx.ellipse(132,358,58,34,.3,0,TAU);ctx.stroke();
     for(let i=0;i<5;i++){ink(.35,1);ctx.beginPath();ctx.ellipse(132,358,50-i*9,27-i*5,.3,0,TAU);ctx.stroke()}
+    const trees=[];
     for(let i=0;i<46;i++){
-      const a=rnd(0,TAU),r=rnd(150,232),x=256+cos(a)*r,y=262+sin(a)*r*.9;
-      ink(rnd(.5,.9),2);line([[x-9,y+12],[x,y-14],[x+9,y+12],[x-9,y+12]]);
+      const a=rnd(0,TAU),r=rnd(150,232),x=256+cos(a)*r,y=262+sin(a)*r*.9,dark=rnd(.5,.9);
+      if((x>403&&y<160)||(x<318&&y<167)||(x<194&&y>302)||trees.some(([u,v])=>hypot(x-u,y-v)<14))continue;
+      trees.push([x,y]);ink(dark,1.65);line([[x,y+13],[x,y-15]]);
+      for(let j=0;j<6;j++){
+        const w=4+j,k=y-13+j*3.6;
+        line([[x-w,k+6],[x,k],[x+w,k+5]]);
+      }
     }
     ink(.75,2);ctx.setLineDash([9,7]);
     line([[249,292],[262,330],[300,352],[318,398],[360,420],[388,452]]);ctx.setLineDash([]);
@@ -109,8 +167,20 @@ function propAtlas(gl){
     const crack=d=>{const pts=[];for(let y=0;y<=h;y+=4)pts.push([300+d+6*sin(y*.05)+3*sin(y*.21)+1.5*sin(y*.83),y]);line(pts)};
     ctx.strokeStyle='rgba(22,16,12,.7)';ctx.lineWidth=.9;crack(0);
     ctx.strokeStyle='rgba(250,244,230,.55)';ctx.lineWidth=.7;crack(1.3);
-    for(let i=0;i<7;i++){ink(.55,1.5);let x=60+i*7,y=60+rnd(-2,2);line([[x,y],[x+rnd(30,80),y+rnd(-2,2)]]);ctx.translate(0,14)}
-    ctx.setTransform(1,0,0,1,0,0);
+    // A compass rose points to the door. Preserve the seed of the clock and panes.
+    skip(21);
+    ctx.save();ctx.translate(64,439);ink(.76,1.4);
+    for(const r of [18,24,27]){ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.stroke()}
+    for(let i=0;i<8;i++){
+      const r=i%2?22:37;
+      line([[-5,-5],[0,-r],[5,-5]]);
+      ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-r);ctx.lineTo(5,-5);ctx.fill();
+      ctx.rotate(PI/4);
+    }
+    ctx.restore();
+    ctx.font='italic 18px Georgia,serif';ctx.fillStyle='#532e24';
+    ctx.fillText('Do not',43,67);ctx.fillText('follow the',47,90);ctx.fillText('second bell.',49,113);
+    ctx.font='italic 16px Georgia,serif';ctx.fillText('Black Mere',104,414);
     // A second hand has gone back over the drawing in red ink.
     ctx.save();ctx.translate(245,125);ctx.rotate(-.09);
     ctx.strokeStyle='rgba(104,22,26,.89)';ctx.lineWidth=3;
@@ -122,7 +192,9 @@ function propAtlas(gl){
     for(let i=-3;i<=3;i++)line([[i*15,29-i*i*1.7],[i*15,42-i*i*2.5+5*cos(3*i)]]);
     ctx.font='18px Georgia, serif';ctx.textAlign='center';ctx.fillText('V O E L O R I',0,-42);
     ctx.restore();
+    ctx.restore();
     // The dial: an aged face with a ring and twelve marks.
+    ctx.save();ctx.beginPath();ctx.rect(h,0,h,h);ctx.clip();
     ctx.fillStyle='rgb(228,216,190)';ctx.fillRect(h,0,h,h);
     ctx.fillStyle='rgba(110,80,40,.18)';ctx.beginPath();ctx.arc(h+256,256,250,0,TAU);ctx.fill();
     ctx.fillStyle='rgb(232,222,198)';ctx.beginPath();ctx.arc(h+256,256,236,0,TAU);ctx.fill();
@@ -133,7 +205,9 @@ function propAtlas(gl){
     }
     for(let i=0;i<30;i++){ctx.fillStyle='rgba(90,70,40,'+rnd(.03,.1)+')';ctx.beginPath();ctx.arc(h+rnd(0,h),rnd(0,h),rnd(8,40),0,TAU);ctx.fill()}
     paintDial(ctx,h);
+    ctx.restore();
     // Lost silvering in red, scratches in green. Corrosion creeps in from the edges.
+    ctx.save();ctx.beginPath();ctx.rect(0,h,h,h);ctx.clip();
     ctx.fillStyle='rgb(0,0,0)';ctx.fillRect(0,h,h,h);
     ctx.globalCompositeOperation='lighter';
     for(let i=0;i<220;i++){
@@ -147,8 +221,11 @@ function propAtlas(gl){
     }
     // Silvering uses R and G. Add a fabric tile into the spare blue channel.
     paintDamask(ctx,h);
+    ctx.restore();
     // Pane grime in green: soot that settles low, runs left by old rain, and fingermarks.
+    ctx.globalCompositeOperation='source-over';
     ctx.fillStyle='rgb(0,40,0)';ctx.fillRect(h,h,h,h);
+    ctx.globalCompositeOperation='lighter';
     for(let i=0;i<160;i++){
       const x=h+rnd(0,h),y=h+rnd(0,h),w=rnd(2,9);
       const g=ctx.createLinearGradient(0,y,0,y+rnd(40,260));
@@ -160,6 +237,7 @@ function propAtlas(gl){
     ctx.fillStyle=low;ctx.fillRect(h,h,h,h);
     for(let i=0;i<9;i++){ctx.fillStyle='rgba(0,255,0,'+rnd(.05,.12)+')';ctx.beginPath();ctx.ellipse(h+rnd(60,450),h+rnd(150,420),rnd(9,16),rnd(12,22),rnd(0,3),0,TAU);ctx.fill()}
     ctx.globalCompositeOperation='source-over';
+    aside(67313,()=>paintIce(ctx,h));
   });
   const tex=gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -234,8 +312,9 @@ void main(){
     vec2 cell=floor(p*vec2(4,5)),knot=(fract(p*vec2(4,5))-.5)+(nt(cell).rg-.5)*.48;
     float r=length(knot*vec2(1.75,1.)),influence=exp(-r*r*108.);
     p.y+=knot.y*influence*.367+.058*broad.x+.006*grain.y;
-    float rings=sin(p.y*262.+broad.g*28.+tile(p,vec2(7.,24.)).r*4.);
-    float lines=sin(p.y*926.+rings*4.+tile(p,vec2(9.,53.)).r*6.);
+    // Integer cycles let earlywood and latewood meet across the texture seam.
+    float rings=sin(p.y*263.89378+broad.g*28.+tile(p,vec2(7.,24.)).r*4.);
+    float lines=sin(p.y*923.62824+rings*4.+tile(p,vec2(9.,53.)).r*6.);
     vec4 fibres=tile(p,vec2(13,286))*.55+tile(p,vec2(26,543))*.45;
     float cracks=smoothstep(.66,.84,fibres.g)*smoothstep(.19,.58,broad.g);
     float a=tile(p,vec2(4,77)).r*.217+rings*.064+lines*.048+fibres.r*.286+grain.r*.123+dust.a*.117;
@@ -246,12 +325,24 @@ void main(){
     vec4 plates=tile(p,vec2(9.,36.))*.443+tile(p,vec2(25.,82.))*.302+tile(p,vec2(59.,171.))*.255;
     float bark=smoothstep(.17,.678,plates.r*.714+grain.r*.286);
     float fissure=1.-smoothstep(.016,.09,abs(plates.g-.5));
-    float l=.123+.34*bark+.143*grain.a+.174*dust.g+.235*broad.b-.218*fissure;
-    color=vec4(l*.82,l*.92,grain.g*.315+broad.a*.685,1.);
+    float furrow=smoothstep(.56,.81,plates.b+.15*fissure);
+    float l=.138+.34*bark+.143*grain.a+.174*dust.g+.235*broad.b-.174*fissure-.153*furrow;
+    color=vec4(l*.82,l*.91-.10*furrow,grain.g*.315+broad.a*.685,1.);
   }else{
     // A fractured stone surface and packed soil with embedded grit.
     float ridge=abs(field(p,22.).g*.68+grain.r*.32-.5);
     float crack=1.-smoothstep(.012,.052,ridge);
+    float rough=broad.a*.7+grain.b*.3;
+    float l=broad.r*.406+grain.r*.35+dust.b*.244;
+    if(layer==2){
+      // Weathered bedding, bright mineral inclusions and chipped pores.
+      float bed=tile(p+vec2(0.,.084*broad.b+.023*grain.b),vec2(8.,47.)).r;
+      float pits=smoothstep(.76,.93,grain.g+.17*crack);
+      float seam=smoothstep(.72,.89,bed)*smoothstep(.28,.63,broad.a);
+      l+=.115*(bed-.5)+.12*seam-.27*pits;
+      color=vec4(l-crack*.093,l*.86-crack*.15,rough+.15*pits-.19*seam,1.);
+      return;
+    }
     vec2 q=p*96.;float nearest=3.;float pebbles=0.;
     for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
       vec2 off=vec2(i,j);vec4 a=nt(mod(floor(q)+off,96.));
@@ -259,10 +350,7 @@ void main(){
       if(d<nearest){nearest=d;pebbles=a.a;}
     }
     float bump=1.-smoothstep(.16,.81,nearest);
-    float rough=broad.a*.7+grain.b*.3;
-    float l=broad.r*.406+grain.r*.35+dust.b*.244;
-    if(layer==2)color=vec4(l-crack*.084,l*.9-crack*.152,rough,1.);
-    else color=vec4(l*.91+bump*(pebbles-.32)*.574,l*.774+.284*bump,rough,1.);
+    color=vec4(l*.91+bump*(pebbles-.32)*.574,l*.774+.284*bump,rough,1.);
   }
 }`;
 // Convert raw relief layer (r=albedo, g=height, b=rough) into normal-derivative packed

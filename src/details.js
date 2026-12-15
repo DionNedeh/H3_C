@@ -52,6 +52,33 @@ function creepers(){
   // Rusted downspout with an offset elbow and brackets.
   wire([[3.71,3.262,2.202],[3.71,3.015,2.202],[3.688,2.827,1.871],[3.692,.414,1.871],[3.727,.26,2.124]],.057,steel,IRON,12);
   for(let y of [.881,2.467])tube([3.69,y,1.871],[3.69,y+.058,1.871],.067,.067,rust,IRON,12);
+  aside(21330,()=>{
+    // Clamps tie back to the corner post. Cast sockets cover the mitres,
+    // with a rolled lip and dark bore at the foot of the pipe.
+    for(const y of [.91,2.496]){
+      box(3.58,y,1.871,.167,.041,.029,rust,IRON);
+      box(3.54,y,1.871,.022,.143,.076,steel,IRON);
+    }
+    for(const p of [[3.71,3.015,2.202],[3.688,2.827,1.871],[3.692,.414,1.871]])
+      lump(p,[.064,.069,.068],rust,IRON,10,5,.007);
+    lathe([3.71,3.113,2.202],[[.06,0],[.07,.013],[.071,.063],[.122,.139],[.128,.163]],10,steel);
+    const lip=[3.727,.26,2.124],axis=norm([.035,-.154,.253]),end=t=>at(lip,axis,t);
+    tube(end(-.053),end(.009),.062,.067,rust,IRON,12);
+    tube(end(.009),end(.018),.067,.054,steel,IRON,12);
+    tube(end(.018),end(-.028),.054,.052,tar,IRON,12);
+    tube(end(-.031),end(-.028),.053,.053,tint(0x0b0b0a),IRON,12,true);
+    // Rain has shaken petals loose from the canes around the posts.
+    // Folded edges catch the lantern light against the porch boards.
+    for(const side of [-1,1])for(let i=0;i<13;i++){
+      const x=side*rnd(2.88,3.57),z=rnd(1.07,2.016),a=rnd(0,TAU);
+      const p=[x,.783,z],u=dir(a),v=dir(a+PI/2),w=rnd(.012,.024);
+      const col=mul(claret,rnd(.54,1.52));
+      for(const d of [-1,1]){
+        const q=at(at(p,v,d*w),Y,w*.32);
+        face(at(p,u,-w),at(p,u,w),at(q,u,.74*w),at(q,u,-.24*w),norm(at(Y,v,-d*.32)),col,CLOTH);
+      }
+    }
+  });
 }
 function understory(){
   batch=plants;seed=10557;

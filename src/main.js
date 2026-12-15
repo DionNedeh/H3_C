@@ -13,7 +13,7 @@ const cameras=[
   // The far side (region 1), with the barred door standing open behind the viewer. Their
   // eye heights are above the ground where they stand.
   // At the foot of the ruin's back steps: the frost meadow, the path and its lamps south.
-  {eye:[-2.05,1.5,-8.6], focus:[-.6,1.25,-40],fov:.9,region:1},
+  {eye:[-2.05,1.5,-8.6], focus:[1.1,13.5,-38],fov:1.19,region:1},
   // Out in the meadow, looking back at the ruin and the lit doorway in its back wall.
   {eye:[6.2,1.46,-23.5], focus:[-2.2,2.05,-5.8],fov:.74,region:1},
   // The later areas (phase 9). At the end of the boathouse jetty on the Black Mere: the
@@ -21,7 +21,7 @@ const cameras=[
   {eye:[-100.3,1.55,-77.6], focus:[-82,-1.45,-124],fov:.9,region:1},
   // In the Hollow Village, on the entry lane: the green, its well and market cross, and the
   // chapel tower dark against the moon.
-  {eye:[64.5,1.5,-75.8], focus:[84,6.4,-98],fov:.9,region:1},
+  {eye:[64.5,1.5,-75.8], focus:[84,7.45,-98],fov:.9,region:1},
   // On the north bank of the ravine, at the foot of the footbridge, its lantern lit over
   // the far end and the halt path going on into the wood.
   {eye:[-1.2,1.5,-202.3], focus:[3,-3.29,-212],fov:.9,region:1}
@@ -32,8 +32,8 @@ const director=dreadDirector();
 const keys=new Set(),touches=new Map();
 const still=options.has('still');
 const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-const reduced=reducedMotion||options.has('noflash');
-let paused=still||reducedMotion;
+const forceNoFlash=reducedMotion||options.has('noflash');
+let reduced=true,entered=false,paused=true;
 let sound=null,audible=false,cam,x,z,yaw,pitch,fov,eyeHeight,walk=0;
 // Which side of the barred door the viewer stands on (0 the front, 1 the far side), and the
 // height of the floor under their feet.
@@ -206,8 +206,31 @@ function reach(ray){
 // reach, and so does a mouse wherever the page cannot capture it.
 let press=null,locked=false;
 let motionX=0,motionY=0,freshLock=true;
+// Keep the thumb on the movement pad separate from the fingers that
+// look, pinch and reach on the canvas. Both hands can act at once.
+const stride=document.getElementById('stride'),audioSwitch=document.getElementById('audioSwitch');
+let finger=null,stickX=0,stickY=0;
+function releaseStride(){
+  finger=null;stickX=stickY=0;
+  stride.lastElementChild.style.transform='';
+}
+function moveStride(e){
+  if(e.pointerId!==finger)return;
+  const rect=stride.getBoundingClientRect();
+  const a=e.clientX-rect.left-rect.width*.5,b=e.clientY-rect.top-rect.height*.5;
+  const r=hypot(a,b),amount=clamp((r-5)/34)/max(1,r);
+  stickX=a*amount;stickY=-b*amount;
+  stride.lastElementChild.style.transform='translate('+stickX*31+'px,'+(-stickY*31)+'px)';
+}
+stride.addEventListener('pointerdown',e=>{
+  if(!entered||finger!==null)return;
+  finger=e.pointerId;stride.setPointerCapture(finger);moveStride(e);
+});
+stride.addEventListener('pointermove',moveStride);
+for(const event of ['pointerup','pointercancel','lostpointercapture'])
+  stride.addEventListener(event,e=>{if(finger===e.pointerId)releaseStride()});
 function resetPointer(){
-  press=null;touches.clear();
+  press=null;touches.clear();releaseStride();
   motionX=motionY=0;freshLock=true;
 }
 // Discard isolated cursor warps, including a recenter on capture. Integrate
@@ -237,6 +260,7 @@ document.addEventListener('mousemove',e=>{
   if(locked&&!document.hidden&&document.pointerLockElement===canvas)queueMotion(e.movementX,e.movementY);
 });
 canvas.addEventListener('pointerdown',e=>{
+  if(!entered)return;
   if(e.pointerType==='mouse'&&canLock){
     if(locked){if(e.button===0&&shown)reach([shown.eye,shown.forward]);return}
     // If the capture fails, this press still drags to look.
@@ -272,11 +296,23 @@ canvas.addEventListener('pointermove',e=>{
 for(let evt of ['pointerup','pointercancel','lostpointercapture'])canvas.addEventListener(evt,e=>touches.delete(e.pointerId));
 canvas.addEventListener('pointercancel',()=>{press=null});
 canvas.addEventListener('wheel',e=>{
+  if(!entered)return;
   e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.035:.001),-.29,.29)));
 },{passive:false});
 function syncAudio(){
   if(sound)sound.setAudible(audible&&!document.hidden);
 }
+function toggleAudio(){
+  if(!entered||!window.AudioContext)return;
+  if(!sound){
+    sound=ambience();
+    for(const hook of far.onSound)hook(sound);
+  }
+  audible=!audible;syncAudio();
+  audioSwitch.textContent=audible?'Sound on':'Sound off';
+  audioSwitch.setAttribute('aria-pressed',String(audible));
+}
+audioSwitch.addEventListener('click',toggleAudio);
 // What the sound engine hears each frame: where the viewer is, and what the director
 // knows and has just done.
 // On the far side the front's rain, roof and room fall silent (far: true).
@@ -284,22 +320,20 @@ const listener=walking=>({x,z,yaw,walk,walking,dread:director.dread,visits:direc
   events:region===0?director.events:[],watchingClock:director.watchingClock,rockerSwing:director.rockerSwing,
   seamNear:director.seamNear,slit:director.scene.seamB[3]>0,hush:director.hush,far:region===1,door:far.door});
 window.addEventListener('keydown',e=>{
-  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(!entered||e.ctrlKey||e.altKey||e.metaKey)return;
   const key=e.key.toLowerCase();
   if(key.startsWith('arrow'))e.preventDefault();
   if(e.repeat)return;
   keys.add(key);
   if(key>='1'&&key<='9'&&key.length===1)selectView(+key-1);
   if(key==='e'&&shown&&!still)reach([shown.eye,shown.forward]);
-  if(key==='h')help.hidden=!help.hidden;
-  if(key==='p'){paused=!paused;changed=cut=true}
-  if(key==='m'){
-    if(!sound&&window.AudioContext){
-      sound=ambience();
-      for(const hook of far.onSound)hook(sound);
-    }
-    audible=!audible;syncAudio();
+  if(key==='h'||key==='i'){
+    document.body.classList.remove('arrive');
+    if(key==='h'){document.body.classList.remove('clean');help.hidden=!help.hidden}
+    else{help.hidden=true;releaseStride();document.body.classList.toggle('clean')}
   }
+  if(key==='p'){paused=!paused;changed=cut=true}
+  if(key==='m')toggleAudio();
   if(key==='f'){
     if(document.fullscreenElement)document.exitFullscreen();
     else if(document.fullscreenEnabled)document.documentElement.requestFullscreen().catch(()=>{});
@@ -310,10 +344,10 @@ window.addEventListener('blur',()=>{keys.clear();resetPointer()});
 window.addEventListener('focus',resetPointer);
 window.addEventListener('resize',()=>{resetPointer();cut=changed=true});
 document.addEventListener('visibilitychange',()=>{
-  resetPointer();syncAudio();prevTime=performance.now();cut=changed=true;
+  keys.clear();resetPointer();syncAudio();prevTime=performance.now();cut=changed=true;
 });
 canvas.addEventListener('webglcontextlost',event=>{
-  event.preventDefault();statusBox.hidden=false;statusBox.textContent='Graphics interrupted. Restoring the forest…';
+  event.preventDefault();showError('Graphics interrupted. Restoring the forest…');
 });
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
 
@@ -321,12 +355,12 @@ function frame(now){
   const delta=max(.0001,(now-prevTime)/1000),dt=min(.071,delta);
   prevTime=now;
   applyMotion();
-  let forward=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
-  let side=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
+  const forward=stickY+Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
+  const side=stickX+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
   const walking=side!==0||forward!==0;
   if(walking&&!paused){
     letGo();
-    const speed=dt*(keys.has('shift')?2.75:1.67)/hypot(side,forward);
+    const speed=dt*(keys.has('shift')?2.75:1.67)/max(1,hypot(side,forward));
     step(side*speed,forward*speed);
   }
   if(!paused&&region===0&&swingDoorToward(x,z,dt))changed=true;
@@ -396,9 +430,28 @@ function frame(now){
       for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0,director.scene);
     }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed),director.scene);
     subframe++;changed=false;cut=false;
-    if(!statusBox.hidden&&!still)document.body.classList.add('arrive');
-    statusBox.hidden=true;
   }
-  if(!still)requestAnimationFrame(frame);
+  if(entered)requestAnimationFrame(frame);
 }
+// One static view behind the warning. No animation loop, director time,
+// sound or movement until the player makes an explicit choice.
 frame(prevTime);
+statusBox.hidden=true;
+if(still)entryScreen.hidden=true;
+else{
+  const gentle=document.getElementById('gentle'),full=document.getElementById('full');
+  function begin(skip){
+    if(entered)return;
+    reduced=forceNoFlash||skip;
+    entered=true;paused=false;
+    entryScreen.hidden=true;canvas.focus();
+    document.getElementById('touchControls').hidden=false;
+    document.body.classList.add('arrive');
+    prevTime=performance.now();
+    requestAnimationFrame(frame);
+  }
+  full.hidden=forceNoFlash;
+  gentle.addEventListener('click',()=>begin(true));
+  full.addEventListener('click',()=>begin(false));
+  choices.hidden=false;
+}

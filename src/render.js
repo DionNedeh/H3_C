@@ -281,8 +281,7 @@ function renderer(canvas){
     // Which side of the barred door the viewer is on, and whether the open doorway faces
     // them. The far side's longer views need the far plane moved out to 700 m.
     const side=far.region,portalOpen=far.door>0&&(side===0?eye[2]>PORTAL.z:eye[2]<PORTAL.z)?1:0;
-    const showFar=side===1||portalOpen===1,showFront=side===0||portalOpen===1;
-    const near=side===1?.08:.055,farPlane=showFar?700:135;
+    const near=side===1?.08:.055,farPlane=side===1||portalOpen?700:135;
     const proj=perspective(cam.fov,aspect,near,farPlane),j=sample%32+1;
     proj[8]=(2*halton(j,2)-1)/w;proj[9]=(2*halton(j,3)-1)/h;
     if(frozen){
@@ -302,8 +301,8 @@ function renderer(canvas){
     const inside=side===0&&inRoom(eye[0],eye[2]);
     const farWater=side===1&&far.waterLevel!==null;
     const vpFrustum=farFrustum(vp);
-    const frontShows=side===0||showFront&&!farOutside(vpFrustum,[PORTAL.x0-.05,PORTAL.y0-.05,PORTAL.z-.05],[PORTAL.x1+.05,PORTAL.y1+.05,PORTAL.z+.05]);
-    const portalActive=frontShows&&showFar?portalOpen:0;
+    const portalActive=portalOpen&&!farOutside(vpFrustum,[PORTAL.x0-.05,PORTAL.y0-.05,PORTAL.z-.09],[PORTAL.x1+.05,PORTAL.y1+.05,PORTAL.z+.09])?1:0;
+    const frontShows=side===0||portalActive,showFar=side===1||portalActive;
     // Compute Black Mere mirror frustum/scissor up front so far-side light & room culling
     // stays exact for both the main view and the lake reflection.
     let farMirror=null;
@@ -322,9 +321,13 @@ function renderer(canvas){
       }
     }
     const mainFarPlanes=showFar?[...vpFrustum,...(side===0?farThroughDoor(eye):[])]:null;
-    const all={...base,...farSide.uniforms(eye,forward,porch.depth,mainFarPlanes,farMirror&&farMirror.planes),vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
+    // Use the new shadow matrix on the same frame as the new map. Avoid
+    // collecting any lights or rooms for a completely hidden far side.
+    if(showFar)farSide.follow(eye,forward,side);
+    const farValues=showFar?farSide.uniforms(eye,forward,mainFarPlanes,farMirror&&farMirror.planes):farSide.unlit;
+    const all={...base,...farValues,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
       mirrorMap:mirror.color,mirrorMode:inside?2:1,mirrorLevel:0,region:0,side,portalOpen:portalActive,
-      depthK:showFar?[near*farPlane,farPlane,farPlane-near]:[7.425,135,134.945],depthScale:showFar?.0074*135/farPlane:.0074,
+      depthK:[near*farPlane,farPlane,farPlane-near],
       eyes:scene.eyes,guide:1-far.door,eclipse:scene.eclipse,
       figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
       rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,
@@ -439,7 +442,6 @@ function renderer(canvas){
       if(show.far&&params.side===1)farSide.drawGlass(useGlass,params,show.planes);
       gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
     }
-    if(showFar)farSide.follow(eye,forward,side);
     if(farMirror){
       all.mirrorMode=3;
       const {L,rvp,planes,scissor}=farMirror;
