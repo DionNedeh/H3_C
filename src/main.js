@@ -2,7 +2,7 @@
 const canvas=document.getElementById('night'),options=new URLSearchParams(location.search);
 const help=document.getElementById('help');
 const cameras=[
-  {eye:[5.247,1.306,13.862], focus:[-.427,2.584,-.71],fov:.772},
+  {eye:[5.247,1.306,13.862], focus:[-.427,3.51,-.71],fov:.879},
   {eye:[.437,1.58,7.92], focus:[-.19,2.143,-.61],fov:.827},
   {eye:[1.043,1.142,10.98], focus:[-.515,2.631,-.414],fov:.956},
   // Inside, from beside the hearth: across the table to the door and the left front window.
@@ -28,7 +28,9 @@ const draw=renderer(canvas);
 const director=dreadDirector();
 const keys=new Set(),touches=new Map();
 const still=options.has('still');
-let paused=still||matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduced=reducedMotion||options.has('noflash');
+let paused=still||reducedMotion;
 let sound=null,audible=false,cam,x,z,yaw,pitch,fov,eyeHeight,walk=0;
 // Which side of the barred door the viewer stands on (0 the front, 1 the far side), and the
 // height of the floor under their feet.
@@ -54,6 +56,8 @@ function selectView(i){
   yaw=atan2(d[0],-d[2]);pitch=Math.asin(d[1]);fov=cam.fov;
   changed=cut=true;walk=0;look=null;
   restDoor();
+  resetRitual(region===1);
+  if(!still)enterCabin();
 }
 function pan(dx,dy){
   letGo();
@@ -69,11 +73,13 @@ function step(side,forward){
   // Through the open doorway the viewer passes from one side to the other. There is no
   // jump: the doorway's two sides meet in the plane of the wall.
   if(far.door>.6&&a>=PORTAL.x0&&a<=PORTAL.x1){
-    if(region===0&&z>PORTAL.z&&b<=PORTAL.z)region=far.region=1;
-    else if(region===1&&z<PORTAL.z&&b>=PORTAL.z)region=far.region=0;
+    if(region===0&&z>PORTAL.z&&b<=PORTAL.z){region=far.region=1;ritual.crossed=true}
+    else if(region===1&&z<=PORTAL.z&&b>PORTAL.z)region=far.region=0;
   }
   const dist=hypot(x-a,z-b);
   x=a;z=b;walk+=dist;
+  if(region===1)ritual.distance+=dist;
+  else enterCabin();
   feet=region===0?floorAt(x,z):farFloorAt(x,z,feet);
   eyeHeight=mix(eyeHeight,1.42+feet,clamp(2.8*dist));
   changed=true;
@@ -81,7 +87,7 @@ function step(side,forward){
 selectView(Number(options.get('view'))-1);
 
 // Things in the cabin that answer when the viewer reaches for them, with E, a click while
-// the mouse is captured, or a tap that doesn't drag. There are no prompts.
+// the mouse is captured, or a tap that doesn't drag. The prompt uses the same ray.
 const REACH=2.1;
 // How far along the ray o + d·t (d of unit length) it first meets a plane or a sphere.
 function rayPlane(o,d,p,n){
@@ -118,7 +124,9 @@ const touchables={
 function reachFor(o,d){
   if(region!==0)return null;
   let best=null,near=REACH;
-  for(const [name,hit] of Object.entries(touchables)){
+  for(const name in touchables){
+    if(!available(name))continue;
+    const hit=touchables[name];
     const t=hit(o,d);
     if(t<=near){near=t;best=name}
   }
@@ -131,6 +139,7 @@ function panOf(p){
 }
 function play(name,p,gain=1){if(sound)sound.trigger(name,panOf(p),gain)}
 function touch(name){
+  if(!available(name))return;
   changed=true;
   if(name==='door'){pushDoor(x,z);play('hinge',[doorHinge[0]-.5,0,doorHinge[2]-.4])}
   // Lifting the receiver: lean in to it for a couple of seconds while the line answers.
@@ -154,6 +163,7 @@ function rayThrough(cx,cy){
 }
 // Reaching: a held look lets go; otherwise whatever is in reach along the ray answers.
 function reach(ray){
+  if(paused)return;
   if(look&&look.t<look.hold){letGo();changed=true;return}
   const name=ray&&reachFor(...ray);
   if(name)touch(name);
@@ -258,13 +268,13 @@ function frame(now){
   let forward=Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
   let side=Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
   const walking=side!==0||forward!==0;
-  if(walking){
+  if(walking&&!paused){
     letGo();
     const speed=dt*(keys.has('shift')?2.75:1.67)/hypot(side,forward);
     step(side*speed,forward*speed);
   }
-  if(region===0&&swingDoorToward(x,z,dt))changed=true;
-  const barredMoved=moveBarred(x,z,dt,region===0,stage=>{
+  if(!paused&&region===0&&swingDoorToward(x,z,dt))changed=true;
+  const barredMoved=!paused&&moveBarred(x,z,dt,region===0,stage=>{
     if(stage==='lift'||stage==='drop')play('latch',coldSeam);
     else play('hinge',[barredHinge[0]+.5,1.6,barredHinge[2]]);
   });
@@ -300,7 +310,7 @@ function frame(now){
   }
   // The cold light under the barred door: up in a moment, down over a couple of seconds.
   // Once the door stands open there is no gap under it to shine through.
-  if(coldTried>=0){
+  if(!paused&&coldTried>=0){
     coldTried+=dt;
     director.scene.coldPulse=(1-exp(-coldTried*14))*exp(-coldTried*1.7);
     if(coldTried>4){coldTried=-1;director.scene.coldPulse=0}
@@ -312,11 +322,14 @@ function frame(now){
   // The front's director waits while the viewer is on the far side, and the slit of light
   // under the barred door has nothing to shine through while it stands open.
   if(region===0&&director.update({eye,forward:forwardDir,fov:viewAngle,aspect,zoom:sight,dt:paused?0:dt,cut}))changed=true;
+  updateRitual(paused?0:dt);
+  if(!paused)wakeBats(x,z,region,t);
+  guidance(shown,barredMoved);
   if(far.door>0)director.scene.seamB[3]=0;
   // The far side's own hooks (later phases: its sound and its quiet anomalies).
   for(const hook of far.onFrame)if(hook({eye,forward:forwardDir,region,door:far.door,dt:paused?0:dt,t}))changed=true;
   // Sound follows the director, so this frame's events (a tick, a creak) play now.
-  if(sound)sound.update(listener(walking),dt);
+  if(sound)sound.update(listener(walking&&!paused),dt);
   if(changed)subframe=0;
   if(!paused||changed||subframe<10){
     let ratio=still?1:min(devicePixelRatio||1,sqrt(2880000/(innerWidth*innerHeight)))*(paused?1:scale);
@@ -327,6 +340,7 @@ function frame(now){
       for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0,director.scene);
     }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed),director.scene);
     subframe++;changed=false;cut=false;
+    if(!statusBox.hidden&&!still&&!options.has('view'))document.body.classList.add('arrive');
     statusBox.hidden=true;
   }
   if(!still)requestAnimationFrame(frame);

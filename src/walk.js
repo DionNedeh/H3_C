@@ -85,6 +85,7 @@ function floorAt(x,z){
 // It never swings into them.
 const doorDistance=(x,z)=>hypot(x*.8,z-.2);
 function doorWants(x,z){
+  if(sealed())return 0;
   if(doorSwing.pushed)return doorSwing.pushed==='open'?doorSwing.open:doorRest;
   return doorDistance(x,z)<1.6||z<-.1&&abs(x)<3.28?doorSwing.open:doorRest;
 }

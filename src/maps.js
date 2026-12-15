@@ -111,6 +111,17 @@ function propAtlas(gl){
     ctx.strokeStyle='rgba(250,244,230,.55)';ctx.lineWidth=.7;crack(1.3);
     for(let i=0;i<7;i++){ink(.55,1.5);let x=60+i*7,y=60+rnd(-2,2);line([[x,y],[x+rnd(30,80),y+rnd(-2,2)]]);ctx.translate(0,14)}
     ctx.setTransform(1,0,0,1,0,0);
+    // A second hand has gone back over the drawing in red ink.
+    ctx.save();ctx.translate(245,125);ctx.rotate(-.09);
+    ctx.strokeStyle='rgba(104,22,26,.89)';ctx.lineWidth=3;
+    for(const d of [-1,1]){
+      ctx.beginPath();ctx.moveTo(-62,0);ctx.quadraticCurveTo(0,d*60,62,0);ctx.stroke();
+    }
+    ctx.beginPath();ctx.arc(0,0,25,0,TAU);ctx.stroke();
+    ctx.fillStyle='#531a1c';ctx.beginPath();ctx.arc(0,0,13,0,TAU);ctx.fill();
+    for(let i=-3;i<=3;i++)line([[i*15,29-i*i*1.7],[i*15,42-i*i*2.5+5*cos(3*i)]]);
+    ctx.font='18px Georgia, serif';ctx.textAlign='center';ctx.fillText('V O E L O R I',0,-42);
+    ctx.restore();
     // The dial: an aged face with a ring and twelve marks.
     ctx.fillStyle='rgb(228,216,190)';ctx.fillRect(h,0,h,h);
     ctx.fillStyle='rgba(110,80,40,.18)';ctx.beginPath();ctx.arc(h+256,256,250,0,TAU);ctx.fill();

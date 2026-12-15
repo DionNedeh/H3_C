@@ -131,8 +131,10 @@ function renderer(canvas){
   // The last of the plan, also each from its own seed: nail heads in the floor, the steam
   // off the mug and the seam in the side clearing.
   aside(40433,floorNails);aside(40501,mugVapor);aside(40613,seamRift);
+  aside(74119,cabinTokens);
   // Everything behind the barred door (far.js), each area from a seed of its own.
   aside(farSeed('far side'),farBuild);
+  const eyes=wallEyes(gl,program),bats=batFlock(gl,program);
   // Where the puddles can show: the water lies in one sheet at height 0 under the ground,
   // so only where the ground comes down near it. A tenth of a metre keeps in any ground
   // close enough for the depth test to let the water through.
@@ -264,6 +266,7 @@ function renderer(canvas){
     const all={...base,...farSide.uniforms(eye,porch.depth),vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
       mirrorMap:mirror.color,mirrorMode:farWater?3:inside?2:1,mirrorLevel:0,region:0,side,portalOpen,
       depthK:showFar?[near*farPlane,farPlane,farPlane-near]:[7.425,135,134.945],depthScale:showFar?.0074*135/farPlane:.0074,
+      eyes:scene.eyes,guide:1-far.door,eclipse:scene.eclipse,
       figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
       rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,
       dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse};
@@ -306,7 +309,11 @@ function renderer(canvas){
       opaqueScene(useScene,false);
       gl.depthFunc(gl.LEQUAL);
       useSky(params);drawQuad();
+      if(!r){
+        gl.depthMask(true);bats(params);gl.depthMask(false);
+      }
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
+      if(show.front)eyes(params);
       if(show.far&&params.side===0)farSide.drawGlass(useGlass,params,show.planes);
       if(show.front){
         useGlass(params);glass.draw(gl);
@@ -352,7 +359,7 @@ function renderer(canvas){
     bind(next);
     let settle=sample===0?0:frozen?-sample/(sample+1):min(.795,sample/(sample+1));
     useFinish({...all,frame:main.color,depthMap:main.depth,history:prev.color,previous:previous||vp,settle});drawQuad();
-    bind(null);useDisplay({resolved:next.color});drawQuad();
+    bind(null);useDisplay({resolved:next.color,scar:scene.scar});drawQuad();
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     if(side===0){
       useRain({...all,depthMap:main.depth});

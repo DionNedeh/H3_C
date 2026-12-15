@@ -160,6 +160,7 @@ precision highp float;
 in vec2 uv;
 out vec4 color;
 uniform mat3 rays;
+uniform float eclipse;
 `+noiseGLSL+air+`
 // The far side's sky: no cloud, a field of fine stars, a faint sheen across the south, and
 // a large pale moon low over the south-east.
@@ -180,6 +181,15 @@ vec3 farSky(vec3 v){
   float face=1.-smoothstep(.97,1.,length(disc));
   float maria=fb(disc*2.3+4.)*.6+fb(disc*7.)*.4;
   c=mix(c,vec3(1.2,1.28,1.36)*(.62+.5*maria)*(1.-.25*dot(disc,disc)),face);
+  // A slow change in the moon after the second exposure. Visible in the Mere too.
+  if(eclipse>0.&&face>0.){
+    float r=length(disc),a=atan(disc.y,disc.x);
+    float rays=.5+.5*sin(89.*a+sin(21.*a)*3.8+9.*r);
+    vec3 iris=vec3(.11,.33,.39)*(.46+.65*rays+.48*maria);
+    iris+=vec3(.22,.055,.09)*smoothstep(.46,.63,r);
+    iris*=smoothstep(.34,.375,r+.033*sin(a*25.));
+    c=mix(c,iris,eclipse*(1.-smoothstep(.62,.71,r)));
+  }
   // The haze reaches well up the sky (phase 9), so distant hills and the treeline along
   // them sink into it rather than standing pale against a darker sky.
   return mix(farMistColor(v),c,smoothstep(-.01,.34,v.y));
@@ -516,7 +526,8 @@ void main(){
     albedo*=.45+1.1*texture(relief,vec3(uv*.37,1.)).r;
     gloss=14.;spec=.04;
   } else if(mat==21){
-    albedo*=texture(props,uv).rgb*1.15;
+    vec3 paper=texture(props,uv).rgb;
+    albedo*=paper*paper*1.05;
     gloss=9.;spec=.03;
   } else if(mat==4||mat==11||mat==7){
     gloss=103.;spec=mat==11?2.4:1.119;
@@ -612,6 +623,13 @@ void main(){
     lampShadow=mix(lampShadow,1.,smoothstep(2.27,2.86,P.y));
     lampShadow*=smoothstep(-.22,.038,P.z)*(1.-smoothstep(3.176,3.89,P.y));
     vec3 warm=poolLight(P,n,v,bulb,fireColor*(4.47*lampShadow),gloss,spec*3.2);
+    if(P.z>1.22&&P.z<4.1&&P.y<2.55){
+      vec3 source=P.z<2.53?vec3(1.73,1.91,1.84):vec3(1.044,1.28,3.28);
+      vec3 delta=source-vec3(abs(P.x),P.yz);
+      float r2=dot(delta,delta);
+      float wick=1.+.12*sin(clock*9.+P.x*3.)+.08*sin(clock*23.+P.z);
+      warm+=vec3(1.,.29,.065)*(.092*wick*(1.-smoothstep(.08,.36,r2))/(.018+r2));
+    }
     float w=(1.-smoothstep(2.98,3.63,P.y))*front;
     warm+=poolLight(P,n,v,vec3(-2.21,2.,.32),fireColor*1.296*w,gloss,spec*1.71);
     warm+=poolLight(P,n,v,vec3(2.21,2.,.32),fireColor*.827*w,gloss,spec*1.71);
@@ -745,6 +763,15 @@ void main(){
       float shape=1.-smoothstep(.87,1.143,figureGap(P,-v)+.06*stain+.084*grime);
       alpha=mix(alpha,.96,shape);
       c=mix(c,vec3(.004,.003,.003),shape);
+      // Catch the two coals in the plane of the face through the wet glass.
+      // Using the head's inverse pose keeps them attached as it tilts or recedes.
+      vec3 o=(figureHead*vec4(P,1.)).xyz,d=mat3(figureHead)*(-v);
+      if(d.z<-.18){
+        float t=(.095-o.z)/d.z;
+        vec2 e=(o+t*d).xy-vec2(0.,1.635);
+        float gap=length(vec2(abs(e.x)-.04,e.y*1.25));
+        if(t>0.&&t<1.4)c+=vec3(1.,.069,.019)*(.84*exp(-gap*53.)+7.5*exp(-gap*gap*4200.))*shape;
+      }
     }
   }else{
     // The hand-blown glass bends the night a little as the view moves across it.
@@ -974,6 +1001,7 @@ const displayFS=`#version 300 es
 precision highp float;
 in vec2 uv;
 uniform sampler2D resolved;
+uniform float scar;
 out vec4 color;
 void main(){
   vec2 dx=1./vec2(textureSize(resolved,0));
@@ -981,5 +1009,17 @@ void main(){
   vec3 avg=(texture(resolved,uv+vec2(dx.x,0)).rgb+texture(resolved,uv-vec2(dx.x,0)).rgb
       +texture(resolved,uv+vec2(0,dx.y)).rgb+texture(resolved,uv-vec2(0,dx.y)).rgb)*.25;
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
-  color=vec4(c+clamp(.286*(c-avg),-.032,.032)+grain*.022,1.);
+  c+=clamp(.286*(c-avg),-.032,.032)+grain*.022;
+  // A single red exposure after temporal resolve, so it leaves no history.
+  // Let warm pools and texture edges bleed through the silver rather than
+  // tinting the frame flat red.
+  if(scar>0.){
+    float l=dot(c,vec3(.26,.63,.11));
+    float field=l*.54+(c.r-c.b)*.68+.21*(1.-uv.y)+length(c-avg)*.58;
+    float stain=smoothstep(.39,.57,field+.12*grain);
+    vec3 silver=vec3(pow(max(l,0.),1.23)*.65);
+    vec3 blood=vec3(.36+1.18*l,0.,.014)*(.88+.24*grain);
+    c=mix(c,mix(silver,blood,stain),scar);
+  }
+  color=vec4(c,1.);
 }`;

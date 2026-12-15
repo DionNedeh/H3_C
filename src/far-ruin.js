@@ -231,6 +231,12 @@ function farLampKit(lit){
     tube([0,2.55,0],[0,2.62,0],.06,.05,iron,IRON,k,true);
     if(!lod){
       tube([0,2.3,0],[.22,2.48,0],.012,.012,iron,IRON,4);
+      aside(1487,()=>{
+        tube([-.49,2.48,0],[.49,2.48,0],.016,.016,iron,IRON,6,true);
+        tube([0,2.3,0],[-.22,2.48,0],.012,.012,iron,IRON,4);
+        tube([.33,2.48,0],[.33,2.35,0],.007,.007,iron,IRON,4);
+        votive([.33,2.29,0],.31,lit?[.38,.035,.011]:[.062,.009,.005]);
+      });
       for(let j=0;j<4;j++)tube([0,.35+j*.04,0],[0,.37+j*.04,0],.06,.06,iron,IRON,8);
     }
     // The lantern: a cage of four posts round its glass, a sloped cap and a ring on top.
@@ -321,6 +327,7 @@ function ruin(){
   box(-2.9,1.92,-5.7,.1,2.3,.16,charred(1),CHAR);
   box(-1.7,1.92,-5.7,.1,2.3,.16,charred(1),CHAR);
   box(-2.3,3.03,-5.7,1.34,.12,.16,charred(1.1),CHAR);
+  aside(34704,()=>votive([-2.3,3.21,-5.83],.72,[.045,.215,.27],true,-1));
   box(-2.3,3.11,-5.62,1.5,.06,.1,charred(.8),CHAR);
   for(let j=0;j<16;j++){
     const y=.81+j*.196;
@@ -433,7 +440,9 @@ function country(){
   const lamp=(x,z,lit=true)=>{
     if(lamps.some(([a,b])=>hypot(a-x,b-z)<9))return;
     lamps.push([x,z]);
-    farPlace(lit?lampLit:lampDark,x,z,{turn:rnd(0,TAU)});
+    const turn=rnd(0,TAU);
+    farPlace(lit?lampLit:lampDark,x,z,{turn});
+    roost(x-.39*cos(turn),farGround(x,z)+2.48,z-.39*sin(turn),-turn,'far',lamps.length%3!==0);
     farPillar(x,z,.12);
     if(lit)farLight([x,farGround(x,z)+2.82,z],[6,3.2,1.4],14);
   };
