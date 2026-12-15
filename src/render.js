@@ -34,6 +34,7 @@ function renderer(canvas){
           case gl.FLOAT:gl.uniform1f(loc,val);break;
           case gl.FLOAT_VEC2:gl.uniform2fv(loc,val);break;
           case gl.FLOAT_VEC3:gl.uniform3fv(loc,val);break;
+          case gl.FLOAT_VEC4:gl.uniform4fv(loc,val);break;
           case gl.FLOAT_MAT3:gl.uniformMatrix3fv(loc,false,val);break;
           case gl.FLOAT_MAT4:gl.uniformMatrix4fv(loc,false,val);break;
           default:
@@ -111,9 +112,9 @@ function renderer(canvas){
   const porchVP=product(perspective(2.498,1,.107,12),view(lamp,at(lamp,[0,-1,.56],1)));
   const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
   const porch=target(1536,1536,true);
-  cabin();forest();creepers();understory();aside(70117,interior);
+  cabin();forest();creepers();understory();aside(70117,interior);aside(31337,watcherFigure);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
-  const moving=Object.values(actors),ident=turnAbout([0,0,0],0);
+  const moving=Object.values(actors),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
   for(const a of moving)a.stream.upload(gl);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
   for(let [buf,vp] of [[lunar,lightVP],[porch,porchVP]]){
@@ -123,7 +124,7 @@ function renderer(canvas){
     solid.draw(gl);
     if(buf===lunar){terrain.draw(gl);plants.draw(gl);woods.draw(gl)}
     // Moving parts cast their shadows where they stand at load: the door at rest.
-    for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
+    for(const a of casting){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
   }
   // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
   // matching lampVisibility in the scene shader.
@@ -137,7 +138,7 @@ function renderer(canvas){
     rows.forEach((r,i)=>{vp[i]=r[0];vp[4+i]=r[1];vp[8+i]=r[2];vp[12+i]=shift[i]-dot(r,L)});
     gl.viewport(face%3*512,floor(face/3)*512,512,512);
     useDepth({leaves,vp,clock:0,uModel:ident});solid.draw(gl);
-    for(const a of moving){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
+    for(const a of casting){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
   });
   const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
@@ -149,7 +150,9 @@ function renderer(canvas){
     return value;
   }
   let main,mirror,prev,next,previous,sample=0;
-  function draw(cam,clock,w,h,frozen=false,reset=false){
+  // scene is what the dread director sets each frame: the figure's place, its breath on the
+  // glass, the ring it leaves and how the rain is falling.
+  function draw(cam,clock,w,h,frozen=false,reset=false,scene){
     if(!main||w!==main.w||h!==main.h){
       if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose()}
       canvas.width=w;canvas.height=h;
@@ -179,7 +182,9 @@ function renderer(canvas){
     // One reflection target serves both mirrors: the puddles outside, or the room's
     // mirror while the viewer is in the room.
     const inside=inRoom(eye[0],eye[2]);
-    const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1};
+    const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1,
+      figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
+      rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow};
     function world(buf,params){
       bind(buf);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);useSky(params);drawQuad();gl.enable(gl.DEPTH_TEST);

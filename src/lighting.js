@@ -219,6 +219,13 @@ void main(){
     vec3 c=back*vec3(.66,.62,.55)*(1.-lost)+dull*(.35+lost)+t.g*roomLight(P,n,v,60.,.6)*.03;
     color=vec4(mist(c,P,-v,dist),1.);return;
   }
+  if(mat==23){
+    // The figure: dark cloth that takes almost no light, darkest where it turns away.
+    float facing=max(dot(n,v),0.);
+    bool within=indoors(P);
+    vec3 light=vec3(.184,.297,.391)*(within?.065:1.)+(within?roomLight(P,n,v,6.,.02):vec3(0.));
+    color=vec4(mist(C*(.3+.7*facing*facing)*light,P,-v,dist),1.);return;
+  }
   if(mat>=13&&mat<=16){
     vec2 leaf=plant();
     albedo*=.33+leaf.x*.91;
@@ -337,8 +344,28 @@ void main(){
 const glassFS=`#version 300 es
 `+vary+noiseGLSL+air+`
 uniform sampler2D props;
+// The figure's place (world to its own frame, body and head), whether it stands at all,
+// the pane point its breath fogs and the ring of breath it can leave behind.
+uniform mat4 figure,figureHead;
+uniform float figureOn;
+uniform vec4 breath,ring;
 out vec4 color;
-float oval(vec2 q,vec2 r){return length(q/r);}
+const vec3 partCenter[${figureParts.length}]=vec3[](${figureParts.map(p=>v3(p[0])).join(',')});
+const vec3 partSize[${figureParts.length}]=vec3[](${figureParts.map(p=>v3(p[1])).join(',')});
+const float partHead[${figureParts.length}]=float[](${figureParts.map(p=>p[2]?'1.':'0.').join(',')});
+// How near the line of sight from o along d passes to the figure within 1.4 m of the pane,
+// measured in units of each part's size: below 1 it meets the figure.
+float figureGap(vec3 o,vec3 d){
+  float best=9.;
+  for(int i=0;i<${figureParts.length};i++){
+    mat4 m=partHead[i]>.5?figureHead:figure;
+    vec3 lo=((m*vec4(o,1.)).xyz-partCenter[i])/partSize[i];
+    vec3 ld=(mat3(m)*d)/partSize[i];
+    float t=clamp(-dot(lo,ld)/dot(ld,ld),0.,1.4);
+    best=min(best,length(lo+t*ld));
+  }
+  return best;
+}
 void main(){
   if(reflected==2&&P.z<-5.53)discard;
   float id=floor(uv.x*.5+.01);
@@ -369,20 +396,28 @@ void main(){
   if(outside){
     // Grime lit from the room behind, and the night sky caught on the wet surface.
     c=C*fire*(.5*grime+.12*wet)/max(alpha,.05)+mistColor(r)*(.12+.25*wet);
-    if(id==1.){
-      // A still figure stands just behind this pane, barely resolved by the sooty glass.
-      vec2 w=q-vec2(.356,.607);
-      w.x+=w.y*.121;
-      float head=oval(w,vec2(.081,.094))+.09*stain;
-      float hair=oval(w+vec2(-.012,.055),vec2(.075,.138));
-      float shoulder=oval(w+vec2(.016,.264),vec2(.173,.147));
-      float body=oval(w+vec2(.014,.542),vec2(.163,.334));
-      float shape=1.-smoothstep(.87,1.143,min(min(head,hair),min(shoulder,body))+.084*grime);
+    if(figureOn>.5){
+      // When the figure stands just behind a pane, the sooty glass barely resolves it.
+      float shape=1.-smoothstep(.87,1.143,figureGap(P,-v)+.06*stain+.084*grime);
       alpha=mix(alpha,.96,shape);
       c=mix(c,vec3(.004,.003,.003),shape);
     }
   }else{
     c=mistColor(-v)*(.22+.2*grime)+C*fire*.05*grime/max(alpha,.05);
+    if(ring.w>0.){
+      // A ring of condensation where a face was close to the glass.
+      float d=distance(P,ring.xyz);
+      float o=ring.w*(smoothstep(.016,0.,abs(d-.058))*.8+smoothstep(.06,0.,d)*.25)*(.7+.3*stain);
+      c=mix(c,mistColor(-v)*.6+C*fire*.1,o*.6);
+      alpha=min(.97,alpha+.3*o);
+    }
+  }
+  if(breath.w>0.){
+    // Slow breath fogging the glass in front of its face.
+    float d=distance(P,breath.xyz);
+    float b=breath.w*(.55+.45*sin(clock*1.45))*exp(-d*d/.0049);
+    c+=(C*fire*.35+mistColor(-v)*.15)*b;
+    alpha=min(.97,alpha+.25*b);
   }
   c=mist(c,P,-v,dist);
   color=vec4(c*alpha+mistColor(r)*fresnel*(outside?.6:.15),alpha);

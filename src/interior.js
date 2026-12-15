@@ -233,3 +233,30 @@ function furnish(soot){
   }
 }
 const frame2=()=>mul(oak,.4);
+
+// The figure in the windows. Ellipsoids in its own frame, feet at the origin, facing +Z:
+// [center, radii, part of the head]. The head turns about figureNeck. The glass shader and
+// the dread director's sightline test both read these same numbers.
+const figureParts=[
+  [[0,1.625,0],[.092,.118,.104],true],
+  [[0,1.6,-.022],[.104,.14,.112],true],
+  [[0,1.47,0],[.055,.07,.055],true],
+  [[0,1.36,0],[.235,.1,.12],false],
+  [[0,1.12,0],[.2,.27,.125],false],
+  [[0,.62,0],[.205,.48,.13],false],
+  [[0,.2,0],[.17,.2,.11],false],
+  [[-.245,1,0],[.06,.36,.065],false],
+  [[.245,1,0],[.06,.36,.065],false]
+];
+const figureNeck=[0,1.5,0];
+actors.watcher=new Actor();actors.watcherHead=new Actor();
+actors.watcher.castShadow=actors.watcherHead.castShadow=false;
+// Built from its own seed, so nothing else in the scene changes.
+function watcherFigure(){
+  const dark=tint(0x0c0b0b);
+  for(const [c,r,head] of figureParts){
+    batch=head?actors.watcherHead.stream:actors.watcher.stream;
+    lump(c,r,dark,SHADOW_FIG,16,10,0);
+  }
+  batch=solid;
+}
