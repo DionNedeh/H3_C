@@ -8,6 +8,8 @@ uniform vec2 pixel;
 // except while it holds its breath, when the streaks shorten to beads.
 uniform float rainClock,stormFlow;
 uniform vec3 eye,bulb;
+// The seam in the side clearing: streaks near it bend away round it.
+uniform vec4 seamA;
 out vec2 coord;
 out vec3 light;
 uint hash(uint x){
@@ -36,6 +38,11 @@ void main(){
     speed=vec3(.09,-9.81*age,.038);
   }else if(abs(p.x)<3.99&&p.z<2.41&&p.z>-6.39&&p.y<max(3.41,7.43-abs(p.x)*.863)){
     gl_Position=vec4(2.,2.,2.,1.);return;
+  }
+  if(seamA.w>0.){
+    vec2 off=p.xz-seamA.xz;
+    float r=length(off);
+    if(r<.9&&abs(p.y-seamA.y)<1.6)p.xz+=off/max(r,.01)*seamA.w*.22*exp(-r*r/.09);
   }
   float dist=distance(eye,p);
   vec4 from=vp*vec4(p,1.),to=vp*vec4(p+speed*(.012+.015*k)*max(stormFlow,.15),1.);
@@ -75,7 +82,8 @@ const dustVS=`#version 300 es
 precision highp float;
 uniform mat4 vp;
 uniform vec2 pixel;
-uniform float clock,fire,hearth;
+// dustClock is the scene clock less any time the motes have hung still.
+uniform float dustClock,fire,hearth,lampDim;
 uniform vec3 eye;
 out vec2 coord;
 out vec3 light;
@@ -85,6 +93,7 @@ uint hash(uint x){
 }
 float rn(uint i){return float(hash(i))*(1./4294967296.);}
 void main(){
+  float clock=dustClock;
   uint i=uint(gl_InstanceID+1)*7u+977u;
   vec3 r=vec3(rn(i),rn(i+1u),rn(i+2u));
   float k=rn(i+3u);
@@ -104,7 +113,7 @@ void main(){
   coord=vec2(x,y);
   float lamp=1./(.15+pow(distance(p,${v3(tableLamp)}),2.));
   float coals=hearth/(.5+pow(distance(p,${v3(hearthPos)}),2.));
-  light=(vec3(1.,.42,.13)*(lamp*fire*.8+coals*.7)+vec3(.02,.04,.05))*.011*(.25+.75*k*k)*smoothstep(.25,.9,dist);
+  light=(vec3(1.,.42,.13)*(lamp*fire*.8*(1.-lampDim)+coals*.7)+vec3(.02,.04,.05))*.011*(.25+.75*k*k)*smoothstep(.25,.9,dist);
 }`;
 const dustFS=`#version 300 es
 precision highp float;

@@ -114,6 +114,8 @@ float visibility(highp sampler2DShadow map,mat4 m,vec3 p,float bias,float spread
 const roomGLSL=`
 uniform highp sampler2DShadow roomShadow;
 uniform float hearth;
+// lampDim pulls the table lamp down a little while the dust hangs still.
+uniform float lampDim;
 const vec3 tableLamp=${v3(tableLamp)},hearthPos=${v3(hearthPos)},coldSeam=${v3(coldSeam)},loftLamp=${v3(loftLamp)};
 float lampVisibility(vec3 p){
   vec3 r=p-tableLamp,a=abs(r);
@@ -169,7 +171,7 @@ float hearthMouth(vec3 p){
 }
 vec3 roomLight(vec3 p,vec3 n,vec3 v,float gloss,float spec){
   vec3 flame=vec3(1.,.42,.13);
-  vec3 c=poolLight(p,n,v,tableLamp,flame*fire*3.4*lampVisibility(p+n*.01),gloss,spec);
+  vec3 c=poolLight(p,n,v,tableLamp,flame*fire*3.4*(1.-lampDim)*lampVisibility(p+n*.01),gloss,spec);
   c+=poolLight(p,n,v,hearthPos,vec3(1.,.33,.08)*hearth*3.4*hearthMouth(p),gloss,spec*.6);
   float seam=1.-smoothstep(.4,1.7,distance(p,coldSeam));
   c+=poolLight(p,n,v,coldSeam,vec3(.25,.55,.62)*.16*seam,gloss,spec);
@@ -423,6 +425,25 @@ void main(){
   color=vec4(c*alpha+mistColor(r)*fresnel*(outside?.6:.15),alpha);
 }`;
 
+// The shape in the treeline: dark, thickened mist, soft at its edges where the surface
+// turns away. presence thins it into the drifting fog around it.
+const presenceFS=`#version 300 es
+`+vary+noiseGLSL+air+`
+uniform float presence;
+out vec4 color;
+void main(){
+  if(reflected==1&&P.y<.002)discard;
+  if(reflected==2&&P.z<-5.53)discard;
+  vec3 v=eye-P;
+  float dist=length(v);v=normalize(v);
+  float facing=abs(dot(normalize(Nw),v));
+  float drift=fb(P.xy*1.7+vec2(P.z*.6,-clock*.21))*.6+fb(P.zy*3.1+vec2(clock*.13,-clock*.09))*.4;
+  float body=smoothstep(.08,.65,facing)*smoothstep(0.,.3,drift+presence*1.2-1.);
+  float a=clamp(body*.82*presence,0.,1.);
+  vec3 c=mist(mistColor(-v)*.22,P,-v,dist);
+  color=vec4(c*a,a);
+}`;
+
 const finishFS=`#version 300 es
 precision highp float;
 precision highp sampler2DShadow;
@@ -434,6 +455,10 @@ uniform mat4 previous;
 uniform float settle;
 uniform vec2 pixel;
 uniform sampler2D frame,depthMap,history;
+// dread deepens the vignette a touch. Each seam is [center, strength]: a narrow shimmer
+// where the air bends, upright in the side clearing and lying low under the barred door.
+uniform float dread;
+uniform vec4 seamA,seamB;
 `+noiseGLSL+air+shadows+`
 float zAt(vec2 q){
   return 7.425/(135.-texture(depthMap,q).r*134.945);
@@ -483,13 +508,39 @@ vec3 blurLevel(vec2 st,float mip){
 vec3 film(vec3 x){
   return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);
 }
+// Where the view ray meets a seam (an upright card turned toward the eye, half-size
+// size), how strongly, and which way the picture behind it bends.
+vec3 seamAt(vec4 s,vec2 size,vec3 dir,float depth){
+  if(s.w<=0.)return vec3(0.);
+  vec3 toward=vec3(eye.x-s.x,0.,eye.z-s.z);
+  float l=length(toward);
+  if(l<.3)return vec3(0.);
+  vec3 n=toward/l,side=vec3(n.z,0.,-n.x);
+  float den=dot(dir,n);
+  if(abs(den)<1e-4)return vec3(0.);
+  float t=dot(s.xyz-eye,n)/den;
+  if(t<.05||t>depth)return vec3(0.);
+  vec3 h=eye+dir*t-s.xyz;
+  vec2 q=vec2(dot(h,side)/size.x,h.y/size.y);
+  float mask=(1.-smoothstep(.55,1.,abs(q.x)))*(1.-smoothstep(.8,1.,abs(q.y)));
+  if(mask<=0.)return vec3(0.);
+  float wave=sin(q.y*23.+clock*2.3)*.6+sin(q.y*57.-clock*3.7+q.x*2.)*.4;
+  // The bend pulls inward toward the middle line, and ripples along it.
+  return vec3(mask*s.w,(wave*.6-q.x*.8)*mask*s.w/max(t,1.),q.y);
+}
 void main(){
   vec2 ndc=uv*2.-1.;
   float seed=fract(hash(gl_FragCoord.xy)+vp[0][0]*1627.+vp[2][1]*421.);
   float z=zAt(uv);
   vec3 p=rays*vec3(ndc,1.)*z;
   vec3 dir=normalize(p);
-  vec3 c=textureLod(frame,uv,0.).rgb*ambientShadow(p,z,seed);
+  vec3 sa=seamAt(seamA,vec2(.09,1.3),dir,length(p)),sb=seamAt(seamB,vec2(.55,.05),dir,length(p));
+  vec2 st=uv+vec2(sa.y*.02+sb.y*.008,sb.y*.002);
+  vec3 c=textureLod(frame,st,0.).rgb*ambientShadow(p,z,seed);
+  // Inside the seam the mist curls inward rather than drifting with the wind.
+  float curl=fb(vec2(sa.z*3.-clock*.4,clock*.15)+dir.xz*9.);
+  c=mix(c,mistColor(dir)*.55,.07*sa.x*curl);
+  c+=vec3(.5,.9,.85)*.012*sb.x*curl;
   c+=airLight(dir,length(p),seed);
   float smokeDistance=(-3.568-eye.z)/min(dir.z,-.001);
   vec2 chimney=eye.xy+dir.xy*smokeDistance-vec2(2.595,7.52);
@@ -509,7 +560,7 @@ void main(){
   float vis=smoothstep(lampClip.w-.36,lampClip.w-.18,zAt(center));
   float falloff=length((uv-center)*vec2(pixel.y/pixel.x,1.));
   if(lampClip.w>0.)c+=vec3(1.,.361,.086)*fire*.28*exp(-falloff*33.)*vis;
-  c*=1.022-.28*dot(ndc,ndc);
+  c*=1.022-(.28+.06*dread*(.5+.5*sin(clock*.9)))*dot(ndc,ndc);
   c=film(max(c-.0032,vec3(0.))*.926);
   c=mix(vec3(dot(c,vec3(.22,.643,.137))),c,.826);
   c=pow(max(c,vec3(0.)),vec3(.45455));

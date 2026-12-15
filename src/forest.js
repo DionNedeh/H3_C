@@ -105,9 +105,12 @@ function pine(x,z,H,r,lod=0){
   }
 }
 // Recursive bare hardwoods. Asymmetric forks keep the trees open to the mist.
+// The branches of the near trees are noted by the tree's x,z so birds can find a perch.
+const perches={};
 function deadwood(x,z,H,r,lean,lod=0){
   batch=lod?woods:solid;
   let p=[x,ground(x,z)-.201,z],c=mul(tint(0x4c3d33),rnd(.52,.96));
+  const log=lod?null:perches[x+','+z]=[];
   function branch(root,d,L,R,depth){
     let a=root,v=d,k=depth<2?3:5,bend=rnd(-1,1);
     for(let i=1;i<=k;i++){
@@ -115,6 +118,7 @@ function deadwood(x,z,H,r,lean,lod=0){
       v=norm(add(v,[rnd(-.253,.253),rnd(-.174,.23),rnd(-.238,.238)]));
       let b=at(a,v,L/k);
       tube(a,b,R*(1-(i-1)/k*.71),R*(1-end*.71),c,BARK,depth>2?7:4);
+      if(log)log.push([a,b,R*(1-end*.71)]);
       if(depth>0&&i>=2&&(i===k||rnd()<.68)){
         let angle=atan2(v[2],v[0])+(i%2?1:-1)*rnd(.77,1.846)*Math.sign(bend);
         let dir1=norm(at(v,dir(angle,rnd(-.64,.75)),rnd(.764,1.673)));

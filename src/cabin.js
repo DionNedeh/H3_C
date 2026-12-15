@@ -341,7 +341,12 @@ function lantern(){
   tube(p(0,-.17,0),p(0,.177,0),.078,.104,[11,4.8,1.3],GLOW,14);
   lump(lamp,[.084,.136,.089],[24,11,3],GLOW,9,6,0);
 }
+// The rocking chair stands on the porch in its own stream, so it can rock and turn.
+// Its rockers run along ahead; side runs across the seat.
+const rockerAt=[2.61,.79,.907],rockerSide=[.94,0,-.342],rockerAhead=[.342,0,.94];
+actors.rocker=new Actor();
 function chair(){
+  batch=actors.rocker.stream;
   const p=(x,y,z)=>[2.61+.94*x+.342*z,.79+y,.907+.94*z-.342*x];
   let c=mul(oak,.6);
   for(let d of [-1,1]){
@@ -359,6 +364,7 @@ function chair(){
     beam(p(-.31,.443,.079*i),p(.31,.443,.079*i),.037,.074,oak);
   }
   beam(p(-.322,1.143,-.403),p(.322,1.143,-.403),.12,.055,oak);
+  batch=solid;
 }
 function logs(){
   for(let row=0;row<5;row++)for(let i=0;i<9-row;i++){

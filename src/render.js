@@ -49,7 +49,7 @@ function renderer(canvas){
   const useFinish=program(quadVS,finishFS),useSurface=program(quadVS,surfaceFS);
   const useDisplay=program(quadVS,displayFS);
   const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
-  const useGlass=program(meshVS,glassFS);
+  const useGlass=program(meshVS,glassFS),usePresence=program(meshVS,presenceFS);
   const drawQuad=()=>{gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3)};
   function validate(){
     const state=gl.checkFramebufferStatus(fb);
@@ -113,33 +113,44 @@ function renderer(canvas){
   const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
   const porch=target(1536,1536,true);
   cabin();forest();creepers();understory();aside(70117,interior);aside(31337,watcherFigure);
+  // Phase 4's additions, each from its own seed: the cairns join the solid scene.
+  aside(52361,cairns);birds();aside(61879,fogPresence);aside(77003,reflectionSpire);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   const moving=Object.values(actors),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
+  const opaque=moving.filter(a=>!a.translucent),veils=moving.filter(a=>a.translucent);
   for(const a of moving)a.stream.upload(gl);
+  // Moving parts cast their shadows where they stood at load (the door at rest), unless
+  // the director has given one a shadowModel: the rocker and the stool, once turned.
+  const loadModel=new Map(casting.map(a=>[a,a.model]));
+  const castAt=a=>a.shadowModel||loadModel.get(a);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
-  for(let [buf,vp] of [[lunar,lightVP],[porch,porchVP]]){
+  const room=target(1536,1024,true);
+  function bake(buf,vp){
     bind(buf);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     useDepth({leaves,vp,clock:0,uModel:ident});
     solid.draw(gl);
     if(buf===lunar){terrain.draw(gl);plants.draw(gl);woods.draw(gl)}
-    // Moving parts cast their shadows where they stand at load: the door at rest.
-    for(const a of casting){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
+    for(const a of casting){useDepth({leaves,vp,clock:0,uModel:castAt(a)});a.stream.draw(gl)}
   }
   // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
   // matching lampVisibility in the scene shader.
-  const room=target(1536,1024,true);
-  bind(room);gl.clear(gl.DEPTH_BUFFER_BIT);
-  [X,mul(X,-1),Y,mul(Y,-1),Z,mul(Z,-1)].forEach((w,face)=>{
-    const up=abs(w[1])>.5?Z:Y,u=norm(cross(up,w)),v=cross(w,u),L=tableLamp;
-    const A=(roomFar+roomNear)/(roomFar-roomNear),B=-2*roomFar*roomNear/(roomFar-roomNear);
-    const rows=[mul(u,1/roomTan),mul(v,1/roomTan),mul(w,A),w],shift=[0,0,B,0];
-    const vp=new Float32Array(16);
-    rows.forEach((r,i)=>{vp[i]=r[0];vp[4+i]=r[1];vp[8+i]=r[2];vp[12+i]=shift[i]-dot(r,L)});
-    gl.viewport(face%3*512,floor(face/3)*512,512,512);
-    useDepth({leaves,vp,clock:0,uModel:ident});solid.draw(gl);
-    for(const a of casting){useDepth({leaves,vp,clock:0,uModel:a.model});a.stream.draw(gl)}
-  });
+  function bakeRoom(){
+    bind(room);gl.clear(gl.DEPTH_BUFFER_BIT);
+    [X,mul(X,-1),Y,mul(Y,-1),Z,mul(Z,-1)].forEach((w,face)=>{
+      const up=abs(w[1])>.5?Z:Y,u=norm(cross(up,w)),v=cross(w,u),L=tableLamp;
+      const A=(roomFar+roomNear)/(roomFar-roomNear),B=-2*roomFar*roomNear/(roomFar-roomNear);
+      const rows=[mul(u,1/roomTan),mul(v,1/roomTan),mul(w,A),w],shift=[0,0,B,0];
+      const vp=new Float32Array(16);
+      rows.forEach((r,i)=>{vp[i]=r[0];vp[4+i]=r[1];vp[8+i]=r[2];vp[12+i]=shift[i]-dot(r,L)});
+      gl.viewport(face%3*512,floor(face/3)*512,512,512);
+      useDepth({leaves,vp,clock:0,uModel:ident});solid.draw(gl);
+      for(const a of casting){useDepth({leaves,vp,clock:0,uModel:castAt(a)});a.stream.draw(gl)}
+    });
+  }
+  const bakers={lunar:()=>bake(lunar,lightVP),porch:()=>bake(porch,porchVP),room:bakeRoom};
+  const baked={};
+  for(const [k,f] of Object.entries(bakers)){f();baked[k]=0}
   const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
   // Reflection in the plane of the back-wall mirror.
@@ -149,6 +160,9 @@ function renderer(canvas){
     for(;i>0;i=floor(i/b)){f/=b;value+=f*(i%b)}
     return value;
   }
+  // Each pass asks an actor separately whether it shows: main (0), puddles (1), room mirror (2).
+  const shows=(a,r)=>r===0?a.drawInMain:r===1?a.drawInMirror:a.drawInRoomMirror;
+  const placed=(a,r)=>r===2&&a.roomModel||a.model;
   let main,mirror,prev,next,previous,sample=0;
   // scene is what the dread director sets each frame: the figure's place, its breath on the
   // glass, the ring it leaves and how the rain is falling.
@@ -184,7 +198,10 @@ function renderer(canvas){
     const inside=inRoom(eye[0],eye[2]);
     const all={...base,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,mirrorMap:mirror.color,mirrorMode:inside?2:1,
       figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
-      rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow};
+      rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,
+      dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence};
+    // A shadow map is drawn again when the director has moved something it holds.
+    for(const k in bakers)if(scene.bake[k]!==baked[k]){bakers[k]();baked[k]=scene.bake[k]}
     function world(buf,params){
       bind(buf);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);useSky(params);drawQuad();gl.enable(gl.DEPTH_TEST);
@@ -193,11 +210,11 @@ function renderer(canvas){
       if(params.reflected!==1)terrain.draw(gl);
       plants.draw(gl);woods.draw(gl);
       if(params.reflected!==1)pond.draw(gl);
-      for(const a of moving)if(params.reflected?a.drawInMirror:a.drawInMain){
-        useScene({...params,uModel:a.model});a.stream.draw(gl);
-      }
+      const r=params.reflected;
+      for(const a of opaque)if(shows(a,r)){useScene({...params,uModel:placed(a,r)});a.stream.draw(gl)}
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);gl.depthMask(false);
       useGlass(params);glass.draw(gl);
+      for(const a of veils)if(shows(a,r)){usePresence({...params,uModel:placed(a,r)});a.stream.draw(gl)}
       gl.depthMask(true);gl.disable(gl.BLEND);
     }
     const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}

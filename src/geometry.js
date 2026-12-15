@@ -89,10 +89,14 @@ const glass=new Stream();
 let batch=solid;
 // A movable prop: its own small stream, uploaded once and placed each frame by uModel.
 // Actors that cast shadows are baked into the shadow maps where they stand at load.
+// Each pass asks for it separately: the main view, the puddles (drawInMirror) and the
+// room's mirror (drawInRoomMirror), where roomModel, if set, places it instead.
+// Translucent actors draw with the window glass, after everything opaque.
 class Actor {
   constructor(){
     this.stream=new Stream();this.model=turnAbout([0,0,0],0);
-    this.drawInMain=true;this.drawInMirror=true;this.castShadow=true;
+    this.drawInMain=true;this.drawInMirror=true;this.drawInRoomMirror=true;this.castShadow=true;
+    this.translucent=false;this.roomModel=null;
   }
 }
 const actors={};
