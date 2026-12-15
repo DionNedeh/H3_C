@@ -15,7 +15,7 @@ function exercise(search,mode='full',systemReduce=false){
     classList:{toggle(name){if(classes.has(name))classes.delete(name);else classes.add(name)},
       add:name=>classes.add(name),remove:name=>classes.delete(name)},
     lastElementChild:{style:{}},addEventListener(name,fn){this[name]=fn},focus(){},
-    setPointerCapture(){},getBoundingClientRect(){return {left:1,top:1,width:96,height:96}}};
+    requestPointerLock(){},setPointerCapture(){},getBoundingClientRect(){return {left:1,top:1,width:96,height:96}}};
   const context={document:{getElementById:element,body:element('body'),addEventListener:(name,fn)=>events[name]=fn},window,URLSearchParams,location:{search},
     matchMedia:()=>({matches:systemReduce}),performance,assert,events,innerWidth:1024,innerHeight:640,devicePixelRatio:1,
     mode,classes,
@@ -53,6 +53,23 @@ function test(){
   }
   lockedViews();assert.equal(cam,cameras[0]);
   const pad=button('stride');
+  // A browser can grant lock before dispatching pointerlockchange, or
+  // reject pointer capture while the lock is still being acquired.
+  const down={pointerType:'mouse',button:0,pointerId:1,clientX:49,clientY:49};
+  canvas.requestPointerLock=()=>{document.pointerLockElement=canvas};
+  canvas.setPointerCapture=()=>assert.fail('capture attempted with an active pointer lock');
+  canvas.pointerdown(down);
+  assert(!touches.size&&!press);
+  document.pointerLockElement=null;
+  canvas.requestPointerLock=()=>{};
+  const rejectCapture=()=>{throw Object.assign(new Error(),{name:'InvalidStateError'})};
+  canvas.setPointerCapture=pad.setPointerCapture=rejectCapture;
+  canvas.pointerdown(down);pad.pointerdown(down);
+  assert(!touches.size&&!press&&finger===null);
+  // When lock is unavailable, a fresh press still supports drag-to-look.
+  canvas.setPointerCapture=pad.setPointerCapture=()=>{};
+  canvas.pointerdown(down);assert(touches.has(1));
+  canvas.pointerup(down);assert(!touches.size);
   pad.pointerdown({pointerId:1,clientX:49,clientY:48});
   assert(stickX===0&&stickY===0);
   pad.pointermove({pointerId:1,clientX:49,clientY:27});

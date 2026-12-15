@@ -222,9 +222,19 @@ function moveStride(e){
   stickX=a*amount;stickY=-b*amount;
   stride.lastElementChild.style.transform='translate('+stickX*31+'px,'+(-stickY*31)+'px)';
 }
+// Pointer lock can take effect before pointerlockchange arrives. Only
+// track a drag if the browser accepted capture for this active pointer.
+function captureDrag(target,id){
+  if(document.pointerLockElement)return false;
+  try{target.setPointerCapture(id);return true}
+  catch(err){
+    if(err.name==='InvalidStateError'||err.name==='NotFoundError')return false;
+    throw err;
+  }
+}
 stride.addEventListener('pointerdown',e=>{
-  if(!entered||finger!==null)return;
-  finger=e.pointerId;stride.setPointerCapture(finger);moveStride(e);
+  if(!entered||finger!==null||!captureDrag(stride,e.pointerId))return;
+  finger=e.pointerId;moveStride(e);
 });
 stride.addEventListener('pointermove',moveStride);
 for(const event of ['pointerup','pointercancel','lostpointercapture'])
@@ -266,7 +276,7 @@ canvas.addEventListener('pointerdown',e=>{
     // If the capture fails, this press still drags to look.
     capture();
   }
-  canvas.setPointerCapture(e.pointerId);
+  if(!captureDrag(canvas,e.pointerId))return;
   touches.set(e.pointerId,[e.clientX,e.clientY]);
   press=touches.size===1&&e.button===0&&!(e.pointerType==='mouse'&&canLock)?{id:e.pointerId,x:e.clientX,y:e.clientY,at:e.timeStamp,far:0}:null;
 });
