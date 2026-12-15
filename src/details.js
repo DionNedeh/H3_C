@@ -95,3 +95,133 @@ function understory(){
     for(let k=0;k<4;k++)twig([x,ground(x,z),z],rnd(0,TAU),rnd(.257,.959),rnd(.02,.043),3);
   }
 }
+
+// Phase 4: the things that keep watch outside.
+// Small cairns along the trail, [x, z, radius]. Walking treats each as a post.
+const cairnSpots=[[-1.45,3.65,.2],[-1.15,6.94,.17],[4.95,10.38,.19]];
+function cairns(){
+  batch=solid;
+  cairnSpots.forEach(([x,z],k)=>{
+    let y=ground(x,z)-.02,w=.19-k*.012;
+    const stones=4+k%2;
+    for(let i=0;i<stones;i++){
+      const h=w*rnd(.38,.52),col=mul(pick([tint(0x6a6660),tint(0x5b5852),tint(0x74706a)]),rnd(.55,.9));
+      const c=[x+rnd(-.012,.012),y+h*.92,z+rnd(-.012,.012)];
+      lump(c,[w,h,w*rnd(.8,.95)],col,ROCK,9,5,.1);
+      y+=h*1.75;w*=rnd(.7,.8);
+    }
+    if(k===1){
+      // A thin stake wedged among the stones, with notches cut into it.
+      const base=[x+.05,ground(x,z)-.05,z-.03],top=[x+.08,ground(x,z)+.82,z-.05];
+      beam(base,top,.028,.024,mul(tint(0x4f4034),.7));
+      for(let i=0;i<4;i++){
+        const p=lerp(base,top,.62+i*.07);
+        box(p[0]+.012,p[1],p[2],.012,.012,.03,mul(tint(0x2b231d),.8));
+      }
+    }
+  });
+}
+
+// Five dark birds on the bare hardwoods by the trail, as two streams: facing the trail,
+// and turned toward the cabin door. Each sits on the branch nearest its spot.
+const birdSpots=[
+  ['-4.69,3.428',[-2.93,7.3,2.645]],['-4.69,3.428',[-4.775,8.835,3.945]],
+  ['-1.934,8.05',[-1.5,5.955,10.085]],['-1.934,8.05',[-.385,6.475,11.015]],['-1.934,8.05',[-4.71,6.43,6.875]]
+];
+const birdLooks={trail:[1.2,4,15],door:[0,2.2,.2]};
+const birdCenters=[];
+for(const name of ['birds','birdsTurned']){
+  actors[name]=new Actor();actors[name].castShadow=false;
+}
+actors.birdsTurned.drawInMain=actors.birdsTurned.drawInMirror=actors.birdsTurned.drawInRoomMirror=false;
+function perchOn(tree,q){
+  let best=null,dist=9;
+  for(const [a,b,r] of perches[tree]||[]){
+    const d=sub(b,a),t=clamp(dot(sub(q,a),d)/dot(d,d)),c=at(a,d,t),e=hypot(...sub(c,q));
+    if(e<dist){dist=e;best=add(c,[0,r+.012,0])}
+  }
+  return best||q;
+}
+function bird(foot,look,col){
+  // Local frame: f ahead (level), s to the side.
+  const f=norm([look[0]-foot[0],0,look[2]-foot[2]]),s=cross(Y,f);
+  const p=(x,y,z)=>add(foot,add(add(mul(s,x),mul(Y,y)),mul(f,z)));
+  const body=p(0,.085,0);
+  // Each ellipsoid's radii follow its own axes, so the body is built along f by stacking.
+  for(let i=-2;i<=2;i++){
+    const t=i/2.5,r=.062*sqrt(max(.05,1-t*t));
+    lump(p(0,.085+.012*t,.075*t),[r*.9,r*1.05,r*.9],col,SHADOW_FIG,8,5,0);
+  }
+  lump(p(0,.165,.085),[.04,.043,.045],col,SHADOW_FIG,8,5,0);
+  tube(p(0,.162,.12),p(0,.152,.165),.012,.002,col,SHADOW_FIG,5);
+  // The tail, two flat feathers drooping behind.
+  for(const d of [-1,1])beam(p(.012*d,.07,-.1),p(.03*d,.025,-.23),.008,.035,col,SHADOW_FIG);
+  for(const d of [-1,1])tube(p(.025*d,.04,0),p(.025*d,0,.01),.005,.004,col,SHADOW_FIG,4);
+  return body;
+}
+function birds(){
+  const col=tint(0x0b0a0a);
+  birdSpots.forEach(([tree,q],i)=>{
+    const foot=perchOn(tree,q);
+    for(const [name,look] of [['birds',birdLooks.trail],['birdsTurned',birdLooks.door]]){
+      batch=actors[name].stream;
+      let center;
+      aside(40411+i*17,()=>{center=bird(foot,look,col)});
+      if(name==='birds')birdCenters.push(center);
+    }
+  });
+  batch=solid;
+}
+
+// The shape in the treeline across the left fence: thickened mist in a tall, narrow form,
+// drawn as a translucent layer after the glass.
+const presenceAt=[-13.4,0,7.4];
+actors.fogPresence=new Actor();
+actors.fogPresence.castShadow=false;actors.fogPresence.translucent=true;
+actors.fogPresence.drawInMain=actors.fogPresence.drawInMirror=actors.fogPresence.drawInRoomMirror=false;
+function fogPresence(){
+  batch=actors.fogPresence.stream;
+  presenceAt[1]=ground(presenceAt[0],presenceAt[2]);
+  const col=tint(0x101418);
+  // It stands facing the trail, a little taller and narrower than a person.
+  const f=norm([-presenceAt[0]+1,0,-presenceAt[2]+6]),s=cross(Y,f);
+  for(const [c,r] of figureParts){
+    const q=add(presenceAt,add(add(mul(s,c[0]*.85),mul(Y,c[1]*1.24)),mul(f,c[2])));
+    lump(q,[r[0]*.9,r[1]*1.3,r[2]*.95],col,SHADOW_FIG,14,9,.12);
+  }
+  // A trailing hem of mist at its feet.
+  for(let i=0;i<5;i++){
+    const a=rnd(0,TAU),d=rnd(.1,.35);
+    lump(add(presenceAt,[cos(a)*d,rnd(.05,.25),sin(a)*d]),[rnd(.25,.4),rnd(.1,.2),rnd(.25,.4)],col,SHADOW_FIG,10,6,.15);
+  }
+  batch=solid;
+}
+const presenceSamples=()=>[0,.4,.8,1.2,1.6,2,2.3].map(y=>add(presenceAt,[0,y,0]));
+
+// Far behind the ridge: a narrow ruined spire, taller than the pines, that only the
+// puddles show.
+const spireAt=[1.2,0,-36];
+actors.reflectionSpire=new Actor();
+actors.reflectionSpire.castShadow=false;
+actors.reflectionSpire.drawInMain=actors.reflectionSpire.drawInMirror=actors.reflectionSpire.drawInRoomMirror=false;
+function reflectionSpire(){
+  batch=actors.reflectionSpire.stream;
+  spireAt[1]=ground(spireAt[0],spireAt[2]);
+  const col=tint(0x15171a),o=spireAt;
+  const profile=[];
+  for(let i=0;i<=14;i++){
+    const t=i/14;
+    profile.push([(1.35-1.0*t)*rnd(.9,1.1),2+t*31]);
+  }
+  lathe(o,profile,7,col,SHADOW_FIG);
+  // Weathered ledges and a broken arch at the top: two leaning prongs and a fallen span.
+  for(let i=0;i<5;i++){
+    const y=6+i*5.5+rnd(-.8,.8),r=1.4-i*.2;
+    box(o[0],o[1]+y,o[2],r,.35,r,col,SHADOW_FIG);
+  }
+  const top=add(o,[0,33,0]);
+  tube(add(top,[-.25,0,0]),add(top,[-.75,7,.1]),.3,.12,col,SHADOW_FIG,6);
+  tube(add(top,[.25,0,0]),add(top,[.62,5.2,-.1]),.3,.16,col,SHADOW_FIG,6);
+  tube(add(top,[-.62,6.2,.08]),add(top,[-.05,6.9,.04]),.12,.09,col,SHADOW_FIG,5);
+  batch=solid;
+}

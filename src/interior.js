@@ -7,6 +7,10 @@ const tableLamp=[-.62,1.98,-2.95],hearthPos=[2.72,1.18,-3.56],coldSeam=[-2.3,.85
 const mirrorAt=[.25,2.15],mirrorZ=-5.547;
 // Where the viewer counts as inside, for the mirror and the dust.
 const inRoom=(x,z)=>z<-.31&&z>-5.57&&abs(x)<3.28;
+// The clock's dial center (its hands turn about the x axis through it) and the pendulum's pivot.
+const clockFace=[-3.0485,2.93,-3.85],pendulumPivot=[-3.0425,2.82,-3.85];
+const stoolAt=[.62,.8,-3.45];
+for(const name of ['stool','clockHour','clockMinute','pendulum'])actors[name]=new Actor();
 function interior(){
   batch=solid;
   const soot=tint(0x2a2521),plank=mul(tint(0x6b5040),.62),stone=[tint(0x6a574b),tint(0x554b40),tint(0x7b604f),tint(0x5d5852)];
@@ -149,23 +153,30 @@ function furnish(soot){
     const p=(x,z)=>at(at(c,r,x),f,z);
     face(p(-.17,-.15),p(.17,-.15),p(.17,.15),p(-.17,.15),Y,tint(0xd9cfb8),PAPER,.5,.5,0,0);
   }
-  // A plain stool beside it, its long side toward the hearth.
+  // A plain stool beside it, its long side toward the hearth. It stands in its own stream
+  // so it can be found turned another way.
+  batch=actors.stool.stream;
   box(.62,1.235,-3.45,.38,.045,.28,mul(oak,.62));
   for(const dx of [-1,1])for(const dz of [-1,1])
     tube([.62+.14*dx,1.215,-3.45+.09*dz],[.62+.18*dx,.8,-3.45+.12*dz],.02,.018,mul(oak,.5),WOOD,6);
+  batch=solid;
   // A rag rug under the table.
   face([-1.75,.803,-3.95],[.95,.803,-3.95],[.95,.803,-2.35],[-1.75,.803,-2.35],Y,tint(0x5e3a2a),CLOTH,2.7,0);
   // The wall clock, on the stud left of the moonward window.
+  // The hands and the pendulum each hang in their own stream, so the clock can run and stop.
   const cx=-3.11,cz=-3.85;
   box(cx,2.75,cz,.12,.86,.34,mul(oak,.5));
   box(cx+.005,3.21,cz,.15,.06,.38,mul(trim,.6));
   {
-    const x=-3.0485,y=2.93,s=.13;
+    const [x,y]=clockFace,s=.13;
     face([x,y+s,cz+s],[x,y+s,cz-s],[x,y-s,cz-s],[x,y-s,cz+s],X,tint(0xd6ccb2),PAPER,.5,.5,.5,0);
     const hand=(angle,len,w)=>beam([x+.004,y,cz],[x+.004,y+cos(angle)*len,cz-sin(angle)*len],w,.004,tar,IRON);
-    hand(-1.05,.075,.012);hand(1.08,.105,.008);
+    batch=actors.clockHour.stream;hand(-1.05,.075,.012);
+    batch=actors.clockMinute.stream;hand(1.08,.105,.008);
+    batch=actors.pendulum.stream;
     beam([x+.006,y-.11,cz],[x+.006,y-.36,cz],.006,.004,dull,IRON);
     lump([x+.012,y-.38,cz],[.008,.045,.045],dull,BRASS,10,4,0);
+    batch=solid;
   }
   // The telephone, on the stud by the front corner. Its cord hangs in coils and stops,
   // cut clean, a hand's width above the floor.
