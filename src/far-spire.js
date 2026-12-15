@@ -141,6 +141,7 @@ function spireBuild(){
   spirePodium(F);
   spireTower(F,G,ops);
   aside(farSeed('spire/clock'),()=>spireDial(F));
+  aside(farSeed('spire/arcade'),()=>spireArcade(F));
   spireStair(F,G);
   spireGallery(F,G);
   spireCrown(F,G);
@@ -303,7 +304,23 @@ function spireAshlar(k,a,side,y0,y1,ops,tone){
         const ring=(off,e)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>
           at(at(at(origin,n,off),u,x*(w*.5-e)),Y,y*(H*.5-e)));
         const back=ring(-.003,0),front=ring(d,bevel);
-        face(...front,n,col,SLATE,w,H,s0,t0);
+        // The edge of a weathered block recedes unevenly. Vary its
+        // corners in the face plane, keeping the mortar returns closed.
+        const wear=spall?.055:bevel*.62;
+        for(let i=0;i<4;i++){
+          const r=farHash(floor((s0+i)*127),floor(t0*93));
+          const dx=(i===1||i===2?-1:1)*min(w*.117,r*r*wear);
+          const dy=(i<2?1:-1)*min(H*.11,(1-r)**3*wear);
+          front[i]=at(at(front[i],u,dx),Y,dy);
+        }
+        // Darken damp bottom joints. Hoarfrost lights an occasional
+        // shoulder at the base, most noticeably along the outer courses.
+        const rim=side>0?lerp(col,spireTone.ice,.047*max(0,t0-6.5)**2):col;
+        const shade=[mul(col,.71),mul(col,.83),rim,lerp(col,rim,.54)];
+        for(const i of side>0?[0,2,1,0,3,2]:[0,1,2,0,2,3]){
+          const off=sub(front[i],origin);
+          V(front[i],n,s0+dot(off,u)+w*.5,t0+off[1]+H*.5,shade[i],SLATE);
+        }
         const out=[mul(Y,-1),u,Y,mul(u,-1)];
         for(let i=0;i<4;i++){
           const j=(i+1)%4,normal=norm(add(mul(out[i],d+.003),mul(n,bevel)));
@@ -403,6 +420,62 @@ function spireStandard(F,side){
   }
 }
 
+// Three blind windows between the arrow slits. The dark glass sits on
+// the exterior of the shaft. Nothing breaks through into the stair.
+function spireArcade(F){
+  const T=spireTone,trim=tint(0x867d70),brass=tint(0x957143),glass=tint(0x416079);
+  for(const k of [0,2,4]){
+    const n=spireN(k),u=spireU(k),P=(x,y,h=.1)=>spireFace(k,2.16+h,x,F+15.52+y);
+    const line=(pts,r,col,m=SLATE)=>wire(pts.map(([x,y,h])=>P(x,y,h)),r,col,m,5);
+    const bar=(x,y,w,h,d,col)=>block(P(x,y,d/2+.04),mul(u,w),mul(Y,h),mul(n,d),col,SLATE);
+    bar(0,.5,1.64,.19,.28,T.stone);
+    bar(0,.64,1.55,.084,.22,trim);
+    bar(0,2.39,1.36,3.44,.042,T.core);
+    spireTri(P(-.68,4.11,.082),P(0,5.31,.082),P(.68,4.11,.082),n,T.core,SLATE);
+    for(const side of [-1,1]){
+      const x=side*.305,outer=side*.721;
+      // Leaded panes split into narrow lozenges. Several are dark or lost.
+      for(let j=0;j<4;j++){
+        const y=.72+j*.69,C=P(x,y+.338),edges=[P(x-.236,y+.338),P(x,y),P(x+.236,y+.338),P(x,y+.677)];
+        const pane=mul(glass,rnd(.17,.42)*(side<0&&j===1?.08:1));
+        for(let i=0;i<4;i++){
+          const a=edges[i],b=edges[(i+1)%4];
+          spireTri(a,b,C,n,mul(pane,rnd(.75,1.3)),LAMP);
+          const corner=P(i===1||i===2?x+.236:x-.236,i>1?y+.677:y);
+          spireTri(a,b,corner,n,mul(pane,.22),LAMP);
+        }
+        tube(P(x-.255,y,.117),P(x+.255,y,.117),.021,.021,T.iron,IRON,4);
+      }
+      line([[x-.259,.68],[x-.259,3.49],[x-.17,3.72],[x,3.89],[x+.17,3.72],[x+.259,3.49],[x+.259,.68]],.046,T.stone);
+      spireTri(P(x-.21,3.48),P(x+.21,3.48),P(x,3.82),n,mul(glass,.28),LAMP);
+      line([[outer,.65,.136],[outer,4.07,.136],[outer*.77,4.68,.136],[0,5.44,.136]],.101,trim);
+      bar(outer,4.03,.285,.143,.246,T.stone);
+      bar(outer,.84,.243,.3,.23,T.stone);
+    }
+    // A six-petalled roundel and a projecting stone finial.
+    const atRose=(a,r,h)=>P(r*cos(a),4.34+r*sin(a),h),ring=[];
+    for(let j=0;j<=18;j++){
+      const a=TAU*j/18;
+      ring.push(atRose(a,.361,.145));
+      if(j===18)break;
+      const r=j%3===1?.331:.233;
+      spireTri(P(0,4.34,.119),atRose(a,r,.119),atRose(a+TAU/18,(j+1)%3===1?.331:.233,.119),n,
+        j%3===2?tint(0x4b1927):tint(0x90604a,.51),LAMP);
+      if(j%3===2)tube(P(0,4.34,.149),atRose(a+PI/18,.36,.149),.028,.014,T.iron,IRON,4);
+    }
+    wire(ring,.047,trim,SLATE,4);
+    tube(P(0,4.34,.13),P(0,4.34,.24),.091,.054,brass,BRASS,8,true);
+    lathe(P(0,5.29,.128),[[.115,0],[.144,.17],[.073,.228],[.118,.291],[0,.594]],6,trim,SLATE);
+  }
+  // Needle pinnacles rise from stepped corbels at the corners of
+  // the second string course. Two have lost their tips.
+  for(let j=0;j<8;j++){
+    const o=spirePolar(2.55,j*45+22.5,F+15.2),broken=j===3||j===7;
+    lathe(o,[[.029,-.702],[.156,-.31],[.14,-.18],[.25,-.093],[.25,.185],[.163,.331],
+      [.126,1.06],[.175,1.142],[.109,1.22],[0,broken?1.28:2.05+rnd(-.13,.251)]],5,mul(T.stone,rnd(.78,1.23)),SLATE);
+  }
+}
+
 // The plinth round the tower's foot: big stones with a sloped weathering on top, cut for
 // the door.
 function spirePlinth(F){
@@ -458,6 +531,37 @@ function spireButtress(deg,F){
   const T=spireTone,d=dir(deg*PI/180),t=dir(deg*PI/180+PI/2),r0=2.36/cos(PI/8)-.37*SPIRE_T-.03;
   const top=F+rnd(7.6,10.8),stages=[[F,F+3.1,1.5,.76],[F+3.5,F+6.3,1.05,.7],[F+6.7,top,.65,.64]];
   const base=[farSpire.x,0,farSpire.z];
+  aside(farSeed('spire/buttress'+deg),()=>{
+    // Square lower shoes, mouldings, and thin ribs on the exposed
+    // cheeks. The two front faces remain clear behind the standards.
+    const p=(s,y,x)=>at(at(at(base,d,r0+s),Y,F+y),t,x);
+    const edge=tint(0x746c5f),gold=tint(0x886748);
+    for(const [y,w,h,len] of [[.187,.897,.384,1.55],[.414,.942,.072,1.581],[.516,.84,.136,1.54],
+      [2.94,.848,.095,1.553],[3.047,.906,.092,1.598],[6.216,.784,.157,1.104]]){
+      block(p(len/2,y,0),mul(d,len),mul(Y,h),mul(t,w),spireStain(edge,p(len,y,0)),SLATE);
+    }
+    for(const side of [-1,1]){
+      const point=(s,y,h=.394)=>p(s,y,side*h),a=point(.974,1.32),b=point(.974,2.17);
+      face(point(.596,.65),point(1.352,.65),point(1.352,2.17),point(.596,2.17),mul(t,side),mul(T.stone,.46),SLATE,.756,1.52);
+      spireTri(point(.596,2.17),point(.974,2.724),point(1.352,2.17),mul(t,side),mul(T.stone,.46),SLATE);
+      for(const way of [-1,1]){
+        const s=.974+way*.413;
+        wire([point(s,.57),point(s,2.17),point(s-.103*way,2.415),point(.974,2.755)],.06,edge,SLATE,5);
+        tube(point(s,2.074),point(s,2.195),.092,.082,T.stone,SLATE,5,true);
+        wire([a,point(.974+way*.201,1.74,.427),b],.026,gold,BRASS,4);
+      }
+      tube(point(.974,1.74,.361),point(.974,1.74,.48),.107,.056,gold,BRASS,6,true);
+      for(let i=0;i<6;i++){
+        const s=rnd(.7,1.45),root=point(s,3.013,.428);
+        tube(root,at(root,Y,-rnd(.067,.316)),rnd(.012,.024),0,T.ice,ICE,4);
+      }
+    }
+    if(deg>180){
+      const rib=(x,y)=>p(1.526,y,x);
+      for(const side of [-1,1])wire([rib(side*.251,.546),rib(side*.251,2.205),rib(0,2.66)],.061,edge,SLATE,5);
+      tube(rib(0,2.076),p(1.63,2.076,0),.166,.112,edge,SLATE,8,true);
+    }
+  });
   stages.forEach(([y0,y1,out,w],i)=>{
     for(let y=y0;y<y1-.05;){
       let h=rnd(.3,.38);

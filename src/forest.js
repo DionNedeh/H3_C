@@ -272,6 +272,7 @@ function splitRail(){
       let z=3.489+i*1.724, x=trail(z)+d*(2.744+.18*i)+rnd(-.225,.225);
       let a=[x,ground(x,z)-.22,z],b=add(a,[rnd(-.21,.185),rnd(1.058,1.45),rnd(-.164,.164)]);
       railPost(a,b,d,i);
+      if(i===1)aside(34979+d,()=>orchardGate(x,z,d));
       for(let j=0;j<2;j++){
         let u=lerp(a,b,j?.821:.504);u[0]-=d*.091;
         if(i>0){
@@ -284,6 +285,67 @@ function splitRail(){
       fencePosts.push([a[0],a[2],d]);
     }
     fenceTail[d]=last;
+  }
+}
+// Two fragments of a much older boundary stand behind the split rails.
+// The surviving ironwork runs out into the undergrowth, away from the
+// walkable trail and the view of the porch. The east panel has subsided.
+function orchardGate(x,z,d){
+  const X0=x+d*.452,base=ground(X0,z),H=d<0?1.56:1.297;
+  const rock=tint(0x696357),gold=tint(0x95714a),old=tint(0x534439);
+  const stone=(h,w,t,c)=>box(X0,base+h,z,w,t,w,c,ROCK);
+  stone(.031,.489,.63,mul(rock,.63));
+  stone(.365,.525,.099,rock);
+  stone(.422,.438,.056,mul(rock,.81));
+  stone((H+.422)*.5,.366,H-.422,mul(rock,.46));
+  const step=(H-.426)/5;
+  for(let j=0;j<5;j++)stone(.426+step*(j+.5),rnd(.397,.419),step-.01,mul(rock,rnd(.65,1.1)));
+  stone(H+.015,.444,.076,rock);
+  stone(H+.089,.521,.091,mul(rock,.86));
+  stone(H+.148,.42,.048,mul(rock,.63));
+  // A little cap of carved stone survives above the sound pier.
+  const top=[X0,base+H+.172,z];
+  if(d<0){
+    lathe(top,[[.168,0],[.146,.041],[.101,.053],[.069,.137],[.087,.148],
+      [.088,.176],[.052,.189],[.026,.25],[0,.328]],8,rock,ROCK);
+  }else{
+    lathe(top,[[.168,0],[.146,.041],[.101,.053],[.087,.073],[0,.082]],8,rock,ROCK);
+    tube(at(top,Y,.074),add(top,[.016,.187,-.029]),.021,.012,rust,IRON,6,true);
+  }
+  // Set a dark lancet of cast iron in the face of each pier.
+  const q=(u,h)=>[X0+u,base+h,z+.219],m=.563*H+.2;
+  for(const s of [-1,1]){
+    const l=q(.106*s,m),a=q(0,m+.259),b=q(0,m-.259);
+    wire([a,l,b],.017,old,IRON,5);
+    tube(l,at(l,Z,.019),.024,.016,gold,BRASS,7,true);
+    tube(q(0,m),q(s*.051,m+.074),.021,0,gold,BRASS,5);
+  }
+  tube(q(0,m-.12),q(0,m+.163),.019,.006,gold,BRASS,6);
+  for(const h of [m-.212,m,m+.212])
+    tube(at(q(0,h),Z,-.051),at(q(0,h),Z,.016),.025,.016,steel,IRON,6,true);
+  const sink=d<0?.081:.525;
+  const pt=(t,h)=>[X0+d*(.17+t),base+h-t*sink,z+.37*t];
+  for(const h of [.28,.946,1.053])beam(pt(0,h),pt(1.953,h),.039,.042,steel,IRON);
+  for(let j=0;j<9;j++){
+    if(d===1&&j===6||d===-1&&j===4)continue;
+    const t=.12+j*.217,h=1.212+.153*cos(t*2.974),tip=pt(t,h);
+    const bottom=pt(t,.001);
+    bottom[1]=min(bottom[1],ground(bottom[0],bottom[2])-.035);
+    tube(bottom,tip,.019,.014,old,IRON,5);
+    tube(at(tip,Y,-.022),at(tip,Y,.015),.032,.037,steel,IRON,6);
+    tube(at(tip,Y,.015),at(tip,Y,.161),.037,0,steel,IRON,6);
+    if(j<5){
+      for(const s of [-1,1])beam(at(tip,Y,-.013),pt(t+.049*s,h+.084),.017,.014,rust,IRON);
+      tube(at(pt(t,1),Z,-.006),at(pt(t,1),Z,.022),.026,.021,gold,BRASS,6,true);
+    }
+    if(j===0||j===2||j===5){
+      const arc=[];
+      for(let k=0;k<=10;k++){
+        const a=TAU*k/10;
+        arc.push(pt(t+.108*(1+cos(a)),.721+.223*sin(a)));
+      }
+      wire(arc,.012,steel,IRON,4);
+    }
   }
 }
 // A curled beech leaf. Its stem and two tips tuck into the rendered soil,
@@ -307,6 +369,7 @@ function fallenLeaf(x,z,r,d,surface){
 // follows the sampled bank, leaving open water down the middle of the road.
 function trailRemains(surface){
   batch=solid;
+  aside(94517,()=>trailVerge(surface));
   for(const [z0,side,count] of [[3.54,-1,4],[4.08,1,2],[5.21,-1,6],[7.08,1,4],[8.23,-1,7],[9.94,1,5],[11.31,-1,8]]){
     for(let j=0;j<count;j++)for(let k=0;k<2;k++){
       if(k&&rnd()<.44)continue;
@@ -358,6 +421,41 @@ function trailRemains(surface){
           }
         }
       }
+    }
+  }
+}
+// A few colonies of small ochre mushrooms emerging through leaf litter.
+// Their rims overhang the stalks, with the gills paler than the wet caps.
+function trailVerge(surface){
+  const stem=tint(0xb7a385),gills=tint(0xe1c59e);
+  for(const [x,z,count] of [[-1.191,3.773,4],[1.556,3.151,3],[-.973,5.571,4],
+    [3.626,7.157,5],[1.176,9.643,3],[4.984,-1.654,4],[4.696,2.222,3]]){
+    const cap=pick([tint(0x985938),tint(0xaa8259),tint(0x85432f)]);
+    for(let j=0;j<count;j++){
+      const off=dir(j*2.4),root=at([x,0,z],off,sqrt(j)*.115);
+      root[1]=surface(root[0],root[2])-.018;
+      if(root[1]<-.006)continue;
+      const r=rnd(.043,.076)*(1-.082*j),p=at(at(root,Y,r*rnd(1.69,2.28)),off,.32*r);
+      tube(root,p,.236*r,.135*r,stem,CLOTH,5);
+      lathe(p,[[.108*r,-.141*r],[.536*r,-.062*r],[.98*r,-.15*r]],7,mul(gills,.72),CLOTH);
+      lathe(p,[[.98*r,-.15*r],[r,0],[.628*r,.49*r],[0,.653*r]],7,mul(cap,rnd(.69,1.3)),CLOTH);
+    }
+  }
+  // The same dark-red petals as the roses on the porch, carried a short
+  // way down the drive. Sample all four corners on the actual soil mesh.
+  for(let i=0;i<38;i++){
+    const z=rnd(3.298,6.962),x=trail(z)+pick([-1,1])*rnd(.668,1.313);
+    if(surface(x,z)<.018||z<3.46&&abs(x)<1.15)continue;
+    const angle=rnd(0,TAU),u=dir(angle),v=dir(angle+PI/2),size=rnd(.018,.043);
+    const p=(a,b,h)=>{
+      const q=at(at([x,0,z],u,a*size),v,b*size);
+      q[1]=surface(q[0],q[2])+.004+h*size;
+      return q;
+    };
+    const c=mul(claret,rnd(1.3,2.7));
+    for(const s of [-1,1]){
+      face(p(-.8,0,0),p(.064,s*.65,.25),p(.731,s*.516,.35),p(.879,0,.104),
+        norm(at(Y,v,-s*.23)),c,CLOTH);
     }
   }
 }

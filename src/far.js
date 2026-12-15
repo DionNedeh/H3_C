@@ -63,7 +63,11 @@ function farBase(x,z){
   // in and out along the contour instead of raising three straight walls.
   if(abs(x)<=130&&z>=-290&&z<=26)return h;
   const spur=farNoise(x*.036+15,z*.032-18)-.5;
-  const rim=max(smooth(132,211+19*spur,abs(x)),smooth(-292,-376+22*spur,z),smooth(26,101+15*spur,z));
+  // A soft join keeps the intersecting shoulders from forming a straight
+  // diagonal crease in the field normals at each corner of the valley.
+  const side=smooth(132,211+19*spur,abs(x));
+  const end=smooth(-292,-376+22*spur,z)+smooth(26,101+15*spur,z);
+  const rim=side+end-side*end;
   // The crest rises and dips along its length, in shoulders and a few peaks, so the skyline
   // is never a level line.
   const ridge=farFbm(x*.0065+11,z*.0065-4,4),peaks=smooth(.35,.72,farFbm(x*.013-5,z*.013+7,3));
@@ -71,7 +75,8 @@ function farBase(x,z){
   // The ridge behind the ruin is much closer. Break up that face with
   // shorter foothills so it leaves some sky above the chimney.
   const rise=1-.46*smooth(26,81,z);
-  h+=rim*rim*(14+34*ridge+46*peaks)*rise+rim*(11*spur+18*(.15-fold));
+  const ledge=smooth(.22,.76,rim)*(farNoise(.118*x+1.9*fold,.11*z+3.1*ridge)-.5);
+  h+=rim*rim*(14+34*ridge+46*peaks)*rise+rim*(11*spur+18*(.15-fold))+ledge*2.7;
   return h;
 }
 

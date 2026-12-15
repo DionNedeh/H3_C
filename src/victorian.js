@@ -122,15 +122,15 @@ function journal(){
   skip(2);
 }
 // A rose of folded petals in three staggered whorls.
-function driedRose(p,r){
+function driedRose(p,r,up=1){
   for(let j=0;j<3;j++)for(let k=0;k<6;k++){
     const a=k*PI/3+j*.64,reach=r*(1-.31*j);
-    const petal=(s,t)=>at(at(p,dir(a+s*(.34+.32*t)),reach*(.15+.85*t)),Y,r*(.86*t+.18*j-.17*abs(s)));
+    const petal=(s,t)=>at(at(p,dir(a+s*(.34+.32*t)),reach*(.15+.85*t)),Y,up*r*(.86*t+.18*j-.17*abs(s)));
     const col=mul(claret,rnd(.73,1.6));
     for(const s of [-1,1])face(petal(0,0),petal(s,0),petal(s,1),petal(0,1),
-      norm(dir(a+.3*s,1)),col,CLOTH);
+      norm(dir(a+.3*s,up)),col,CLOTH);
   }
-  lump(at(p,Y,r*.74),[.21*r,.34*r,.21*r],claret,CLOTH,5,3,0);
+  lump(at(p,Y,up*r*.74),[.21*r,.34*r,.21*r],claret,CLOTH,5,3,0);
 }
 // An aged copper crescent cut all the way through. Its two horns face
 // the chimney, leaving a clean silhouette against the mist.
@@ -230,10 +230,52 @@ function writingSet(){
   for(const [x,z] of [[.015,.091],[-.004,.108]])
     lump(add(pot,[x,.001,z]),[.008,.0015,.005],base,GARNET,7,3,.15);
 }
+// A hunter-case watch left open on the table. The hour markers reuse the
+// room clock's dial. Its own hands have stopped just short of midnight.
+function pocketWatch(){
+  const base=[-.433,1.56,-3.451],r=.048;
+  const p=(u,v,h)=>add(base,[u,h,v]);
+  lathe(base,[[.042,0],[.052,.007],[.052,.013],[.046,.019],[.043,.018],[.043,.013]],22,agedGold,BRASS);
+  const cream=tint(0xeed9b0);
+  for(let i=0;i<24;i++){
+    const a=i*TAU/24,b=(i+1)*TAU/24;
+    for(const [x,z] of [[0,0],[cos(b),sin(b)],[cos(a),sin(a)]])
+      V(p(x*r,z*r,.014),Y,.75+.229*x,.25+.229*z,cream,PAPER);
+  }
+  for(const [a,l] of [[-.56,.036],[-.045,.023]]){
+    const q=t=>p(t*sin(a),-t*cos(a),.016);
+    tube(q(-.006),q(l),.0022,.0005,tar,IRON,5);
+  }
+  tube(p(0,0,.016),p(0,0,.019),.004,.003,agedGold,BRASS,8,true);
+  // The inside of the raised lid carries a chased, eight-pointed flower.
+  const normal=norm([.67,1,0]),axis=cross(normal,Z);
+  const lid=at(p(-.05,0,.01),axis,-.049);
+  tube(lid,at(lid,normal,.006),.047,.05,agedGold,BRASS,20,true);
+  tube(at(lid,normal,.005),at(lid,normal,.007),.043,.042,tint(0x805130),BRASS,20,true);
+  tube(p(-.05,-.014,.009),p(-.05,.014,.009),.006,.006,agedGold,BRASS,8,true);
+  const pt=(a,d)=>at(at(at(lid,normal,.008),axis,d*cos(a)),Z,d*sin(a));
+  for(let i=0;i<8;i++){
+    const a=i*PI/4;
+    face(pt(a,.006),pt(a-.32,.017),pt(a,.037),pt(a+.32,.017),normal,agedGold,BRASS);
+  }
+  tube(p(0,-.047,.01),p(0,-.063,.01),.006,.009,agedGold,BRASS,8,true);
+  // A slack chain lying in an S just clear of the cup's saucer.
+  const chain=[];
+  for(let i=0;i<=22;i++){
+    const t=i/22;
+    chain.push(p(.125*sin(PI*t*1.41),-.063+.284*t*t,.003+.007*(1-smooth(0,.3,t))));
+  }
+  wire(chain,.002,agedGold,BRASS,4);
+  for(let i=1;i<chain.length;i+=2)
+    lump(chain[i],[.0038,.003,.0038],agedGold,BRASS,5,3,0);
+  const end=chain.at(-1);
+  tube(at(end,X,-.018),at(end,X,.018),.003,.003,agedGold,BRASS,6,true);
+}
 function victorianCabin(){
   batch=solid;
   porchIron();journal();
   aside(44917,writingSet);
+  aside(3481,pocketWatch);
   // Cast its shadow toward the near edge, clear of the ink on the sketch.
   chalice([-.385,1.561,-2.856]);
   // A single stem, fallen across the page edge.

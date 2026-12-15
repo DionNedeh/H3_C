@@ -562,6 +562,28 @@ void main(){
     vec3 c=back*vec3(.66,.62,.55)*(1.-lost)+dull*(.35+lost)+t.g*scratchLight*.03;
     color=vec4(mist(c,P,-v,dist),1.);return;
   }
+  if(mat==40||mat==41){
+    // A low wine-coloured glint along the turned collar, with a cold
+    // edge on the shoulders. The rest stays in silhouette. Opaque here,
+    // alpha controls how much of the pane's glow lies over this pixel.
+    float contour=1.-abs(dot(n,v));
+    float edge=contour*contour*max(.0,dot(n,vec3(-.48,.72,.45)));
+    vec3 shade=C*(.31+.33*max(0.,n.y))+vec3(.035,.029,.046)*edge;
+    if(mat==41){
+      // The two slits are on the cheekbones' own moving surface.
+      // Widen the tiny cores only enough to remain stable at a distance.
+      vec2 e=vec2(abs(uv.x)-.035,uv.y-1.624);
+      float pixelSize=clamp(fwidth(uv.y),.0004,.016);
+      e.y-=e.x*.145;
+      float r=length(e*vec2(.81,1.18));
+      float lid=abs(e.y)+e.x*e.x*19.;
+      float opening=1.-smoothstep(.004,.007+pixelSize*.55,lid);
+      float coal=exp(-r*83.);
+      float spark=1.-smoothstep(.002,.005+pixelSize*.7,r);
+      shade+=vec3(1.,.029,.008)*(.67*coal+2.3*opening)+vec3(5.4,1.06,.19)*spark;
+    }
+    color=vec4(mist(shade,P,-v,dist),.018);return;
+  }
   if(mat==23){
     float facing=max(dot(n,v),0.);
     bool within=indoors(P);
@@ -824,7 +846,12 @@ void main(){
   float drift=fb1(along*vec2(.27,1.26)+grain*.59);
   float dry=smoothstep(.31,.69,grain*.45+drift*.55);
   vec3 albedo=mix(vec3(.071,.057,.042),vec3(.194,.155,.114),dry)*(.55+.91*fine);
-  if(k.g>.001)albedo=mix(albedo,vec3(.068,.061,.057)*(.42+.74*fine+.48*drift),k.g);
+  if(k.g>.001){
+    // Pale, windblown ash catches on high grains above the darker soot.
+    float flake=smoothstep(.56,.75,.4*fine+.39*data.r+.21*drift);
+    vec3 soot=vec3(.054,.048,.046)*(.33+.81*fine+.5*drift);
+    albedo=mix(albedo,mix(soot,vec3(.24,.232,.214),flake),k.g);
+  }
   float frost=k.r*(1.-.6*k.a)*(1.-.7*k.g);
   if(k.b>.001){
     float steep=1.-smoothstep(.55,.9,n.y);
@@ -841,8 +868,13 @@ void main(){
   }
   if(k.a>.001){
     float bed=smoothstep(.025,.84,k.a+.31*(grain-.5)+.24*(fine-.5));
-    albedo=mix(albedo,vec3(.065,.049,.038)*(.43+.73*fine+.46*drift),bed);
-    spec+=.19*bed*(1.-dry);gloss=mix(gloss,36.,bed);
+    // The exposed aggregate stays rough. Water fills low spots in the
+    // compacted trail and softens only their normals under a passing lamp.
+    float wet=bed*(1.-smoothstep(.27,.495,.41*grain+.27*drift+.32*data.r));
+    albedo=mix(albedo,vec3(.072,.055,.043)*(.39+.75*fine+.49*drift),bed);
+    albedo*=1.-.36*wet;
+    n=normalize(mix(n,normalize(Nw),.72*wet));
+    spec+=.19*bed*(1.-dry)+wet*.53;gloss=mix(gloss,36.+107.*wet,bed);
   }
   // Break up the soft path mask with the same aggregate that casts the
   // tiny relief shadows. Snow packs in the hollows between stones first.
@@ -1058,33 +1090,41 @@ void main(){
     metalFinish(albedo,gloss,spec,specTint);
   }else if(mat==35){
     float up=uv.x,ar=uv.y;
-    vec2 lq=vec2(ar*4.6,up*19.),lf=fract(lq);
-    vec4 lc=nt(floor(lq));
-    float dash=step(.6,lc.x)*(1.-smoothstep(.18,.42,abs(lf.y-.5)*(1.+lc.y)))*smoothstep(0.,.12,lf.x)*(1.-smoothstep(.5+.4*lc.z,.95,lf.x));
-    dash*=1.-smoothstep(8.,25.,dist);
-    vec2 sq=vec2(ar*1.1,up*1.6),sf=fract(sq)-.5;
-    float scar=step(.86,nt(floor(sq)+17.).x)*(1.-smoothstep(.2,.3,abs(sf.x)*.6+abs(sf.y)*2.2));
-    float foot=.25+1.5*fb1(vec2(ar*.7,P.x*.13+P.z*.11));
-    float skirt=1.-smoothstep(foot-.25,foot+.1,up);
-    float fiss=abs(fb(vec2(ar*2.6,up*.55))-.5),crack=1.-smoothstep(0.,.06,fiss);
-    float peel=smoothstep(.68,.78,fb(vec2(ar*1.7,up*3.1)+11.));
-    float weather=fb1(vec2(ar*.9,up*.35)+3.);
-    vec3 white=albedo*(.86+.2*weather);
-    white=mix(white,albedo*vec3(.84,.66,.56),peel*.6);
-    white*=1.-.8*max(dash,scar);
-    white*=1.-.45*crack*(1.-smoothstep(foot,foot+.9,up));
-    vec3 dark=albedo*vec3(.15,.14,.13)*(.6+.8*fb1(vec2(ar*3.,up*1.3)))*(1.-.6*crack);
+    // Uneven paper bark. Offset the rows independently and break the
+    // lenticels into tapered dashes with raised, pale lower lips.
+    vec2 bark=vec2(ar,up)+.035*P.xz;
+    float grain=fb1(bark*vec2(5.2,12.3));
+    float wear=fb(bark*vec2(2.2,1.17)+3.);
+    float course=up*16.+wear*1.37+.26*grain;
+    vec2 lq=vec2(ar*3.86+floor(course)*.617,course),lf=fract(lq)-.5;
+    vec4 lc=nt(floor(lq)+13.);
+    float cut=lf.y+(lc.w-.5)*.37+lf.x*(lc.y-.5)*.5;
+    float taper=lf.x*lf.x*(1.8+3.1*lc.z);
+    float gap=abs(cut)*(.9+lc.z)+taper;
+    float ink=step(.49,lc.x)*(1.-smoothstep(7.,24.,dist));
+    float dash=ink*(1.-smoothstep(.049,.112+.14*lc.y,gap));
+    float lip=ink*(1.-smoothstep(.018,.082,abs(cut+.18)+taper));
+    float foot=.14+1.17*fb1(P.xz*.37)+.58*(wear-.5)+.17*(grain-.5);
+    float skirt=1.-smoothstep(foot-.37,foot+.32,up);
+    float fiss=abs(fb(bark*vec2(6.5,1.4))-.5),crack=1.-smoothstep(.012,.078,fiss);
+    float peel=smoothstep(.57,.72,grain*.4+wear*.6);
+    vec3 white=albedo*(.73+.29*wear+.23*grain+.28*lip);
+    white*=mix(vec3(1.),vec3(.78,.54,.4),peel*.83)*(1.-.91*dash);
+    vec3 dark=albedo*vec3(.22,.2,.18)*(.43+1.02*grain)*(1.-.72*crack);
     albedo=mix(white,dark,skirt);
-    n=bump(n,(dash+scar)*.0015-skirt*crack*.012+fb1(vec2(ar*7.,up*13.))*.002+peel*.002);
+    n=bump(n,(lip-dash)*.0025-skirt*crack*.012+grain*.003+peel*.003);
     gloss=24.;spec=.02+.09*(1.-skirt);
   }else if(mat==26){
     vec2 st=uv*vec2(.251,1.071);
     vec4 data=texture(relief,vec3(st,0.));
     float k=abs(fb(uv*vec2(5.,17.))-.5),crack=1.-smoothstep(.0,.035,k);
     n=bumpGrad(n,st,data,.02);
-    n=bump(n,crack*.004);
-    albedo*=(.55+.9*data.r)*(1.-.7*crack)*(.7+.6*fb1(uv*vec2(1.3,4.)));
-    gloss=34.;spec=.11*(1.-crack);
+    float scale=fb1(uv*vec2(1.3,4.));
+    float ash=smoothstep(.595,.76,.45*scale+.55*data.r)*(1.-crack);
+    n=bump(n,ash*.002-crack*.004);
+    albedo*=(.55+.9*data.r)*(1.-.7*crack)*(.7+.6*scale);
+    albedo+=vec3(.046,.043,.038)*ash;
+    gloss=34.;spec=.11*(1.-crack)*(1.-.65*ash);
   }else if(mat==28){
     // Frozen sheets share continuous markings across the ice polygons.
     // White veins on top, cloudy bubbles beneath and long flutes in falls.
@@ -1104,14 +1144,20 @@ void main(){
     gloss=mix(190.,48.,white);spec=1.46-.98*white;
   }else if(mat==29){
     float run=fb1(vec2((P.x+P.z)*5.3,P.y*.6));
-    float k=abs(fb(uv*4.1+P.y)-.5),crack=1.-smoothstep(.0,.012,k);
-    albedo*=(.68+.5*fb1(P.xy*2.1+P.z*1.3))*(1.-.38*smoothstep(.55,.82,run))*(1.-.45*crack);
-    n=bump(n,fb1(uv*9.)*.004);
+    float plaster=fb1(P.xy*2.1+P.z*1.3),grit=fb1(uv*9.);
+    float k=abs(fb(uv*4.1+P.y)-.5);
+    float crack=(1.-smoothstep(.0,.016,k))*smoothstep(.29,.64,plaster);
+    float chip=smoothstep(.66,.77,.5*grit+.26*run+.24*plaster);
+    albedo*=(.68+.5*plaster)*(1.-.38*smoothstep(.55,.82,run))*(1.-.45*crack);
+    albedo=mix(albedo,albedo*vec3(.61,.49,.38),chip);
+    n=bump(n,grit*.004-chip*.006-crack*.003);
     gloss=8.;spec=.02;
   }else if(mat==30){
     float layer=fb(uv*vec2(2.,11.));
-    n=bump(n,layer*.008+fb1(uv*17.)*.003);
-    albedo*=.72+.5*layer;
+    float grit=fb1(uv*17.);
+    float seam=smoothstep(.52,.56,layer+.06*(grit-.5));
+    n=bump(n,layer*.006+grit*.003+seam*.002);
+    albedo*=(.67+.51*layer+.11*seam)*mix(vec3(1.),vec3(.85,.93,1.08),grit);
     gloss=72.;spec=.26;
     float glaze=smoothstep(.17,.68,n.y)*smoothstep(.26,.75,layer);
     albedo*=1.-.23*glaze;spec+=glaze*.46;
@@ -1128,18 +1174,12 @@ const farCutoutFS=buildFarMeshFS(true);
 const glassFS=`#version 300 es
 `+vary+noiseGLSL+air+`
 uniform sampler2D props;
-// The figure's place (world to its own frame, body and head), whether it stands at all,
-// the pane point its breath fogs and the ring of breath it can leave behind.
-uniform mat4 figure,figureHead;
-uniform float figureOn;
+// The pane point the figure's breath fogs and the ring it can leave behind.
 uniform vec4 breath,ring;
 // glimpse (0..1): from inside, the warped panes faintly show what is not out there.
 uniform float glimpse;
 out vec4 color;
 const vec3 paneAt[7]=vec3[](vec3(0.),${windows.slice(1).map(o=>v3(o.p)).join(',')});
-const vec3 partCenter[${figureParts.length}]=vec3[](${figureParts.map(p=>v3(p[0])).join(',')});
-const vec3 partSize[${figureParts.length}]=vec3[](${figureParts.map(p=>v3(p[1])).join(',')});
-const float partHead[${figureParts.length}]=float[](${figureParts.map(p=>p[2]?'1.':'0.').join(',')});
 // Seen from inside through pane id, along d (outward through the glass): how much of a
 // far silhouette lies on the line of sight. A narrow ruined spire stands some way off to
 // one side, and low dark shapes wait between the trunks, all on a sheet 34 m out beyond
@@ -1157,19 +1197,6 @@ float beyond(float id,vec3 d,vec3 n){
   float r=hash(vec2(cell,id*3.));
   float shape=step(.72,r)*(1.-smoothstep(.04,.09,abs(f-.5)))*(1.-smoothstep(1.6,2.1+.4*r,y))*step(-.5,y);
   return max(max(spire,prong),shape*.8);
-}
-// How near the line of sight from o along d passes to the figure within 1.4 m of the pane,
-// measured in units of each part's size: below 1 it meets the figure.
-float figureGap(vec3 o,vec3 d){
-  float best=9.;
-  for(int i=0;i<${figureParts.length};i++){
-    mat4 m=partHead[i]>.5?figureHead:figure;
-    vec3 lo=((m*vec4(o,1.)).xyz-partCenter[i])/partSize[i];
-    vec3 ld=(mat3(m)*d)/partSize[i];
-    float t=clamp(-dot(lo,ld)/dot(ld,ld),0.,1.4);
-    best=min(best,length(lo+t*ld));
-  }
-  return best;
 }
 void main(){
   enter(P);
@@ -1216,18 +1243,6 @@ void main(){
   vec3 c;
   if(outside){
     c=C*fire*(.5*grime+.12*wet)/max(alpha,.05)+mistColor(r)*(.12+.25*wet);
-    if(figureOn>.5){
-      float shape=1.-smoothstep(.87,1.143,figureGap(P,-v)+.06*stain+.084*grime);
-      alpha=mix(alpha,.96,shape);
-      c=mix(c,vec3(.004,.003,.003),shape);
-      vec3 o=(figureHead*vec4(P,1.)).xyz,d=mat3(figureHead)*(-v);
-      if(d.z<-.18){
-        float t=(.095-o.z)/d.z;
-        vec2 e=(o+t*d).xy-vec2(0.,1.635);
-        float gap=length(vec2(abs(e.x)-.04,e.y*1.25));
-        if(t>0.&&t<1.4)c+=vec3(1.,.069,.019)*(.84*exp(-gap*53.)+7.5*exp(-gap*gap*4200.))*shape;
-      }
-    }
   }else{
     vec3 bent=normalize(-v+.035*vec3(fb1(q*vec2(3.,9.)+id)-.5,fb1(q*vec2(9.,3.)-id)-.5,0.));
     c=mistColor(bent)*(.22+.2*grime)+C*fire*.05*grime/max(alpha,.05);

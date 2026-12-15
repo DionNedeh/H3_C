@@ -297,11 +297,60 @@ function sash(p,w,h,side,id){
   }
   bar(0,b+.158,.092,w+.36,.064,.184,mul(oak,.86));
   bar(0,-b-.13,.109,w+.368,.076,.237,trim);
-  bar(0,0,.054,.062,h,.074,dark);
+    aside(7729+id,()=>{
+      // A stepped drip cap and two sawn consoles under the deep sill.
+      const cap=mul(trim,.78),brass=tint(0xb08852);
+      bar(0,b+.198,.103,w+.415,.023,.196,cap);
+      bar(0,-b-.167,.126,w+.316,.021,.189,mul(oak,.64));
+      for(const d of [-1,1]){
+        const x=d*(a-.047);
+        bar(x,-b-.24,.048,.081,.135,.083,cap);
+        beam(pt(x,-b-.297,.071),pt(x,-b-.181,.177),.047,.061,mul(oak,.79));
+        bar(x,-b-.201,.115,.103,.049,.146,dark);
+        // A short brass strap on the stile. Keep the repairs and the
+        // watcher's pane clear, including the shallow attic opening.
+        const y=id===3?.055:-.048;
+        bar(d*(a+.052),y,.109,.091,.145,.017,steel,IRON);
+        tube(pt(d*(a+.094),y-.071,.114),pt(d*(a+.094),y+.071,.114),.018,.018,brass,BRASS,7,true);
+        for(const off of [-.046,.046]){
+          const q=pt(d*(a+.029),y+off,.116);
+          tube(q,at(q,n,.009),.009,.006,brass,BRASS,6,true);
+        }
+        // Delicate leaded corners, outside the central panes. Each
+        // triangle of mulberry glass has its own small reflected edge.
+        if(id===1||id===3||id===4){
+          const q=(r,t)=>pt(d*(a-.049-r),b-.046-t,.033);
+          const A=q(0,0),B=q(id===1?.14:.198,0),C=q(0,.198);
+          for(const v of d===1?[A,B,C]:[A,C,B])V(v,n,v[0],v[1],claret,GARNET);
+          beam(B,C,.018,.022,steel,IRON);
+          tube(q(.057,.057),at(q(.057,.057),n,.016),.025,.018,brass,BRASS,6,true);
+        }
+      }
+      // Two halves of a sash catch on the room side of the meeting rail.
+      bar(0,.003,.005,.124,.043,.028,steel,IRON);
+      tube(pt(-.028,0,.001),pt(-.028,0,-.033),.019,.015,brass,BRASS,8,true);
+      beam(pt(-.028,0,-.027),pt(.045,.017,-.034),.013,.014,brass,BRASS);
+    });
+  // The upper sash has one broad pane between the two margin lights.
+  // A full-height centre bar would hide one eye on the approach from
+  // the path, even though both are visible from the porch.
+  const margin=id<=2?.364:.25,transom=(id<=2||id===5)?.326:.247;
+  if(id<=2){
+    bar(0,-b/2,.054,.062,b,.074,dark);
+    aside(2916+id,()=>{
+      const middle=(transom*h+b-.04)/2;
+      for(const s of [-1,1]){
+        const corner=pt(s*.158,middle,.045);
+        beam(pt(0,transom*h,.045),corner,.016,.019,steel,IRON);
+        beam(corner,pt(0,b-.04,.045),.016,.019,steel,IRON);
+        beam(corner,pt(s*margin*w,middle,.045),.013,.019,steel,IRON);
+      }
+    });
+  }else bar(0,0,.054,.062,h,.074,dark);
   bar(0,0,.069,w,.063,.072,dark);
   for(let d of [-1,1]){
-    if(!attic)bar(d*w*.25,0,.047,.022,h,.039,tar);
-    if(!attic||d<0)bar(0,d*h*.247,.045,w,.027,.044,tar);
+    if(!attic)bar(d*w*margin,0,.047,.022,h,.039,tar);
+    if(!attic||d<0)bar(0,d*h*(d>0?transom:.247),.045,w,.027,.044,tar);
   }
   // Weather-beaten salvage boards and iron nail heads.
   const repairs=[0,[[-.66,-.127,.197]],[[.22,.56,.18],[-.63,-.21,.153]],[[.26,-.17,.153]],[],[[.35,.09,.18],[-.3,-.38,.24]],[[.3,.12,.17],[-.26,-.4,.2]]][id];
@@ -364,6 +413,17 @@ function door(){
       for(const x of [.075,.226])tube(p(x,y,.11),p(x,y,.124),.015,.01,brass,BRASS,6,true);
     }
     // Lancet mouldings in the upper panel, set back from the ironwork.
+      // A heavy drop ring and strike plate travel with the outer face.
+      tube(p(.554,1.704,.029),p(.554,1.704,.063),.095,.072,steel,IRON,10,true);
+      tube(p(.554,1.704,.061),p(.554,1.704,.113),.054,.031,brass,BRASS,8,true);
+      tube(p(.554,1.443,.031),p(.554,1.443,.079),.053,.041,brass,BRASS,9,true);
+      const ring=[];
+      for(let i=0;i<=18;i++){
+        const t=i*TAU/18;
+        ring.push(p(.554+.111*sin(t),1.574+.13*cos(t),.097+.006*cos(t)));
+      }
+      wire(ring,.014,brass,BRASS,6);
+      lump(ring[9],[.029,.034,.028],steel,IRON,8,4,0);
     for(const d of [-1,1]){
       const edge=.554+d*.322;
       beam(p(edge,1.096,.047),p(edge,1.749,.047),.033,.035,trim);
@@ -455,6 +515,62 @@ function porchJoinery(){
     box(d*1.114,.607,2.014,.203,.198,.058,dark);
     tube(p(1.114,.61,2.034),p(1.114,.61,2.059),.035,.026,steel,IRON,7,true);
   }
+  // A weathered diamond skirt between the piers. Clip every lath at
+  // the rails, apart from the few split short on the west side.
+  for(const side of [-1,1]){
+    box(2.29*side,.065,1.914,1.861,.086,.106,walnut);
+    for(let d of [-1,1])for(let i=0;i<10;i++){
+      const x=1.198+.238*i,cuts=side<0&&i===3&&d<0;
+      const left=max(1.369,x-.211),right=min(3.188,x+(cuts?-.027:.211));
+      if(right-left<.065)continue;
+      const p=t=>[side*t,.304+d*(t-x)*1.037,1.851+d*.018];
+      beam(p(left),p(right),.048,.031,mul(oak,rnd(.36,.65)));
+    }
+  }
+  eaveCarving();
+}
+// Each bay between rafter tails has a scalloped, sawn edge. The fillet
+// catches light around the arch and breaks at the missing right pendant.
+function eaveCarving(){
+  const trimEdge=tint(0xab8558),paint=tint(0x775138);
+  const cap=mul(oak,.59);
+  box(0,3.251,2.396,7.958,.039,.061,cap);
+  box(0,3.176,2.384,7.958,.026,.064,trimEdge);
+  for(let i=-6;i<=6;i++){
+    const x=.58*i,col=mul(paint,rnd(.53,.89));
+    const corner=(k,z)=>[x+.249*cos(k*PI/8),2.999+.148*sin(k*PI/8),z];
+    for(let j=0;j<8;j++){
+      const a=corner(j,2.404),b=corner(j+1,2.404);
+      const c=corner(j+1,2.354),d=corner(j,2.354);
+      for(const [l,r,s] of [[a,b,1],[c,d,-1]])
+        face(l,r,[r[0],3.186,r[2]],[l[0],3.186,l[2]],mul(Z,s),col,WOOD,.083,.14,x,j*.36);
+      face(a,b,c,d,norm(cross(Z,sub(b,a))),cap,WOOD,.089,.05);
+      // A narrow raised lip follows the grain around the cut.
+      face(at(a,Z,.003),at(b,Z,.003),add(b,[0,.017,.003]),add(a,[0,.017,.003]),Z,trimEdge,WOOD,.06,.017);
+    }
+  }
+  for(let i=0;i<14;i++){
+    const x=.58*(i-6.5);
+    box(x,3.103,2.375,.098,.192,.078,cap);
+    tube([x,3.105,2.407],[x,3.105,2.427],.029,.019,agedGold,BRASS,6,true);
+    if(i!==11)lathe([x,2.891,2.371],[[0,0],[.028,.031],[.016,.068],[.037,.099],[.044,.125]],7,paint,WOOD);
+  }
+  // Carved shoulders along the gable verge and a fan above the attic.
+  for(const d of [-1,1]){
+    const q=(x,y,z)=>[x*d,y,z];
+    beam(q(.017,7.186,.683),q(4.08,3.65,.683),.044,.036,paint);
+    for(let i=0;i<8;i++){
+      const x=.354+i*.46,y=7.178-.87*x;
+      tube(q(x,y,.68),q(x,y,.713),.036,.026,agedGold,BRASS,7,true);
+    }
+    // Taper into the overhang at the two corners of the gable.
+    beam(q(3.469,3.898,.042),q(3.469,3.898,.586),.103,.099,dark);
+    beam(q(3.493,3.327,.062),q(3.493,3.901,.516),.084,.073,cap);
+    beam(q(.049,6.037,.491),q(.53,6.449,.491),.042,.063,paint);
+    beam(q(.049,6.037,.491),q(.238,6.774,.491),.03,.053,paint);
+  }
+  tube([0,6.066,.422],[0,6.066,.544],.106,.088,agedGold,BRASS,10,true);
+  tube([0,6.066,.542],[0,6.066,.574],.071,.049,claret,GARNET,8,true);
 }
 function roof(){
   function cover(peak,u,down,length,width,step,span){
@@ -581,8 +697,49 @@ function chair(){
         beam(from,tip,.027,.057,oak);from=tip;
       }
     }
+    rockerCushion(p);
   });
   batch=solid;
+}
+// A piped, buttoned cushion on the rocking chair. Shape the cloth around
+// the seat in its own frame so the cover moves with both rocking axes.
+function rockerCushion(p){
+  const velvet=tint(0x6f1f2c),piping=tint(0xb38958);
+  const top=(u,v)=>{
+    const x=u*(.254-.023*v**8),z=v*(.237-.023*u**8);
+    const d=(abs(u)-.5)**2+(abs(v)-.5)**2;
+    const h=.494+.057*(1-u**4)*(1-v**4)-.029*exp(-46*d);
+    return p(x,h,z);
+  };
+  const bottom=(u,v)=>p(u*(.226-.018*v**8),.46,v*(.203-.018*u**8));
+  for(let i=-6;i<6;i++)for(let j=-6;j<6;j++){
+    const u=i/6,v=j/6;
+    const a=top(u,v),b=top(u+1/6,v),c=top(u+1/6,v+1/6),d=top(u,v+1/6);
+    const normal=norm(cross(sub(d,b),sub(c,a)));
+    face(a,b,c,d,normal,velvet,BROCADE,1/12,1/12,(u+1)/2,(v+1)/2);
+  }
+  for(const d of [-1,1]){
+    for(const s of [-1,1]){
+      const tack=top(.5*d,.5*s);
+      lump(tack,[.015,.008,.015],piping,BRASS,6,3,0);
+    }
+    for(const flip of [false,true]){
+      const uv=t=>flip?[d,t]:[t,d],edge=[];
+      for(let j=0;j<=12;j++){
+        const t=j/6-1;
+        edge.push(top(...uv(t)));
+        if(!j)continue;
+        const a=bottom(...uv(t-1/6)),b=bottom(...uv(t));
+        face(a,b,edge[j],edge[j-1],mul(norm(flip?rockerSide:rockerAhead),d),mul(velvet,.69),CLOTH);
+      }
+      wire(edge,.005,piping,CLOTH,4);
+    }
+    // Turned collars below the arms and little brass rosettes.
+    const x=.292*d;
+    lathe(p(x,.509,.238),[[.034,0],[.039,.017],[.032,.031],[.036,.073],[.043,.091],
+      [.031,.099],[.032,.142],[.042,.161]],8,oak,WOOD);
+    tube(p(x,.692,.339),p(x,.692,.359),.027,.018,piping,BRASS,7,true);
+  }
 }
 function logs(){
   aside(84949,()=>{

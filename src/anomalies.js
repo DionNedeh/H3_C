@@ -143,11 +143,6 @@ function axisRotation(k,a){
   return [t*x*x+c,t*x*y+s*z,t*x*z-s*y,0, t*x*y-s*z,t*y*y+c,t*y*z+s*x,0, t*x*z+s*y,t*y*z-s*x,t*z*z+c,0, 0,0,0,1];
 }
 const turnOn=(p,k,a)=>product(translation(p),product(axisRotation(k,a),translation(mul(p,-1))));
-function inverseRigid(m){
-  const r=[m[0],m[4],m[8],0,m[1],m[5],m[9],0,m[2],m[6],m[10],0,0,0,0,1];
-  for(let i=0;i<3;i++)r[12+i]=-(r[i]*m[12]+r[4+i]*m[13]+r[8+i]*m[14]);
-  return new Float32Array(r);
-}
 
 // Where the figure can stand. It faces local +Z; yaw turns that toward +X.
 // Window 1: behind the left half of the window, where the painted figure used to be.
@@ -251,7 +246,7 @@ function dreadDirector(){
     // and how close the viewer stands to the seam in the clearing (0 far, 1 at it).
     events:[],watchingClock:false,seamNear:0,rockerSwing:0,
     // What the renderer needs each frame.
-    scene:{figure:null,figureHead:null,figureOn:0,breath:[0,0,0,0],ring:[0,0,0,0],rainLag:0,stormFlow:1,
+    scene:{breath:[0,0,0,0],ring:[0,0,0,0],rainLag:0,stormFlow:1,
       dustLag:0,lampDim:0,coldPulse:0,dread:0,presence:0,seamA:[...seamAAt,0],seamB:[...seamBAt,0],vapor:1,glimpse:0,
       bake:{lunar:0,porch:0,room:0}},
     update
@@ -268,13 +263,9 @@ function dreadDirector(){
       if(m)a.model=m;
     }
     const sc=d.scene;
-    // The glass resolves it only when it stands behind a pane.
-    sc.figureOn=pose&&spot.pane?1:0;
-    if(sc.figureOn){
-      sc.figure=inverseRigid(pose.body);sc.figureHead=inverseRigid(pose.head);
+    if(pose&&spot.pane){
       sc.breath=[...paneInFront(spot.pane,transformPoint(pose.head,figureParts[0][0])),1];
     }else{
-      sc.figure=sc.figureHead=inverseRigid(translation([0,-50,0]));
       sc.breath=[0,-50,0,0];
     }
   }
