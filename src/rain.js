@@ -54,11 +54,17 @@ void main(){
       if(h.x>-2.9&&h.x<-1.7&&h.y>.74&&h.y<3.02){gl_Position=vec4(2.,2.,2.,1.);return;}
     }
   }
-  float dist=distance(eye,p);
-  vec4 from=vp*vec4(p,1.),to=vp*vec4(p+speed*(.012+.015*k)*max(stormFlow,.15),1.);
-  if(min(from.w,to.w)<.3||p.y<0.){
+  if(p.y<0.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  vec4 from=vp*vec4(p,1.);
+  float clipLim=from.w*1.15+.35;
+  if(from.w<.3||abs(from.x)>clipLim||abs(from.y)>clipLim){
     gl_Position=vec4(2.,2.,2.,1.);return;
   }
+  vec4 to=vp*vec4(p+speed*(.012+.015*k)*max(stormFlow,.15),1.);
+  if(to.w<.3){
+    gl_Position=vec4(2.,2.,2.,1.);return;
+  }
+  float dist=distance(eye,p);
   vec2 start=from.xy/from.w,end=to.xy/to.w;
   vec2 tang=normalize((end-start)/pixel);
   vec2 lateral=vec2(-tang.y,tang.x)*pixel;

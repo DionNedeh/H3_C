@@ -374,6 +374,29 @@ void main(){
   C=vec3(.1);uv=P.xz;mat=3;
   gl_Position=vp*vec4(P,1.);
 }`;
+// Depth-only terrain vertex shader: skips the 4 neighbor height fetches used for normals
+// while computing gl_Position identically to fieldVS.
+const fieldPreVS=`#version 300 es
+precision highp float;
+precision highp int;
+precision highp sampler2D;
+layout(location=0) in vec3 grid;
+uniform mat4 vp;
+uniform sampler2D farHeight;
+layout(location=1) in vec4 tile;
+layout(location=2) in ivec2 tileTexel;
+out vec3 P;
+out vec2 uv;
+flat out int mat;
+invariant gl_Position;
+float height(ivec2 t){return texelFetch(farHeight,clamp(t,ivec2(0),ivec2(${FIELD.n-1})),0).r;}
+void main(){
+  int s=int(tile.w+.5);
+  ivec2 t=tileTexel+ivec2(grid.xy+.5)*s;
+  P=vec3(tile.x+grid.x*tile.z,height(t)-grid.z*(.6+tile.z*1.5),tile.y+grid.y*tile.z);
+  uv=P.xz;mat=3;
+  gl_Position=vp*vec4(P,1.);
+}`;
 // The planes of the view volume, each [a, b, c, d] with a·x + b·y + c·z + d >= 0 inside.
 function farFrustum(m){
   const row=r=>[m[r],m[4+r],m[8+r],m[12+r]];
@@ -413,30 +436,40 @@ function farThroughWater(eye,[x0,x1,z0,z1],y){
   return planes;
 }
 function farOutside(planes,lo,hi){
-  for(const [a,b,c,d] of planes)
-    if(a*(a>0?hi[0]:lo[0])+b*(b>0?hi[1]:lo[1])+c*(c>0?hi[2]:lo[2])+d<0)return true;
+  for(let i=0;i<planes.length;i++){
+    const p=planes[i],a=p[0],b=p[1],c=p[2];
+    if(a*(a>0?hi[0]:lo[0])+b*(b>0?hi[1]:lo[1])+c*(c>0?hi[2]:lo[2])+p[3]<0)return true;
+  }
   return false;
 }
 // Whether the box lies wholly inside the planes.
 function farInside(planes,lo,hi){
-  for(const [a,b,c,d] of planes)
-    if(a*(a>0?lo[0]:hi[0])+b*(b>0?lo[1]:hi[1])+c*(c>0?lo[2]:hi[2])+d<0)return false;
+  for(let i=0;i<planes.length;i++){
+    const p=planes[i],a=p[0],b=p[1],c=p[2];
+    if(a*(a>0?lo[0]:hi[0])+b*(b>0?lo[1]:hi[1])+c*(c>0?lo[2]:hi[2])+p[3]<0)return false;
+  }
   return true;
 }
 // The distance from p to the farthest corner of the box.
 function farBoxFarthest(p,lo,hi){
-  return hypot(max(abs(p[0]-lo[0]),abs(p[0]-hi[0])),max(abs(p[1]-lo[1]),abs(p[1]-hi[1])),max(abs(p[2]-lo[2]),abs(p[2]-hi[2])));
+  const dx=max(abs(p[0]-lo[0]),abs(p[0]-hi[0])),dy=max(abs(p[1]-lo[1]),abs(p[1]-hi[1])),dz=max(abs(p[2]-lo[2]),abs(p[2]-hi[2]));
+  return sqrt(dx*dx+dy*dy+dz*dz);
 }
 function farBoxDistance(p,lo,hi){
   const dx=max(lo[0]-p[0],0,p[0]-hi[0]),dy=max(lo[1]-p[1],0,p[1]-hi[1]),dz=max(lo[2]-p[2],0,p[2]-hi[2]);
-  return hypot(dx,dy,dz);
+  return sqrt(dx*dx+dy*dy+dz*dz);
 }
 
 // Sets up the far side's drawing in the renderer's context. tools carries the renderer's
 // program(), target(), texture() and its depth-only program.
 function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   const n=FIELD.n,tex2=gl.TEXTURE_2D;
-  const useField=program(fieldVS,sceneFS),useFieldDepth=program(fieldVS,depthFS),useFieldPre=program(fieldVS,prepassFS);
+  const useField=program(fieldVS,farFieldFS),useFieldDepth=program(fieldPreVS,prepassPureFS);
+  const useFieldPrePure=program(fieldPreVS,prepassPureFS),useFieldPreMirrorY=program(fieldPreVS,prepassMirrorYFS),useFieldPreClip=program(fieldPreVS,prepassClipFS);
+  const useFarPrePure=program(farPreVS,prepassPureFS),useFarPreMirrorY=program(farPreClipVS,prepassMirrorYFS),useFarPreAlpha=program(farPreClipVS,prepassAlphaFS),useFarPreClip=program(farPreClipVS,prepassClipFS);
+  const useFarOpaque=program(farMeshVS,farOpaqueFS),useFarCutout=program(farMeshVS,farCutoutFS);
+  const useFarActorPrePure=program(meshVS,prepassPureFS),useFarActorPreMirrorY=program(meshVS,prepassMirrorYFS),useFarActorPreClip=program(meshVS,prepassClipFS);
+  const useFarActorOpaque=program(meshVS,farOpaqueFS),useFarActorCutout=program(meshVS,farCutoutFS);
   // Plain streams leave the instance rows off: hold them at the identity.
   gl.vertexAttrib4f(4,1,0,0,0);gl.vertexAttrib4f(5,0,1,0,0);gl.vertexAttrib4f(6,0,0,1,0);
   const heightMap=texture(tex2,gl.NEAREST);
@@ -493,34 +526,38 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     const out=[];
     (function visit(level,a,b){
       const p=pyramid[level],size=FIELD.size/p.size;
-      const x0=FIELD.x0+a*size,z0=FIELD.z0+b*size;
-      const lo=[x0,p.lo[b*p.size+a]-2,z0],hi=[x0+size,p.hi[b*p.size+a]+.5,z0+size];
+      const x0=FIELD.x0+a*size,z0=FIELD.z0+b*size,idx=b*p.size+a;
+      const yLo=p.lo[idx],lo=[x0,yLo-2,z0],hi=[x0+size,p.hi[idx]+.5,z0+size];
       if(planes&&farOutside(planes,lo,hi))return;
       if(size>smallest&&farBoxDistance(eye,lo,hi)<size*detail){
-        for(const [i,j] of [[0,0],[1,0],[0,1],[1,1]])visit(level-1,a*2+i,b*2+j);
+        visit(level-1,a*2,b*2);visit(level-1,a*2+1,b*2);visit(level-1,a*2,b*2+1);visit(level-1,a*2+1,b*2+1);
         return;
       }
-      out.push([x0,z0,size]);
+      out.push([x0,z0,size,yLo-2]);
     })(pyramid.length-1,0,0);
     return out;
   }
   // Writes the rows for a list of tiles: corner x and z, and the cell in metres and in
   // texels, as floats; then the corner texel as two integers. Returns [byte offset, count].
+  let tileScratch=new ArrayBuffer(24*256),tileF32=new Float32Array(tileScratch),tileI32=new Int32Array(tileScratch),tileU8=new Uint8Array(tileScratch);
   function tileRun(list){
     const bytes=list.length*24;
     if(!bytes)return [0,0];
-    const rows=new ArrayBuffer(bytes),f=new Float32Array(rows),t=new Int32Array(rows);
-    list.forEach(([x0,z0,size],k)=>{
-      const cell=size/32;
-      f[k*6]=x0;f[k*6+1]=z0;f[k*6+2]=cell;f[k*6+3]=cell/FIELD.step;
-      t[k*6+4]=Math.round((x0-FIELD.x0)/FIELD.step);t[k*6+5]=Math.round((z0-FIELD.z0)/FIELD.step);
-    });
+    if(bytes>tileScratch.byteLength){
+      tileScratch=new ArrayBuffer(bytes*2);tileF32=new Float32Array(tileScratch);
+      tileI32=new Int32Array(tileScratch);tileU8=new Uint8Array(tileScratch);
+    }
+    for(let k=0;k<list.length;k++){
+      const [x0,z0,size]=list[k],cell=size/32;
+      tileF32[k*6]=x0;tileF32[k*6+1]=z0;tileF32[k*6+2]=cell;tileF32[k*6+3]=cell/FIELD.step;
+      tileI32[k*6+4]=Math.round((x0-FIELD.x0)/FIELD.step);tileI32[k*6+5]=Math.round((z0-FIELD.z0)/FIELD.step);
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
     if(tileRows.at+bytes>tileRows.size){
       tileRows.size=max(tileRows.size,bytes*2);tileRows.at=0;
       gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
     }
-    gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,new Uint8Array(rows));
+    gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,tileU8.subarray(0,bytes));
     tileRows.at+=bytes;
     return [tileRows.at-bytes,list.length];
   }
@@ -543,7 +580,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   for(const kit of far.kits){
     const byCell=new Map();
     for(const pl of kit.places){
-      const i=floor(pl.x/32),j=floor(pl.z/32),key=i+','+j;
+      // 16 m leaf cells keep frustum culling and LOD switching tight without dropping quality.
+      const i=floor(pl.x/16),j=floor(pl.z/16),key=i+','+j;
       if(!byCell.has(key))byCell.set(key,{key:(spread(i+512)|spread(j+512)<<1)>>>0,list:[]});
       byCell.get(key).list.push(pl);
     }
@@ -585,11 +623,10 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     }
   }
   // The level of detail a copy shows at distance d (an index into kit.lods), or -1 for none.
-  const lodAt=(kit,d)=>kit.lods.findIndex(l=>d<=l.until);
-  // Copies in view at one level of detail often lie in several runs of the kit's buffer (a
-  // ring of distance cuts across the curve). Those runs are gathered into one stretch of a
-  // shared streaming buffer each pass, so a level of detail is still a single draw. The
-  // buffer is filled from the front, and given fresh storage whenever it runs out.
+  function lodAt(lods,d){
+    for(let i=0;i<lods.length;i++)if(d<=lods[i].until)return i;
+    return -1;
+  }
   const gather={buffer:gl.createBuffer(),size:1<<22,at:0,rows:new Float32Array(1<<14)};
   gl.bindBuffer(gl.ARRAY_BUFFER,gather.buffer);gl.bufferData(gl.ARRAY_BUFFER,gather.size,gl.STREAM_DRAW);
   function drawRun(kit,li,buffer,first,count){
@@ -598,38 +635,50 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     for(let i=0;i<3;i++)gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,first*48+i*16);
     gl.drawElementsInstanced(gl.TRIANGLES,lod.stream.count,gl.UNSIGNED_INT,0,count);
   }
-  // The kits' draws for one pass, each [kit, level, buffer, first, count]. Every stretch the
-  // pass needs is copied into the streaming buffer before any is drawn, so the pass can draw
-  // the same list twice, for depth and then for shading. The still water's mirror is drawn
-  // at full size from the eye mirrored in the water, so its copies pick their levels by the
-  // whole length of the reflected sight line, as they would seen that far off.
-  function kitDraws(eye,planes,shadow=false){
+  // The kits' draws for one pass, each [kit, level, buffer, first, count, crossMirror].
+  function kitDraws(eye,planes,shadow=false,mirrorY=null){
     const draws=[],gathered=[];
     let bytes=0;
-    for(const kit of far.kits){
-      if(shadow&&!kit.shadow||!kit.root)continue;
-      // runs[l] lists [first, count, first, count, …] for level of detail l; runs that meet are joined.
-      const runs=kit.lods.map(()=>[]);
+    for(let ki=0;ki<far.kits.length;ki++){
+      const kit=far.kits[ki],root=kit.root;
+      if((shadow&&!kit.shadow)||!root)continue;
+      const lods=kit.lods;
+      // Fast path for single-cell kits (many unique buildings/props): one box test, no runs.
+      if(!root.kids){
+        if(planes&&farOutside(planes,root.lo,root.hi))continue;
+        const l=lodAt(lods,farBoxDistance(eye,root.lo,root.hi));
+        if(l<0||!lods[l].stream.count)continue;
+        draws.push([kit,l,kit.instances,root.first,root.count,mirrorY!==null&&root.lo[1]<mirrorY]);
+        continue;
+      }
+      const runsSafe=lods.map(()=>[]),runsCross=mirrorY!==null?lods.map(()=>[]):null;
       (function visit(n){
         if(planes&&farOutside(planes,n.lo,n.hi))return;
-        const l=lodAt(kit,farBoxDistance(eye,n.lo,n.hi));
-        if(n.kids&&!(l===lodAt(kit,farBoxFarthest(eye,n.lo,n.hi))&&(!planes||farInside(planes,n.lo,n.hi)))){
-          for(const kid of n.kids)visit(kid);
+        const l=lodAt(lods,farBoxDistance(eye,n.lo,n.hi));
+        const allSafe=mirrorY===null||n.lo[1]>=mirrorY;
+        if(n.kids&&!(l===lodAt(lods,farBoxFarthest(eye,n.lo,n.hi))&&(!planes||farInside(planes,n.lo,n.hi))&&allSafe)){
+          const kids=n.kids;
+          for(let c=0;c<kids.length;c++)visit(kids[c]);
           return;
         }
         if(l<0)return;
-        const r=runs[l],last=r.length-2;
+        const r=(allSafe?runsSafe:runsCross)[l],last=r.length-2;
         if(last>=0&&r[last]+r[last+1]===n.first)r[last+1]+=n.count;
         else r.push(n.first,n.count);
-      })(kit.root);
-      runs.forEach((r,l)=>{
-        if(!r.length||!kit.lods[l].stream.count)return;
-        if(r.length===2){draws.push([kit,l,kit.instances,r[0],r[1]]);return}
-        let total=0;
-        for(let i=1;i<r.length;i+=2)total+=r[i];
-        const d=[kit,l,gather.buffer,0,total];
-        draws.push(d);gathered.push([d,r]);bytes+=total*48;
-      });
+      })(root);
+      const emit=(runs,cross)=>{
+        for(let l=0;l<runs.length;l++){
+          const r=runs[l];
+          if(!r.length||!lods[l].stream.count)continue;
+          if(r.length===2){draws.push([kit,l,kit.instances,r[0],r[1],cross]);continue}
+          let total=0;
+          for(let i=1;i<r.length;i+=2)total+=r[i];
+          const d=[kit,l,gather.buffer,0,total,cross];
+          draws.push(d);gathered.push([d,r]);bytes+=total*48;
+        }
+      };
+      emit(runsSafe,false);
+      if(runsCross)emit(runsCross,true);
     }
     if(!gathered.length)return draws;
     gl.bindBuffer(gl.ARRAY_BUFFER,gather.buffer);
@@ -675,42 +724,149 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   }
   // The uniforms the far side adds to every scene pass.
   const lightPos=new Float32Array(48),lightColor=new Float32Array(48);
+  const airPos=new Float32Array(48),airColor=new Float32Array(48);
   const roomLo=new Float32Array(12).fill(1e5),roomHi=new Float32Array(12).fill(1e5);
   const bounds=[FIELD.x0,FIELD.z0,1/FIELD.size,1/FIELD.size];
-  function uniforms(eye,fallbackShadow){
-    const lights=far.lights.filter(l=>l.gain>0)
-      .map(l=>[hypot(l.p[0]-eye[0],l.p[1]-eye[1],l.p[2]-eye[2])-l.radius,l]).sort((a,b)=>a[0]-b[0]).slice(0,12);
-    lightPos.fill(0);lightColor.fill(0);
-    lights.forEach(([,l],i)=>{
+  function uniforms(eye,forward,fallbackShadow,planes,mirrorPlanes){
+    const inAny=(lo,hi)=>!planes||!farOutside(planes,lo,hi)||(mirrorPlanes&&!farOutside(mirrorPlanes,lo,hi));
+    const lights=[];
+    for(let i=0;i<far.lights.length;i++){
+      const l=far.lights[i];
+      if(l.gain<=0)continue;
+      const r=l.radius,p=l.p;
+      if(!inAny([p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r]))continue;
+      const dx=p[0]-eye[0],dy=p[1]-eye[1],dz=p[2]-eye[2];
+      lights.push([sqrt(dx*dx+dy*dy+dz*dz)-r,l]);
+    }
+    lights.sort((a,b)=>a[0]-b[0]);
+    if(lights.length>12)lights.length=12;
+    lightPos.fill(0);lightColor.fill(0);airPos.fill(0);airColor.fill(0);
+    let airCount=0;
+    for(let i=0;i<lights.length;i++){
+      const l=lights[i][1];
       lightPos.set([...l.p,l.radius],i*4);
-      lightColor.set([...l.color.map(c=>c*l.gain),1],i*4);
-    });
-    const rooms=far.rooms.map(r=>[farBoxDistance(eye,r.lo,r.hi),r]).sort((a,b)=>a[0]-b[0]).slice(0,4);
+      const col=[l.color[0]*l.gain,l.color[1]*l.gain,l.color[2]*l.gain,1];
+      lightColor.set(col,i*4);
+      const dx=l.p[0]-eye[0],dy=l.p[1]-eye[1],dz=l.p[2]-eye[2];
+      if(dx*forward[0]+dy*forward[1]+dz*forward[2]>-2){
+        airPos[airCount*4]=dx;airPos[airCount*4+1]=dy;airPos[airCount*4+2]=dz;airPos[airCount*4+3]=l.radius;
+        airColor.set(col,airCount*4);
+        airCount++;
+      }
+    }
+    const rooms=[];
+    for(let i=0;i<far.rooms.length;i++){
+      const r=far.rooms[i];
+      if(!inAny(r.lo,r.hi))continue;
+      rooms.push([farBoxDistance(eye,r.lo,r.hi),r]);
+    }
+    rooms.sort((a,b)=>a[0]-b[0]);
+    if(rooms.length>4)rooms.length=4;
     roomLo.fill(1e5);roomHi.fill(1e5);
-    rooms.forEach(([,r],i)=>{roomLo.set(r.lo,i*3);roomHi.set(r.hi,i*3)});
+    for(let i=0;i<rooms.length;i++){roomLo.set(rooms[i][1].lo,i*3);roomHi.set(rooms[i][1].hi,i*3)}
     return {farMoon,farCover:coverMap,farBounds:bounds,farHeight:heightMap,
       farShadow:shadowMap?shadowMap.depth:fallbackShadow,farShadowVP:shadowVP||ident,
-      'farLightPos[0]':lightPos,'farLightColor[0]':lightColor,'farRoomLo[0]':roomLo,'farRoomHi[0]':roomHi};
+      farLightCount:lights.length,farRoomCount:rooms.length,farAirCount:airCount,
+      'farLightPos[0]':lightPos,'farLightColor[0]':lightColor,
+      'farAirPos[0]':airPos,'farAirColor[0]':airColor,
+      'farRoomLo[0]':roomLo,'farRoomHi[0]':roomHi};
   }
-  // What one pass draws of the far side's opaque geometry: planes limit it to what can show
-  // (the view, and from the front only the doorway). Worked out once, drawn twice.
+  // What one pass draws of the far side's opaque geometry, grouped by cutout, mirror-plane
+  // crossing, and back-face cullability so pure-opaque closed geometry stays at peak speed.
   function plan(params,planes){
-    return {tiles:tileRun(tiles(params.eye,planes)),
-      cells:cells.filter(c=>c.stream.count&&!(planes&&farOutside(planes,c.lo,c.hi))),
-      kits:kitDraws(params.eye,planes)};
+    const mirrorY=params.reflected===1?params.mirrorLevel+.002:null;
+    const rawTiles=tiles(params.eye,planes);
+    let tilesSafe,tilesCross;
+    if(mirrorY!==null){
+      const s=[],x=[];
+      for(const t of rawTiles)(t[3]>=mirrorY?s:x).push(t);
+      tilesSafe=tileRun(s);tilesCross=tileRun(x);
+    }else{tilesSafe=tileRun(rawTiles);tilesCross=[0,0]}
+    const opSafeCull=[],opSafeOpen=[],opCrossCull=[],opCrossOpen=[],cutSafe=[],cutCross=[];
+    for(const c of cells){
+      if(!c.stream.count||(planes&&farOutside(planes,c.lo,c.hi)))continue;
+      const cross=mirrorY!==null&&c.lo[1]<mirrorY;
+      if(c.stream.cutout)(cross?cutCross:cutSafe).push(c);
+      else if(cross)(c.stream.cullable?opCrossCull:opCrossOpen).push(c);
+      else (c.stream.cullable?opSafeCull:opSafeOpen).push(c);
+    }
+    const kOpSafeCull=[],kOpSafeOpen=[],kOpCrossCull=[],kOpCrossOpen=[],kCutSafe=[],kCutCross=[];
+    for(const d of kitDraws(params.eye,planes,false,mirrorY)){
+      const s=d[0].lods[d[1]].stream,cross=d[5];
+      if(s.cutout)(cross?kCutCross:kCutSafe).push(d);
+      else if(cross)(s.cullable?kOpCrossCull:kOpCrossOpen).push(d);
+      else (s.cullable?kOpSafeCull:kOpSafeOpen).push(d);
+    }
+    return {tilesSafe,tilesCross,opSafeCull,opSafeOpen,opCrossCull,opCrossOpen,cutSafe,cutCross,
+      kOpSafeCull,kOpSafeOpen,kOpCrossCull,kOpCrossOpen,kCutSafe,kCutCross};
   }
-  // Draws a plan into the bound target with use, the renderer's mesh program for the pass:
-  // depth alone (depthOnly) or the shading.
-  function drawOpaque(use,params,plan,depthOnly){
-    const p={...params,region:1},field=depthOnly?useFieldPre:useField;
-    field(p);
-    drawTiles(plan.tiles);
-    use({...p,uModel:ident});
-    for(const c of plan.cells)c.stream.draw(gl);
-    for(const d of plan.kits)drawRun(...d);
+  // Draws a plan into the bound target: depth alone (depthOnly) or shading.
+  function drawOpaque(params,plan,depthOnly,bothSides){
+    const p={...params,region:1},portal=!!(bothSides&&params.portalOpen),r=params.reflected;
+    const cullMode=r?gl.FRONT:gl.BACK;
+    if(plan.tilesSafe[1]||plan.tilesCross[1]){
+      gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
+      if(depthOnly){
+        if(plan.tilesSafe[1]){(portal?useFieldPreClip:useFieldPrePure)(p);drawTiles(plan.tilesSafe)}
+        if(plan.tilesCross[1]){(portal?useFieldPreClip:useFieldPreMirrorY)(p);drawTiles(plan.tilesCross)}
+      }else{
+        useField(p);
+        if(plan.tilesSafe[1])drawTiles(plan.tilesSafe);
+        if(plan.tilesCross[1])drawTiles(plan.tilesCross);
+      }
+      gl.disable(gl.CULL_FACE);
+    }
+    const drawBatch=(prog,cullCells,cullKits,openCells,openKits)=>{
+      if(!cullCells.length&&!cullKits.length&&!openCells.length&&!openKits.length)return;
+      prog(p);
+      if(cullCells.length||cullKits.length){
+        gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
+        for(const c of cullCells)c.stream.draw(gl);
+        for(const d of cullKits)drawRun(...d);
+        gl.disable(gl.CULL_FACE);
+      }
+      for(const c of openCells)c.stream.draw(gl);
+      for(const d of openKits)drawRun(...d);
+    };
+    if(depthOnly){
+      drawBatch(portal?useFarPreClip:useFarPrePure,plan.opSafeCull,plan.kOpSafeCull,plan.opSafeOpen,plan.kOpSafeOpen);
+      drawBatch(portal?useFarPreClip:useFarPreMirrorY,plan.opCrossCull,plan.kOpCrossCull,plan.opCrossOpen,plan.kOpCrossOpen);
+      drawBatch(portal?useFarPreClip:useFarPreAlpha,[],[],plan.cutSafe,plan.kCutSafe);
+      drawBatch(useFarPreClip,[],[],plan.cutCross,plan.kCutCross);
+    }else{
+      const opProg=bothSides?useFarCutout:useFarOpaque;
+      if(plan.opSafeCull.length||plan.opCrossCull.length||plan.kOpSafeCull.length||plan.kOpCrossCull.length||
+         plan.opSafeOpen.length||plan.opCrossOpen.length||plan.kOpSafeOpen.length||plan.kOpCrossOpen.length){
+        opProg(p);
+        if(plan.opSafeCull.length||plan.opCrossCull.length||plan.kOpSafeCull.length||plan.kOpCrossCull.length){
+          gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
+          for(const c of plan.opSafeCull)c.stream.draw(gl);
+          for(const c of plan.opCrossCull)c.stream.draw(gl);
+          for(const d of plan.kOpSafeCull)drawRun(...d);
+          for(const d of plan.kOpCrossCull)drawRun(...d);
+          gl.disable(gl.CULL_FACE);
+        }
+        for(const c of plan.opSafeOpen)c.stream.draw(gl);
+        for(const c of plan.opCrossOpen)c.stream.draw(gl);
+        for(const d of plan.kOpSafeOpen)drawRun(...d);
+        for(const d of plan.kOpCrossOpen)drawRun(...d);
+      }
+      if(plan.cutSafe.length||plan.cutCross.length||plan.kCutSafe.length||plan.kCutCross.length){
+        useFarCutout(p);
+        for(const c of plan.cutSafe)c.stream.draw(gl);
+        for(const c of plan.cutCross)c.stream.draw(gl);
+        for(const d of plan.kCutSafe)drawRun(...d);
+        for(const d of plan.kCutCross)drawRun(...d);
+      }
+    }
+    let actorProg=null;
     for(const a of farActors){
-      const r=params.reflected;
-      if(r===0?a.drawInMain:a.drawInMirror){use.only({uModel:a.model});a.stream.draw(gl)}
+      if(!(r===0?a.drawInMain:a.drawInMirror))continue;
+      if(!actorProg){
+        actorProg=depthOnly?(portal?useFarActorPreClip:(r===1?useFarActorPreMirrorY:useFarActorPrePure)):(bothSides?useFarActorCutout:useFarActorOpaque);
+        actorProg({...p,uModel:a.model});
+      }else actorProg.only({uModel:a.model});
+      a.stream.draw(gl);
     }
     gl.bindVertexArray(null);
   }
