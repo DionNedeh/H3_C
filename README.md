@@ -1,0 +1,88 @@
+# Hollow Creek
+
+A rainy night at a boarded-up cabin deep in the woods, rendered in real time with WebGL 2.
+
+Everything in the scene is generated in code when the page loads: the geometry, textures, foliage, rain and the ambient sound. There are no 3D models, image textures, audio files or libraries. The whole thing ships as one self-contained `index.html`.
+
+![The cabin at night: lantern-lit porch, rain falling through the mist, and the windows reflected in a puddle on the trail](Hollow-Creek-4K.png)
+
+## Running it
+
+Open `index.html` in a browser that supports WebGL 2, such as current versions of Chrome, Edge, Firefox or Safari. It doesn't need a server, a network connection or an install step, so you can open the file directly from disk.
+
+If WebGL 2 isn't available, the page says so instead of showing the scene.
+
+### Controls
+
+| Input | Action |
+| --- | --- |
+| Drag (mouse or one finger) | Look around |
+| `W` `A` `S` `D` or arrow keys | Walk along the trail |
+| `Shift` (while walking) | Walk faster |
+| Mouse wheel or pinch | Zoom |
+| `1` `2` `3` | Jump to one of three preset views |
+| `M` | Sound on / off |
+| `P` | Pause / resume |
+| `F` | Fullscreen |
+| `H` | Show / hide the controls overlay |
+
+You can only walk along the trail up to the porch steps; you can't leave the path. Sound stays off until you press `M`. If your system asks for reduced motion, the scene starts paused; press `P` to start it.
+
+### URL options
+
+Add these to the end of the page address:
+
+| Option | Effect |
+| --- | --- |
+| `?view=2` | Start at preset view 1, 2 or 3. |
+| `?still` | Render one high-quality still frame instead of animating. Several jittered samples are averaged, with a slight depth of field. |
+| `?still&samples=24` | Sets the number of samples for a still (1–32, default 12). |
+
+Options can be combined, for example `index.html?view=3&still&samples=32`. Still mode renders at the window's size in CSS pixels and ignores the display's pixel ratio.
+
+## What's in the scene
+
+- **The cabin:** rubble footing and piers, open-riser porch steps with handrails, timber cladding and split gable boards, boarded and curtained windows, a split-cedar shake roof with an exposed truss, a chimney, a rusted downspout and a porch lantern.
+- **The forest:** pines, recursively branched bare hardwoods, a distant tree line, a split-rail fence, brush, creepers, grass, dead saplings and leaf litter, all on terrain shaped around a winding trail with puddles.
+- **Lighting:** moonlight with a shadow map of up to 4096 × 4096, plus a flickering porch lantern with its own shadow map. Low sheets of mist drift between the trees.
+- **Reflections:** the scene is rendered a second time, mirrored at half resolution, for the puddles.
+- **Rain:** 18,200 instanced streaks in a single draw call, with 185 slower drips falling from the porch eave. The rain is depth-tested against the scene and lit by the lantern.
+- **Wind:** pine needles, grass and low plants sway.
+- **Image quality:** HDR render targets where the browser supports float colour buffers, and temporal accumulation with sub-pixel jitter for anti-aliasing. Resolution adapts automatically: it steps down if frames run slow and back up when there's headroom.
+- **Sound:** synthesised with the Web Audio API from filtered noise, low resonant tones and randomised, stereo-panned water drips. There are no recordings.
+- **Deterministic:** a seeded random-number generator builds the same forest on every load.
+
+## Project structure
+
+| Path | Contents |
+| --- | --- |
+| `index.html` | The built, self-contained page. This is the file you open. |
+| `Hollow-Creek-4K.png` | A 3840 × 2160 still render of the scene. |
+| `src/template.html` | Page shell: canvas, loading and error overlay, controls overlay, and the script load order. |
+| `src/geometry.js` | Seeded random numbers, vector and matrix helpers, material IDs and mesh builders (box, beam, tube and others). |
+| `src/cabin.js` | The cabin and porch. |
+| `src/forest.js` | Terrain, trail and puddles, trees, fence and brush. |
+| `src/details.js` | Close-up dressing: leaves, creepers, grass, the downspout and dead saplings. |
+| `src/maps.js` | Procedural textures: foliage masks, and wood, stone and soil surface maps. |
+| `src/lighting.js` | GLSL shaders for surface shading, shadows, sky, mist and the final composite. |
+| `src/rain.js` | Rain and porch-drip shaders. |
+| `src/render.js` | The WebGL 2 renderer: render targets, shadow and reflection passes, temporal accumulation and rain. |
+| `src/sound.js` | The synthesised ambience. |
+| `src/main.js` | Preset views, input, walking, pause, adaptive resolution and the frame loop. |
+| `src/assemble.mjs` | The build script that produces `index.html`. |
+
+## Editing and rebuilding
+
+Edit the files in `src/`, then rebuild `index.html` from the repository root:
+
+```sh
+node src/assemble.mjs
+```
+
+This requires Node.js; it has been run with v24. The script reads `src/template.html` and replaces each `<script src="…">` tag with the contents of that file, in the order they're listed. It refuses to build if a script contains a closing `</script>` tag, or if the page outside the inlined scripts would reference any external file or URL. This is what keeps `index.html` standalone.
+
+A few things to keep in mind:
+
+- The scripts are classic scripts that share one global scope, not ES modules. Load order matters: `geometry.js` comes first because everything else uses its helpers.
+- To add a new source file, add a `<script src="yourfile.js"></script>` line to `src/template.html` in the right place.
+- Commit the rebuilt `index.html` along with your changes in `src/`, so that the page in the repository matches the source.
