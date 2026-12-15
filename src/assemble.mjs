@@ -11,4 +11,4 @@ const page=source('template.html').replace(/<script src="([\w.-]+\.js)"><\/scrip
 });
 if(!count||/(src|href)\s*=|https?:\/\/|fetch\s*\(/i.test(page.replace(/<script>[^]*?<\/script>/g,'')))throw Error('Check standalone HTML');
 writeFileSync(new URL('../index.html',import.meta.url),page);
-console.log('Hollow Creek, '+count+' scripts embedded.');
+console.log('Built index.html with '+count+' scripts embedded.');

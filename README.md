@@ -1,10 +1,10 @@
-# Hollow Creek
+# The Cabin
 
-A rainy night at a boarded-up cabin deep in the woods, rendered in real time with WebGL 2.
+A boarded-up cabin in a forest on a rainy night, rendered in real time with WebGL 2.
 
 Everything in the scene is generated in code when the page loads: the geometry, textures, foliage, rain and the ambient sound. There are no 3D models, image textures, audio files or libraries. The whole thing ships as one self-contained `index.html`.
 
-![The cabin at night: lantern-lit porch, rain falling through the mist, and the windows reflected in a puddle on the trail](Hollow-Creek-4K.png)
+![The cabin at night: lantern-lit porch, rain falling through the mist, and the windows reflected in a puddle on the trail](cabin-4k.png)
 
 ## Running it
 
@@ -57,7 +57,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | Path | Contents |
 | --- | --- |
 | `index.html` | The built, self-contained page. This is the file you open. |
-| `Hollow-Creek-4K.png` | A 3840 × 2160 still render of the scene. |
+| `cabin-4k.png` | A 3840 × 2160 still render of the scene. |
 | `src/template.html` | Page shell: canvas, loading and error overlay, controls overlay, and the script load order. |
 | `src/geometry.js` | Seeded random numbers, vector and matrix helpers, material IDs and mesh builders (box, beam, tube and others). |
 | `src/cabin.js` | The cabin and porch. |

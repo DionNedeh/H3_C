@@ -1,7 +1,7 @@
 'use strict';
 function renderer(canvas){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
-  if(!gl)throw Error('Hollow Creek needs WebGL 2. Please enable graphics acceleration in your browser.');
+  if(!gl)throw Error('This scene needs WebGL 2. Please enable graphics acceleration in your browser.');
   const hdr=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
   const fmt=hdr?gl.RGBA16F:gl.RGBA8;
   const ext=gl.getExtension('EXT_texture_filter_anisotropic');
