@@ -59,11 +59,10 @@ canvas.addEventListener('wheel',e=>{
   e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?.035:.001),-.29,.29)));
 },{passive:false});
 function syncAudio(){
-  if(sound){
-    if(!audible||document.hidden)sound.suspend();
-    else sound.resume();
-  }
+  if(sound)sound.setAudible(audible&&!document.hidden);
 }
+// What the sound engine hears each frame. Later phases can add zone, surface or dread.
+const listener=walking=>({x,z,yaw,walk,walking});
 window.addEventListener('keydown',e=>{
   if(e.ctrlKey||e.altKey||e.metaKey)return;
   const key=e.key.toLowerCase();
@@ -103,6 +102,7 @@ function frame(now){
     const speed=dt*(keys.has('shift')?2.75:1.67)/hypot(side,forward);
     step(side*speed,forward*speed);
   }
+  if(sound)sound.update(listener(walking),dt);
   if(!paused){
     t+=dt;
     // Adjust the interactive resolution only after a sustained slow interval.
