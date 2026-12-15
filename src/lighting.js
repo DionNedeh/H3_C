@@ -5,17 +5,18 @@ layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec2 st;
 layout(location=3) in vec4 paint;
-uniform mat4 vp;
+uniform mat4 vp,uModel;
 uniform float clock;
 out vec3 P,Nw,C;
 out vec2 uv;
 flat out int mat;
 void main(){
   mat=int(paint.w+.1);
-  P=position;Nw=normal;C=paint.rgb;uv=st;
+  // uModel places moving parts such as the door; everything else draws with the identity.
+  P=(uModel*vec4(position,1.)).xyz;Nw=mat3(uModel)*normal;C=paint.rgb;uv=st;
   if(mat>=13 && mat<=17){
     float f=mat==13?.035:mat==16?.072:.046;
-    P.xz+=vec2(1.,.36)*st.y*f*(sin(1.6*clock+position.x*.61+position.z*.27)+.33*sin(clock*3.6+position.z*1.61));
+    P.xz+=vec2(1.,.36)*st.y*f*(sin(1.6*clock+P.x*.61+P.z*.27)+.33*sin(clock*3.6+P.z*1.61));
   }
   gl_Position=vp*vec4(P,1.);
 }`;
@@ -44,6 +45,8 @@ const air=`
 uniform vec3 eye,moon,bulb;
 uniform float clock,fire;
 uniform int reflected;
+// The cabin's single room, from the inside face of the walls up under the roof.
+bool indoors(vec3 p){return p.z<-.04&&p.z>-5.57&&abs(p.x)<3.28&&p.y<7.18-abs(p.x)*.866;}
 vec3 mistColor(vec3 d){
   float l=pow(max(0.,dot(d,moon)),6.);
   return mix(vec3(.069,.144,.182),vec3(.285,.442,.512),l);
@@ -56,7 +59,7 @@ vec3 mist(vec3 radiance,vec3 p,vec3 d,float dist){
   depth+=smoothstep(10.,24.,dist)*lowMist*2.67;
   depth*=1.12-.63*smoothstep(3.,28.,p.y);
   depth*=.75+.55*sheet;
-  if(p.z<-.047&&p.z>-3.12&&abs(p.x)<3.28&&p.y<4.2)depth*=.015;
+  if(indoors(p))depth*=.015;
   return mix(mistColor(d),radiance,exp(-depth));
 }
 `;
@@ -137,6 +140,14 @@ vec3 behindGlass(){
   transmittance*=dust*smoothstep(.005,.16,min(1.-q.y,q.y)+.145*stain);
   return C*transmittance*fire+vec3(.015,.024,.031)*grime;
 }
+// A pane seen from inside the room: the wet night beyond, dimmed by the same grime.
+vec3 nightPane(vec3 d){
+  float id=floor(uv.x*.5+.01);
+  vec2 q=vec2(uv.x-2.*id,uv.y);
+  float stain=fb(q*6.34+id);
+  float grime=N(q*vec2(140.,29.))*.36+.64*fb(q*vec2(34.,8.)+57.);
+  return mistColor(d)*(.32+.25*stain)*(1.-.55*grime)+vec3(.012,.016,.018)*grime;
+}
 vec3 poolLight(vec3 p,vec3 n,vec3 v,vec3 src,vec3 energy,float gloss,float spec){
   vec3 l=src-p;
   float r2=dot(l,l);
@@ -158,7 +169,7 @@ void main(){
     color=vec4(C*fire,1.);return;
   }
   if(mat==6){
-    color=vec4(mist(behindGlass(),P,-v,dist),1.);return;
+    color=vec4(mist(dot(n,v)<0.?nightPane(-v):behindGlass(),P,-v,dist),1.);return;
   }
   if(mat==8){
     vec2 q=P.xz;
@@ -230,7 +241,7 @@ void main(){
   if(vegetation)ao=mix(ao,1.,.25);
   float diffuseSky=.526+.431*n.y;
   vec3 ambient=vec3(.184,.297,.391)*diffuseSky*ao;
-  if(P.z<-.047&&P.z>-3.12&&abs(P.x)<3.24&&P.y<4.2)ambient*=.065;
+  if(indoors(P))ambient*=.065;
   float ndl=dot(n,moon);
   float lunar=dist>40.?.21:visibility(lunarShadow,lightVP,P+Nw*.013,.00023,.000417);
   float hemi=vegetation?(.238+.617*abs(ndl)):max(ndl,0.);
@@ -260,6 +271,8 @@ void main(){
     warm+=poolLight(P,n,v,vec3(-2.21,2.,.32),fireColor*1.296*w,gloss,spec*1.71);
     warm+=poolLight(P,n,v,vec3(2.21,2.,.32),fireColor*.827*w,gloss,spec*1.71);
     warm+=poolLight(P,n,v,vec3(3.82,2.,-1.887),fireColor*.552*side,gloss,spec);
+    // A low ember glow keeps the room readable until the hearth and lamp arrive.
+    if(indoors(P))warm+=poolLight(P,n,v,vec3(-.62,1.98,-2.95),fireColor*.42,gloss,spec);
     lit+=albedo*warm;
     if(wood&&P.z>1.51&&n.y>.01){
       float wet=pow(max(0.,dot(n,normalize(v+normalize(bulb-P)))),29.);

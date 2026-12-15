@@ -39,6 +39,17 @@ function perspective(fov,aspect,near=.055,far=135){
 function ortho(x,y,n,f){
   return [1/x,0,0,0,0,1/y,0,0,0,0,2/(n-f),0,0,0,(n+f)/(n-f),1];
 }
+// A model matrix that turns by angle a about the vertical line through p.
+// Positive angles turn +X toward +Z.
+function turnAbout(p,a){
+  const c=cos(a),s=sin(a);
+  return new Float32Array([c,0,s,0, 0,1,0,0, -s,0,c,0, p[0]-c*p[0]+s*p[2],0,p[2]-s*p[0]-c*p[2],1]);
+}
+// Every builder draws from the one random sequence, so adding or removing a single call
+// reshapes everything built after it. New geometry is built aside, from its own seed,
+// and removed geometry skips the numbers it used to draw. Presets stay as they were.
+function aside(start,build){const saved=seed;seed=start;build();seed=saved}
+function skip(n){for(let i=0;i<n;i++)rnd()}
 
 // Position, shading normal, surface coordinates, linear reflectance and material.
 const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
@@ -73,6 +84,15 @@ class Stream {
 }
 const solid=new Stream(),plants=new Stream(),woods=new Stream(),pond=new Stream(),terrain=new Stream();
 let batch=solid;
+// A movable prop: its own small stream, uploaded once and placed each frame by uModel.
+// Actors are not baked into the shadow maps.
+class Actor {
+  constructor(){
+    this.stream=new Stream();this.model=turnAbout([0,0,0],0);
+    this.drawInMain=true;this.drawInMirror=true;
+  }
+}
+const actors={};
 function V(p,n,u,v,c,m){batch.vertex(p,n,u,v,c,m)}
 function face(a,b,c,d,n,col,m,u=1,v=1,s=0,t=0){
   V(a,n,s,t,col,m);V(b,n,s+u,t,col,m);V(c,n,s+u,t+v,col,m);
@@ -146,4 +166,33 @@ function lump(p,r,col,mat=ROCK,k=9,bands=6,jag=.08){
 }
 function wire(points,r,c,m=IRON,k=5){
   for(let i=1;i<points.length;i++)tube(points[i-1],points[i],r,r,c,m,k);
+}
+// A wall slab with rectangular openings, built as boxes that meet edge to edge.
+// u runs along the wall, n through it. Openings are [along, up, width, height] from the center.
+function wallWithOpening(center,u,n,length,height,depth,openings,col,m=WOOD){
+  const L=length/2,H=height/2,cuts=[-L,L];
+  for(const [a,,w] of openings)cuts.push(clamp(a-w/2,-L,L),clamp(a+w/2,-L,L));
+  cuts.sort((p,q)=>p-q);
+  for(let i=1;i<cuts.length;i++){
+    const a=cuts[i-1],b=cuts[i],mid=(a+b)/2;
+    if(b-a<1e-4)continue;
+    let spans=[[-H,H]];
+    for(const [oa,ob,w,h] of openings)if(abs(mid-oa)<w/2)
+      spans=spans.flatMap(([s,e])=>[[s,min(e,ob-h/2)],[max(s,ob+h/2),e]]).filter(([s,e])=>e-s>1e-4);
+    for(const [s,e] of spans)block(at(at(center,u,mid),Y,(s+e)/2),mul(u,b-a),mul(Y,e-s),mul(n,depth),col,m);
+  }
+}
+// One board from a to b with stretches removed where it crosses an opening.
+// holes are [from, to] as fractions of its length. The random sequence moves on
+// exactly as it would for the whole board, so later geometry is unchanged.
+function board(a,b,v,w,col,holes=[],m=WOOD){
+  let pieces=[[0,1]];
+  for(const [h0,h1] of holes)
+    pieces=pieces.flatMap(([s,e])=>[[s,min(e,h0)],[max(s,h1),e]]).filter(([s,e])=>e-s>.002);
+  const start=seed,u=sub(b,a);
+  if(!pieces.length)return skip(2);
+  pieces.forEach(([s,e],i)=>{
+    const piece=()=>block(lerp(a,b,(s+e)/2),mul(u,e-s),v,w,col,m);
+    if(i)aside(start,piece);else piece();
+  });
 }

@@ -20,6 +20,13 @@ void main(){
   float time=clock+24.;
   vec3 speed=vec3(1.85+.48*k,-8.-2.*b,.48);
   vec3 p=mod(r*vec3(29.,16.,30.)+time*speed,vec3(29.,16.,30.))-vec3(13.,0.,13.);
+  // The second half of the streaks fills a box that follows the viewer, wherever the
+  // first, fixed box around the cabin leaves off, so rain falls in every direction.
+  if(gl_InstanceID>=18200){
+    vec3 o=vec3(eye.x-14.5,0.,eye.z-15.);
+    p=mod(r*vec3(29.,16.,30.)+time*speed-o,vec3(29.,16.,30.))+o;
+    if(p.x>=-13.&&p.x<16.&&p.z>=-13.&&p.z<17.){gl_Position=vec4(2.,2.,2.,1.);return;}
+  }
   bool drip=gl_InstanceID<185;
   if(drip){
     float age=fract(r.z+time*(.52+r.x*.47));

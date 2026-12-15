@@ -17,7 +17,7 @@ If WebGL 2 isn't available, the page says so instead of showing the scene.
 | Input | Action |
 | --- | --- |
 | Drag (mouse or one finger) | Look around |
-| `W` `A` `S` `D` or arrow keys | Walk along the trail |
+| `W` `A` `S` `D` or arrow keys | Walk |
 | `Shift` (while walking) | Walk faster |
 | Mouse wheel or pinch | Zoom |
 | `1` `2` `3` | Jump to one of three preset views |
@@ -26,7 +26,7 @@ If WebGL 2 isn't available, the page says so instead of showing the scene.
 | `F` | Fullscreen |
 | `H` | Show / hide the controls overlay |
 
-You can only walk along the trail up to the porch steps; you can't leave the path. Sound stays off until you press `M`. If your system asks for reduced motion, the scene starts paused; press `P` to start it.
+You can walk the trail, climb the porch, go in through the front door (it swings open as you come near), walk around the room, and follow the clearing down the right side of the cabin. You can turn all the way round. The woods past the fence stay out of reach. Sound stays off until you press `M`. If your system asks for reduced motion, the scene starts paused; press `P` to start it.
 
 ### URL options
 
@@ -60,7 +60,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `cabin-4k.png` | A 3840 × 2160 still render of the scene. |
 | `src/template.html` | Page shell: canvas, loading and error overlay, controls overlay, and the script load order. |
 | `src/geometry.js` | Seeded random numbers, vector and matrix helpers, material IDs and mesh builders (box, beam, tube and others). |
-| `src/cabin.js` | The cabin and porch. |
+| `src/cabin.js` | The cabin, its room and porch, and the front door. |
 | `src/forest.js` | Terrain, trail and puddles, trees, fence and brush. |
 | `src/details.js` | Close-up dressing: leaves, creepers, grass, the downspout and dead saplings. |
 | `src/maps.js` | Procedural textures: foliage masks, and wood, stone and soil surface maps. |
@@ -68,6 +68,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `src/rain.js` | Rain and porch-drip shaders. |
 | `src/render.js` | The WebGL 2 renderer: render targets, shadow and reflection passes, temporal accumulation and rain. |
 | `src/sound.js` | The synthesised ambience: zone-filtered rain, interior room tone and footsteps. |
+| `src/walk.js` | Where you can walk, what you bump into, the floor height and the swinging front door. |
 | `src/main.js` | Preset views, input, walking, pause, adaptive resolution and the frame loop. |
 | `src/assemble.mjs` | The build script that produces `index.html`. |
 

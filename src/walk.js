@@ -1,0 +1,75 @@
+'use strict';
+// Walking: where the viewer may stand, what they bump into, the floor under them,
+// and the front door, which swings open as they come near.
+// Distances are for the viewer's center; the body is a circle of radius BODY.
+const BODY=.26;
+// Places the viewer can be. Each test takes a point and says whether it is inside.
+const rect=(x0,x1,z0,z1)=>(x,z)=>x>=x0&&x<=x1&&z>=z0&&z<=z1;
+const walkZones=[
+  // The trail, from the steps out to where the woods close in.
+  (x,z)=>z>=1.9&&z<=15.146&&abs(x-trail(z)*smooth(3.45,7.741,z))<=.719+1.092*smooth(3.435,4.988,z),
+  rect(-3.16,3.16,.40,1.53),   // the porch, inside its railings
+  rect(-.72,.72,1.5,1.95),     // the gap in the porch rail at the top of the steps
+  rect(-.30,.30,-.62,.45),     // the doorway
+  rect(-3.02,3.02,-5.31,-.57), // the room
+  rect(1.42,4.4,2.2,3.95),     // the yard right of the steps
+  rect(.5,1.8,3.72,4.4),       // round the foot of the right handrail, back to the trail
+  rect(3.86,5.75,-4.6,3.7),    // the clearing down the right side of the cabin
+  rect(5.6,6.55,-3.4,-1)       // round the far side of the dead tree there
+];
+// Things in the way, as circles [x, z, radius] and boxes [x0, x1, z0, z1].
+const solidCircles=[
+  [lamp[0],lamp[2],.16],[2.61,.907,.5],[3.71,2.0,.12],
+  [5.46,-2.19,.36],[6.106,1.34,.42],[5.87,2.574,.12],[6.435,4.308,.2]
+];
+const solidBoxes=[
+  [-3.082,-1.334,-.2,.33],[1.332,3.08,-.2,.33],
+  [3.4,3.89,-2.679,-1.101],[3.4,3.89,-5.117,-3.663],[3.5,4.56,-3.66,-1.49]
+];
+// Distance from point p to the segment a-b, in the ground plane.
+function segmentDistance(px,pz,ax,az,bx,bz){
+  const dx=bx-ax,dz=bz-az,t=clamp(((px-ax)*dx+(pz-az)*dz)/(dx*dx+dz*dz||1));
+  return hypot(px-ax-dx*t,pz-az-dz*t);
+}
+const doorSwing={angle:doorRest,open:doorRest+.86,length:1.11};
+function doorTip(angle){return [doorHinge[0]-cos(angle)*doorSwing.length,doorHinge[2]-sin(angle)*doorSwing.length]}
+// The posts of each fence, left and right, in order from the cabin outward.
+let fences=null;
+const fenceLines=()=>fences??=[-1,1].map(d=>fencePosts.filter(p=>p[2]===d).sort((p,q)=>p[1]-q[1]));
+function blocked(x,z,doorAngle=doorSwing.angle){
+  for(const [cx,cz,r] of solidCircles)if(hypot(x-cx,z-cz)<r+BODY)return true;
+  for(const [x0,x1,z0,z1] of solidBoxes)if(x>x0-BODY&&x<x1+BODY&&z>z0-BODY&&z<z1+BODY)return true;
+  // Fence posts, and the rails between neighbours on the same side.
+  for(const line of fenceLines())for(let i=0;i<line.length;i++){
+    const [px,pz]=line[i],next=line[i+1];
+    if(hypot(x-px,z-pz)<.1+BODY)return true;
+    if(next&&segmentDistance(x,z,px,pz,next[0],next[1])<.08+BODY)return true;
+  }
+  const [tx,tz]=doorTip(doorAngle);
+  return segmentDistance(x,z,doorHinge[0],doorHinge[2],tx,tz)<.06+BODY;
+}
+const standable=(x,z)=>walkZones.some(inside=>inside(x,z))&&!blocked(x,z);
+// Move by (dx, dz), sliding along whatever stops the full step.
+function walkTo(x,z,dx,dz){
+  for(const [a,b] of [[x+dx,z+dz],[x+dx,z],[x,z+dz]])if(standable(a,b))return [a,b];
+  return [x,z];
+}
+// Floor height under the viewer: the ground, the steps up to the porch, or the boards.
+function floorAt(x,z){
+  if(z<-.31&&abs(x)<3.28)return .8;
+  if(abs(x)<1.05&&z<3.566)return mix(max(0,ground(x,z)),.827,clamp((3.566-z)/1.546));
+  if(z<1.95&&abs(x)<3.6)return .827;
+  return max(0,ground(x,z));
+}
+// The door swings wide while the viewer is close or inside, and back when they leave.
+// It never swings into them.
+function swingDoorToward(x,z,dt){
+  const near=hypot(x*.8,z-.2)<1.6||z<-.1&&abs(x)<3.28;
+  const want=near?doorSwing.open:doorRest;
+  const next=doorSwing.angle+(want-doorSwing.angle)*(1-exp(-dt*3.2));
+  if(abs(next-doorSwing.angle)<1e-5)return false;
+  if(blocked(x,z,next)&&!blocked(x,z,doorSwing.angle))return false;
+  doorSwing.angle=next;swingDoor(next);
+  return true;
+}
+function restDoor(){doorSwing.angle=doorRest;swingDoor(doorRest)}
