@@ -2,7 +2,8 @@
 function renderer(canvas){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
   if(!gl)throw Error('This scene needs WebGL 2. Please enable graphics acceleration in your browser.');
-  const hdr=gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float');
+  const hdrFloat=!!gl.getExtension('EXT_color_buffer_float');
+  const hdr=hdrFloat||!!gl.getExtension('EXT_color_buffer_half_float');
   const fmt=hdr?gl.RGBA16F:gl.RGBA8;
   const ext=gl.getExtension('EXT_texture_filter_anisotropic');
   const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY,fb=gl.FRAMEBUFFER;
@@ -57,10 +58,15 @@ function renderer(canvas){
     use.only=values=>{for(const name in values)if(names[name])set(...names[name],values[name])};
     return use;
   }
-  const useScene=program(meshVS,sceneFS),useDepth=program(meshVS,depthFS),useSky=program(skyVS,skyFS);
-  const usePre=program(meshVS,prepassFS);
-  const useFinish=program(quadVS,finishFS),useSurface=program(quadVS,surfaceFS);
-  const useDisplay=program(quadVS,displayFS);
+  const useFrontOpaque=program(meshVS,frontOpaqueFS),useFrontCutout=program(meshVS,frontCutoutFS);
+  const usePrePure=program(meshVS,prepassPureFS),usePreMirrorY=program(meshVS,prepassMirrorYFS),usePreMirrorZ=program(meshVS,prepassMirrorZFS);
+  const usePreAlpha=program(meshVS,prepassAlphaFS),usePreClip=program(meshVS,prepassClipFS);
+  const useDepth=program(meshVS,depthFS),useSky=program(skyVS,skyFS);
+  const useHalfDepth=program(quadVS,buildHalfDepthFS(hdrFloat));
+  const useAoOnly=program(quadVS,buildAoOnlyFS(hdrFloat)),useVolOnly=program(quadVS,buildVolOnlyFS(hdrFloat));
+  const useAoVolBlur=program(quadVS,buildAoVolBlurFS(hdrFloat));
+  const useFinish=program(quadVS,buildFinishFS(hdrFloat)),useDisplay=program(quadVS,displayFS);
+  const useSurface=program(quadVS,surfaceFS),useNormalBake=program(quadVS,normalBakeFS),useFbmBake=program(quadVS,fbmBakeFS);
   const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
   const useGlass=program(meshVS,glassFS),usePresence=program(meshVS,presenceFS);
   const drawQuad=()=>{gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3)};
@@ -97,8 +103,17 @@ function renderer(canvas){
     }
     validate();
     return {buffer,w,h,depth,color,dispose(){
-      gl.deleteTexture(depth);if(color)gl.deleteTexture(color);gl.deleteFramebuffer(buffer);
+      if(depth)gl.deleteTexture(depth);if(color)gl.deleteTexture(color);gl.deleteFramebuffer(buffer);
     }};
+  }
+  function colorTarget(w,h,internalFmt,filter){
+    const buffer=gl.createFramebuffer();
+    gl.bindFramebuffer(fb,buffer);
+    const color=texture(tex2,filter);
+    gl.texStorage2D(tex2,1,internalFmt,w,h);
+    gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,tex2,color,0);
+    validate();
+    return {buffer,w,h,color,dispose(){gl.deleteTexture(color);gl.deleteFramebuffer(buffer)}};
   }
   function bind(buf){
     gl.bindFramebuffer(fb,buf?buf.buffer:null);
@@ -108,17 +123,37 @@ function renderer(canvas){
   const array=new Uint8Array(256*256*4);
   for(let i=0;i<array.length;i++)array[i]=floor(rnd(0,256));
   gl.texImage2D(tex2,0,gl.RGBA8,256,256,0,gl.RGBA,gl.UNSIGNED_BYTE,array);
+  const maxAniso=ext?min(8,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)):0;
+  // Bake seamless 512x512 mipmapped FBM lookup texture once at startup.
+  const fbmMap=texture(tex2,gl.LINEAR_MIPMAP_LINEAR,gl.REPEAT);
+  gl.texStorage2D(tex2,10,gl.RGBA8,512,512);
+  const bakeFB=gl.createFramebuffer();
+  gl.bindFramebuffer(fb,bakeFB);gl.viewport(0,0,512,512);
+  gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,tex2,fbmMap,0);
+  validate();useFbmBake({randomMap});drawQuad();
+  gl.bindTexture(tex2,fbmMap);gl.generateMipmap(tex2);
+  if(maxAniso)gl.texParameterf(tex2,ext.TEXTURE_MAX_ANISOTROPY_EXT,maxAniso);
   const leaves=foliageMaps(gl),props=propAtlas(gl);
+  // Bake each surface relief layer and immediately pack its 3x3 Sobel normal derivatives into .g and .a.
   const relief=texture(arr,gl.LINEAR_MIPMAP_LINEAR,gl.REPEAT);
   gl.texStorage3D(arr,11,gl.RGBA8,1024,1024,4);
-  const surfaces=gl.createFramebuffer();
-  gl.bindFramebuffer(fb,surfaces);gl.viewport(0,0,1024,1024);
+  const rawLayer=texture(tex2,gl.NEAREST,gl.REPEAT);
+  gl.texStorage2D(tex2,1,gl.RGBA8,1024,1024);
+  const rawFB=gl.createFramebuffer();
+  gl.bindFramebuffer(fb,rawFB);
+  gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,tex2,rawLayer,0);
+  validate();
+  gl.viewport(0,0,1024,1024);
   for(let layer=0;layer<4;layer++){
+    gl.bindFramebuffer(fb,rawFB);
+    useSurface({randomMap,layer});drawQuad();
+    gl.bindFramebuffer(fb,bakeFB);
     gl.framebufferTextureLayer(fb,gl.COLOR_ATTACHMENT0,relief,0,layer);
-    validate();useSurface({randomMap,layer});drawQuad();
+    validate();useNormalBake({rawLayer});drawQuad();
   }
-  gl.deleteFramebuffer(surfaces);gl.bindTexture(arr,relief);gl.generateMipmap(arr);
-  if(ext)gl.texParameterf(arr,ext.TEXTURE_MAX_ANISOTROPY_EXT,min(8,gl.getParameter(ext.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+  gl.deleteTexture(rawLayer);gl.deleteFramebuffer(rawFB);gl.deleteFramebuffer(bakeFB);
+  gl.bindTexture(arr,relief);gl.generateMipmap(arr);
+  if(maxAniso)gl.texParameterf(arr,ext.TEXTURE_MAX_ANISOTROPY_EXT,maxAniso);
   const moon=norm([-.618,.313,-.807]);
   const center=[0,3,-1.6];
   const lightVP=product(ortho(19,17,.5,92),view(at(center,moon,48),center));
@@ -136,10 +171,8 @@ function renderer(canvas){
   // Everything behind the barred door (far.js), each area from a seed of its own.
   aside(farSeed('far side'),farBuild);
   const eyes=wallEyes(gl,program),bats=batFlock(gl,program);
-  // Where the puddles can show: the water lies in one sheet at height 0 under the ground,
-  // so only where the ground comes down near it. A tenth of a metre keeps in any ground
-  // close enough for the depth test to let the water through.
-  const puddles=terrain.below(.1,2,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
+  // Where the puddles actually expose the water plane at y = 0 (tight 4 mm margin, 1 m cells).
+  const puddles=terrain.below(.004,1,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
   // Cut the still streams up so each pass draws only what lies in its view. The ground is
   // one sheet, free to sort; the rest keep the order they were built in.
   terrain.partition(4);
@@ -184,7 +217,7 @@ function renderer(canvas){
   const bakers={lunar:()=>bake(lunar,lightVP),porch:()=>bake(porch,porchVP),room:bakeRoom};
   const baked={};
   for(const [k,f] of Object.entries(bakers)){f();baked[k]=0}
-  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,lightVP,porchVP};
+  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,fbmMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
   // Reflection in the plane of the back-wall mirror.
   const back=[1,0,0,0,0,1,0,0,0,0,-1,0,0,0,2*mirrorZ,1];
@@ -196,8 +229,9 @@ function renderer(canvas){
   // Each pass asks an actor separately whether it shows: main (0), puddles (1), room mirror (2).
   const shows=(a,r)=>r===0?a.drawInMain:r===1?a.drawInMirror:a.drawInRoomMirror;
   const placed=(a,r)=>r===2&&a.roomModel||a.model;
-  // The room mirror's glass (interior.js).
+  // The room mirror's glass (interior.js) and the barred doorway opening.
   const glassOfMirror=[[-.29,-.39],[.29,-.39],[.29,.39],[-.29,.39]].map(([x,y])=>[mirrorAt[0]+x,mirrorAt[1]+y,mirrorZ]);
+  const doorQuad=[[PORTAL.x0,PORTAL.y0,PORTAL.z],[PORTAL.x1,PORTAL.y0,PORTAL.z],[PORTAL.x1,PORTAL.y1,PORTAL.z],[PORTAL.x0,PORTAL.y1,PORTAL.z]];
   // The part of the screen that flat polygons cover seen through vp, as [u0, v0, u1, v1]
   // from 0 to 1, or null when none of them shows. Each polygon is cut at the near plane.
   function cover(vp,polys){
@@ -223,18 +257,21 @@ function renderer(canvas){
     const sx=1/(u1-u0),sy=1/(v1-v0);
     return [sx,0,0,0, 0,sy,0,0, 0,0,1,0, sx*(1-u0-u1),sy*(1-v0-v1),0,1];
   }
-  let main,mirror,prev,next,previous,sample=0;
+  let main,mirror,prev,next,halfDepth,aoVol,aoVolBlur,previous,sample=0;
   // scene is what the dread director sets each frame: the figure's place, its breath on the
   // glass, the ring it leaves and how the rain is falling.
   function draw(cam,clock,w,h,frozen=false,reset=false,scene){
     if(!main||w!==main.w||h!==main.h){
-      if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose()}
+      if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose();halfDepth.dispose();aoVol.dispose();aoVolBlur.dispose()}
       canvas.width=w;canvas.height=h;
       main=target(w,h,false,true);
-      // Reflections at the view's own resolution. Each pass draws only the part of the
-      // screen where a mirror is read, so the sharper reflection costs little.
+      // Reflections at the view's own resolution, scissored to only the water or mirror pixels.
       mirror=target(w,h);
       prev=target(w,h,false,false,true);next=target(w,h,false,false,true);
+      const hw=max(1,floor(w/2)),hh=max(1,floor(h/2));
+      halfDepth=colorTarget(hw,hh,hdrFloat?gl.R32F:gl.RGBA8,gl.NEAREST);
+      aoVol=colorTarget(hw,hh,fmt,gl.LINEAR);
+      aoVolBlur=colorTarget(hw,hh,fmt,gl.LINEAR);
       reset=true;
     }
     const aspect=w/h;
@@ -264,8 +301,29 @@ function renderer(canvas){
     // mirror while the viewer is in the room.
     const inside=side===0&&inRoom(eye[0],eye[2]);
     const farWater=side===1&&far.waterLevel!==null;
-    const all={...base,...farSide.uniforms(eye,porch.depth),vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
-      mirrorMap:mirror.color,mirrorMode:farWater?3:inside?2:1,mirrorLevel:0,region:0,side,portalOpen,
+    const vpFrustum=farFrustum(vp);
+    const frontShows=side===0||showFront&&!farOutside(vpFrustum,[PORTAL.x0-.05,PORTAL.y0-.05,PORTAL.z-.05],[PORTAL.x1+.05,PORTAL.y1+.05,PORTAL.z+.05]);
+    const portalActive=frontShows&&showFar?portalOpen:0;
+    // Compute Black Mere mirror frustum/scissor up front so far-side light & room culling
+    // stays exact for both the main view and the lake reflection.
+    let farMirror=null;
+    if(farWater){
+      const L=far.waterLevel,box=far.waterBox;
+      const waterPoly=box?[[[box[0],L,box[2]],[box[1],L,box[2]],[box[1],L,box[3]],[box[0],L,box[3]]]]:null;
+      const seen=waterPoly?cover(vp,waterPoly):[0,0,1,1];
+      if(seen){
+        const flipL=[1,0,0,0,0,-1,0,0,0,0,1,0,0,2*L,0,1],rvp=product(vp,flipL);
+        const mx=.013+2/mirror.w,my=.013+2/mirror.h;
+        const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];
+        const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);
+        const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];
+        const planes=[...farFrustum(product(narrow(part),rvp)),...(box?farThroughWater(eye,box,L):[])];
+        farMirror={L,rvp,planes,scissor};
+      }
+    }
+    const mainFarPlanes=showFar?[...vpFrustum,...(side===0?farThroughDoor(eye):[])]:null;
+    const all={...base,...farSide.uniforms(eye,forward,porch.depth,mainFarPlanes,farMirror&&farMirror.planes),vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
+      mirrorMap:mirror.color,mirrorMode:inside?2:1,mirrorLevel:0,region:0,side,portalOpen:portalActive,
       depthK:showFar?[near*farPlane,farPlane,farPlane-near]:[7.425,135,134.945],depthScale:showFar?.0074*135/farPlane:.0074,
       eyes:scene.eyes,guide:1-far.door,eclipse:scene.eclipse,
       figure:scene.figure,figureHead:scene.figureHead,figureOn:scene.figureOn,breath:scene.breath,ring:scene.ring,
@@ -276,38 +334,96 @@ function renderer(canvas){
     Object.assign(all,farDirectorUniforms(all.lampDim));
     // A shadow map is drawn again when the director has moved something it holds.
     for(const k in bakers)if(scene.bake[k]!==baked[k]){bakers[k]();baked[k]=scene.bake[k]}
-    // show says which sides to draw: the front, the far side, and the planes that limit each
-    // to what can be seen: show.frontPlanes the front (from the far side, only what shows
-    // through the doorway) and show.planes the far side (from the front, the same).
-    // show.scissor, if given, is the only part of buf the pass draws, in its pixels.
-    // The opaque scene is drawn twice: once for depth alone, then shaded with the depth
-    // test passing only the nearest surface, so sceneFS runs once per pixel however many
-    // surfaces lie behind it. Every surface the shading pass keeps lies at or behind the
-    // depth already there, so testing for equal depth passes the same ones as before; it
-    // also turns away the clear parts of the foliage cards before they are shaded, where
-    // passing less-or-equal would run them until plant() throws them out. The sky goes in
-    // last, on the far plane, where nothing is.
     function world(buf,params,show){
       bind(buf);gl.enable(gl.DEPTH_TEST);
       if(show.scissor){gl.enable(gl.SCISSOR_TEST);gl.scissor(...show.scissor)}
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
-      const r=params.reflected;
-      const front=show.front&&[solid,...r!==1?[terrain]:[],plants,woods].map(s=>[s,s.visible(show.frontPlanes)]);
+      const r=params.reflected,bothSides=!!(show.front&&show.far);
+      const clipFront=!!(params.portalOpen||params.farBare>.5);
+      const mirrorSplit=show.front&&r>0&&!clipFront;
+      const mAxis=r===1?1:2,mMin=r===1?.002:-5.53;
+      const [solidSafe,solidCross]=!show.front?[[],[]]:mirrorSplit?solid.visibleSplit(show.frontPlanes,mAxis,mMin):[solid.visible(show.frontPlanes),[]];
+      const [solidPreSafe,solidPreCross]=!show.front?[[],[]]:solid.visibleFrontToBack(show.frontPlanes,params.eye,mirrorSplit?mAxis:-1,mMin);
+      const [terrSafe,terrCross]=!show.front||r===1?[[],[]]:mirrorSplit?terrain.visibleSplit(show.frontPlanes,mAxis,mMin):[terrain.visible(show.frontPlanes),[]];
+      const [plantsSafe,plantsCross]=!show.front?[[],[]]:mirrorSplit?plants.visibleSplit(show.frontPlanes,mAxis,mMin):[plants.visible(show.frontPlanes),[]];
+      const [woodsSafe,woodsCross]=!show.front?[[],[]]:mirrorSplit?woods.visibleSplit(show.frontPlanes,mAxis,mMin):[woods.visible(show.frontPlanes),[]];
       const farPlan=show.far&&farSide.plan(params,show.planes);
-      const opaqueScene=(use,depthOnly)=>{
-        if(front){
-          use(params);
-          for(const [s,list] of front)s.drawSome(gl,list);
-          if(r!==1)pond.draw(gl);
-          // Only the placing changes from one moving part to the next.
-          for(const a of opaque)if(shows(a,r)){use.only({uModel:placed(a,r)});a.stream.draw(gl)}
+      const drawFront=(depthOnly)=>{
+        if(!show.front)return;
+        const cullMode=r?gl.FRONT:gl.BACK;
+        if(depthOnly){
+          if(mirrorSplit){
+            if(solidPreSafe.length||terrSafe.length||r===2){
+              usePrePure(params);
+              if(solidPreSafe.length)solid.drawSome(gl,solidPreSafe);
+              if(terrSafe.length||r===2){
+                gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
+                if(terrSafe.length)terrain.drawSome(gl,terrSafe);
+                if(r===2)pond.draw(gl);
+                gl.disable(gl.CULL_FACE);
+              }
+            }
+            const mProg=r===1?usePreMirrorY:usePreMirrorZ;
+            mProg(params);
+            if(solidPreCross.length)solid.drawSome(gl,solidPreCross);
+            if(terrCross.length){gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);terrain.drawSome(gl,terrCross);gl.disable(gl.CULL_FACE)}
+            for(const a of opaque)if(shows(a,r)){mProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
+            if(plantsSafe.length||woodsSafe.length){
+              usePreAlpha(params);
+              if(plantsSafe.length)plants.drawSome(gl,plantsSafe);
+              if(woodsSafe.length)woods.drawSome(gl,woodsSafe);
+            }
+            if(plantsCross.length||woodsCross.length){
+              usePreClip(params);
+              if(plantsCross.length)plants.drawSome(gl,plantsCross);
+              if(woodsCross.length)woods.drawSome(gl,woodsCross);
+            }
+          }else{
+            const opaqueProg=clipFront?usePreClip:usePrePure;
+            opaqueProg(params);
+            if(solidPreSafe.length)solid.drawSome(gl,solidPreSafe);
+            if(terrSafe.length||r!==1){
+              gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
+              if(terrSafe.length)terrain.drawSome(gl,terrSafe);
+              if(r!==1)pond.draw(gl);
+              gl.disable(gl.CULL_FACE);
+            }
+            for(const a of opaque)if(shows(a,r)){opaqueProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
+            if(plantsSafe.length||woodsSafe.length){
+              const cutProg=clipFront?usePreClip:usePreAlpha;
+              cutProg(params);
+              if(plantsSafe.length)plants.drawSome(gl,plantsSafe);
+              if(woodsSafe.length)woods.drawSome(gl,woodsSafe);
+            }
+          }
+        }else{
+          const opaqueProg=bothSides?useFrontCutout:useFrontOpaque;
+          opaqueProg(params);
+          if(solidSafe.length)solid.drawSome(gl,solidSafe);
+          if(solidCross.length)solid.drawSome(gl,solidCross);
+          if(terrSafe.length||terrCross.length||r!==1){
+            gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
+            if(terrSafe.length)terrain.drawSome(gl,terrSafe);
+            if(terrCross.length)terrain.drawSome(gl,terrCross);
+            if(r!==1)pond.draw(gl);
+            gl.disable(gl.CULL_FACE);
+          }
+          for(const a of opaque)if(shows(a,r)){opaqueProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
+          if(plantsSafe.length||plantsCross.length||woodsSafe.length||woodsCross.length){
+            useFrontCutout(params);
+            if(plantsSafe.length)plants.drawSome(gl,plantsSafe);
+            if(plantsCross.length)plants.drawSome(gl,plantsCross);
+            if(woodsSafe.length)woods.drawSome(gl,woodsSafe);
+            if(woodsCross.length)woods.drawSome(gl,woodsCross);
+          }
         }
-        if(farPlan)farSide.drawOpaque(use,params,farPlan,depthOnly);
       };
       gl.colorMask(false,false,false,false);
-      opaqueScene(usePre,true);
+      drawFront(true);
+      if(farPlan)farSide.drawOpaque(params,farPlan,true,bothSides);
       gl.colorMask(true,true,true,true);gl.depthMask(false);gl.depthFunc(gl.EQUAL);
-      opaqueScene(useScene,false);
+      drawFront(false);
+      if(farPlan)farSide.drawOpaque(params,farPlan,false,bothSides);
       gl.depthFunc(gl.LEQUAL);
       useSky(params);drawQuad();
       if(!r){
@@ -324,17 +440,14 @@ function renderer(canvas){
       gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
     }
     if(showFar)farSide.follow(eye,forward,side);
-    if(farWater){
-      // The far side's still water, flipped about its surface.
-      const L=far.waterLevel,flipL=[1,0,0,0,0,-1,0,0,0,0,1,0,0,2*L,0,1],rvp=product(vp,flipL);
+    if(farMirror){
+      all.mirrorMode=3;
+      const {L,rvp,planes,scissor}=farMirror;
       world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},
-        {front:false,far:true,planes:[...farFrustum(rvp),...(far.waterBox?farThroughWater(eye,far.waterBox,L):[])]});
+        {front:false,far:true,planes,scissor});
+    }else if(farWater){
+      all.mirrorMode=0;
     }else if(side===0){
-      // The front's mirror pass is read only where the puddles or the room's mirror show
-      // on screen, so it draws only there. The puddles look up to .025 and .064 of the
-      // screen across and up from where they lie (the largest ripple in sceneFS, 1.31,
-      // times its scale there), the room's mirror straight back; and the reflection is read
-      // between texels, so two more texels of margin round each.
       const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
         :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
       const seen=inside?cover(vp,[glassOfMirror]):cover(vp,puddles);
@@ -343,23 +456,54 @@ function renderer(canvas){
         const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];
         const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);
         const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];
-        // What lies behind the mirror's plane is never drawn in it: under the water, or
-        // beyond the glass in the wall.
         const frontPlanes=[...farFrustum(product(narrow(part),reflection.vp)),inside?[0,0,1,5.53]:[0,1,0,-.002]];
         world(mirror,{...all,...reflection,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:true,far:false,frontPlanes,scissor});
-      }
-    }
-    const planes=showFar?[...farFrustum(vp),...(side===0?farThroughDoor(eye):[])]:null;
-    // From the far side the front shows only through the doorway (lighting.js enter()), so
-    // it is left out while the doorway lies wholly outside the view.
-    const frontShows=side===0||showFront&&!farOutside(farFrustum(vp),[PORTAL.x0-.05,PORTAL.y0-.05,PORTAL.z-.05],[PORTAL.x1+.05,PORTAL.y1+.05,PORTAL.z+.05]);
-    const frontPlanes=[...farFrustum(vp),...(side===1?farThroughDoor(eye):[])];
-    world(main,all,{front:frontShows,far:showFar,planes,frontPlanes});
+      }else all.mirrorMode=0;
+    }else all.mirrorMode=0;
+    const frontPlanes=[...vpFrustum,...(side===1?farThroughDoor(eye):[])];
+    world(main,all,{front:frontShows,far:showFar,planes:mainFarPlanes,frontPlanes});
     bind(null);gl.disable(gl.DEPTH_TEST);
     gl.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
+    // Project porch lantern once on CPU for finishFS halo check.
+    let lampScreen=[0,0,0,0];
+    if(side===0){
+      const lw=vp[3]*lamp[0]+vp[7]*lamp[1]+vp[11]*lamp[2]+vp[15];
+      if(lw>0){
+        const lx=.5+.5*(vp[0]*lamp[0]+vp[4]*lamp[1]+vp[8]*lamp[2]+vp[12])/lw;
+        const ly=.5+.5*(vp[1]*lamp[0]+vp[5]*lamp[1]+vp[9]*lamp[2]+vp[13])/lw;
+        if(lx>-.35&&lx<1.35&&ly>-.35&&ly<1.35)lampScreen=[lx,ly,lw,1];
+      }
+    }
+    const postParams={...all,depthMap:main.depth,halfDepth:halfDepth.color,aoVol:aoVol.color,aoVolBlur:aoVolBlur.color,
+      halfPixel:[1/halfDepth.w,1/halfDepth.h],halfMax:[halfDepth.w-1,halfDepth.h-1],lampScreen};
+    bind(halfDepth);useHalfDepth(postParams);drawQuad();
+    bind(aoVol);
+    // Split half-res AO (.a) and volumetric airLight (.rgb) into two ultra-lean passes
+    // so each runs at full GPU warp occupancy, and scissor volumetrics to the doorway on far side.
+    gl.colorMask(false,false,false,true);
+    useAoOnly(postParams);drawQuad();
+    if(side===0||portalActive){
+      gl.colorMask(true,true,true,false);
+      if(side===1&&portalActive){
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        const dc=cover(vp,[doorQuad]);
+        if(dc){
+          const padX=4/aoVol.w,padY=4/aoVol.h;
+          const x0=floor(max(0,dc[0]-padX)*aoVol.w),y0=floor(max(0,dc[1]-padY)*aoVol.h);
+          const x1=Math.ceil(min(1,dc[2]+padX)*aoVol.w),y1=Math.ceil(min(1,dc[3]+padY)*aoVol.h);
+          gl.enable(gl.SCISSOR_TEST);gl.scissor(x0,y0,x1-x0,y1-y0);
+          useVolOnly(postParams);drawQuad();
+          gl.disable(gl.SCISSOR_TEST);
+        }
+      }else{
+        useVolOnly(postParams);drawQuad();
+      }
+    }
+    gl.colorMask(true,true,true,true);
+    bind(aoVolBlur);useAoVolBlur(postParams);drawQuad();
     bind(next);
     let settle=sample===0?0:frozen?-sample/(sample+1):min(.795,sample/(sample+1));
-    useFinish({...all,frame:main.color,depthMap:main.depth,history:prev.color,previous:previous||vp,settle});drawQuad();
+    useFinish({...postParams,frame:main.color,history:prev.color,previous:previous||vp,settle});drawQuad();
     bind(null);useDisplay({resolved:next.color,scar:scene.scar});drawQuad();
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     if(side===0){

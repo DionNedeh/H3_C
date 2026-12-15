@@ -60,13 +60,16 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       // The far side's own surfaces (PLAN-FAR-SIDE.md 6.3).
       CHAR=26, LAMP=27, ICE=28, PLASTER=29, SLATE=30,
       BROCADE=36, ENAMEL=37, GARNET=38;
+let closedDepth=0;
 class Stream {
   constructor(){
-    this.parts=[];this.count=0;this.offset=0;
+    this.parts=[];this.count=0;this.offset=0;this.cutout=false;this.cullable=true;
     this.page=new Float32Array(12*32768);
   }
   vertex(p,n,u,v,c,m){
     if(this.offset===this.page.length){ this.parts.push(this.page);this.page=new Float32Array(this.offset);this.offset=0 }
+    if(m>=13&&m<=16)this.cutout=true;
+    if(!closedDepth)this.cullable=false;
     let a=this.page, i=this.offset;
     a[i]=p[0];a[i+1]=p[1];a[i+2]=p[2];a[i+3]=n[0];a[i+4]=n[1];a[i+5]=n[2];
     a[i+6]=u;a[i+7]=v;a[i+8]=c[0];a[i+9]=c[1];a[i+10]=c[2];a[i+11]=m;
@@ -208,6 +211,56 @@ class Stream {
     }
     return out;
   }
+  // Returns [safe, cross] stretches grouped into 3 coarse distance buckets (near/mid/far)
+  // while preserving buffer order inside each bucket so runs merge into few draw calls
+  // and close occluders populate Hi-Z before distant geometry.
+  visibleFrontToBack(planes,eye,axis=-1,minVal=-Infinity,gap=4096){
+    if(!planes||!this.groups)return [[0,this.count],[]];
+    const sb=[[],[],[]],cb=[[],[],[]];
+    const take=(out,c)=>{
+      const n=out.length;
+      if(n&&c.first-(out[n-2]+out[n-1])<=gap)out[n-1]=c.first+c.count-out[n-2];
+      else out.push(c.first,c.count);
+    };
+    const add=(buckets,c)=>{
+      const d=farBoxDistance(eye,c.lo,c.hi);
+      take(buckets[d<8?0:d<20?1:2],c);
+    };
+    for(let i=0;i<this.groups.length;i++){
+      const g=this.groups[i];
+      if(farOutside(planes,g.lo,g.hi))continue;
+      if(farInside(planes,g.lo,g.hi)&&(axis<0||g.lo[axis]>=minVal)){
+        add(sb,g);continue;
+      }
+      const kids=g.kids;
+      for(let j=0;j<kids.length;j++){
+        const c=kids[j];
+        if(farOutside(planes,c.lo,c.hi))continue;
+        add(axis<0||c.lo[axis]>=minVal?sb:cb,c);
+      }
+    }
+    return [[...sb[0],...sb[1],...sb[2]],axis<0?[]:[...cb[0],...cb[1],...cb[2]]];
+  }
+  // Splits visible stretches into [safe, cross] about a clip plane p[axis] >= minVal:
+  // safe runs lie strictly on the kept side and need no per-fragment plane discard.
+  visibleSplit(planes,axis,minVal,gap=4096){
+    if(!planes||!this.groups)return [[],[0,this.count]];
+    const safe=[],cross=[];
+    const take=(out,c)=>{
+      const n=out.length;
+      if(n&&c.first-(out[n-2]+out[n-1])<=gap)out[n-1]=c.first+c.count-out[n-2];
+      else out.push(c.first,c.count);
+    };
+    for(const g of this.groups){
+      if(farOutside(planes,g.lo,g.hi))continue;
+      if(farInside(planes,g.lo,g.hi)&&g.lo[axis]>=minVal){take(safe,g);continue}
+      for(const c of g.kids){
+        if(farOutside(planes,c.lo,c.hi))continue;
+        take(c.lo[axis]>=minVal?safe:cross,c);
+      }
+    }
+    return [safe,cross];
+  }
   // Draws stretches as visible gives them.
   drawSome(gl,list){
     if(!list.length)return;
@@ -256,8 +309,14 @@ class Actor {
 const actors={};
 function V(p,n,u,v,c,m){batch.vertex(p,n,u,v,c,m)}
 function face(a,b,c,d,n,col,m,u=1,v=1,s=0,t=0){
-  V(a,n,s,t,col,m);V(b,n,s+u,t,col,m);V(c,n,s+u,t+v,col,m);
-  V(a,n,s,t,col,m);V(c,n,s+u,t+v,col,m);V(d,n,s,t+v,col,m);
+  const ex=b[0]-a[0],ey=b[1]-a[1],ez=b[2]-a[2],fx=c[0]-a[0],fy=c[1]-a[1],fz=c[2]-a[2];
+  if((ey*fz-ez*fy)*n[0]+(ez*fx-ex*fz)*n[1]+(ex*fy-ey*fx)*n[2]<0){
+    V(a,n,s,t,col,m);V(c,n,s+u,t+v,col,m);V(b,n,s+u,t,col,m);
+    V(a,n,s,t,col,m);V(d,n,s,t+v,col,m);V(c,n,s+u,t+v,col,m);
+  }else{
+    V(a,n,s,t,col,m);V(b,n,s+u,t,col,m);V(c,n,s+u,t+v,col,m);
+    V(a,n,s,t,col,m);V(c,n,s+u,t+v,col,m);V(d,n,s,t+v,col,m);
+  }
 }
 // Boards run with the first axis. The two end faces are cut across the grain.
 function block(p,u,v,w,col,m=WOOD){
@@ -265,12 +324,14 @@ function block(p,u,v,w,col,m=WOOD){
   const A=sub(sub(sub(p,a),b),c),B=add(A,u),C=add(B,v),D=add(A,v);
   const E=add(A,w),F=add(B,w),G=add(C,w),H=add(D,w);
   const x=hypot(...u),y=hypot(...v),z=hypot(...w),s=rnd(0,8),t=rnd(0,8);
+  closedDepth++;
   face(E,F,G,H,norm(w),col,m,x,y,s,t);
   face(A,B,C,D,mul(norm(w),-1),col,m,x,y,s+1,t);
   face(D,C,G,H,norm(v),col,m,x,z,s,t+3);
   face(A,B,F,E,mul(norm(v),-1),col,m,x,z,s,t+2);
   face(A,D,H,E,mul(norm(u),-1),mul(col,.83),m,y,z,s,t+.7);
   face(B,C,G,F,norm(u),mul(col,.83),m,y,z,s,t+.2);
+  closedDepth--;
 }
 function box(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m)}
 function post(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[0,b,0],[a,0,0],[0,0,c],col,m)}
@@ -285,6 +346,8 @@ function tube(a,b,ra,rb,col,mat=BARK,K=7,caps=false,angle=0){
   const u=sub(b,a),l=hypot(...u),d=norm(u);
   const x=norm(cross(d,abs(d[1])<.92?Y:Z)),y=cross(x,d);
   const delta=(ra-rb)/max(.0001,l),s=rnd(0,9),t=rnd(0,9);
+  const isClosed=caps;
+  if(isClosed)closedDepth++;
   let p,q,n;
   for(let i=0;i<=K;i++){
     let f=i*TAU/K+angle,r=add(mul(x,cos(f)),mul(y,sin(f)));
@@ -296,14 +359,16 @@ function tube(a,b,ra,rb,col,mat=BARK,K=7,caps=false,angle=0){
       if(caps){
         let back=mul(d,-1);
         V(a,back,.5,.5,col,mat);V(p,back,0,0,col,mat);V(a1,back,0,1,col,mat);
-        V(b,d,.5,.5,col,mat);V(q,d,0,0,col,mat);V(b1,d,0,1,col,mat);
+        V(b,d,.5,.5,col,mat);V(b1,d,0,1,col,mat);V(q,d,0,0,col,mat);
       }
     }
     p=a1;q=b1;n=n1;
   }
+  if(isClosed)closedDepth--;
 }
 function lump(p,r,col,mat=ROCK,k=9,bands=6,jag=.08){
   let start=rnd(0,6),last;
+  closedDepth++;
   for(let j=0;j<=bands;j++){
     let a=PI*(j/bands-.5),row=[];
     for(let i=0;i<k;i++){
@@ -318,12 +383,13 @@ function lump(p,r,col,mat=ROCK,k=9,bands=6,jag=.08){
       const l=(i+1)%k;
       for(let tri of [[last[i],row[i],last[l]],[last[l],row[i],row[l]]]){
         let normal=norm(cross(sub(tri[1][0],tri[0][0]),sub(tri[2][0],tri[0][0])));
-        if(dot(normal,tri[1][1])<0) normal=mul(normal,-1);
+        if(dot(normal,tri[1][1])<0){normal=mul(normal,-1);tri=[tri[0],tri[2],tri[1]]}
         for(const [q,n] of tri) V(q,norm(lerp(n,normal,min(.94,jag*4))),q[0]+q[1]*.3,q[2]+q[1]*.75,col,mat);
       }
     }
     last=row;
   }
+  closedDepth--;
 }
 function wire(points,r,c,m=IRON,k=5){
   for(let i=1;i<points.length;i++)tube(points[i-1],points[i],r,r,c,m,k);
@@ -358,17 +424,22 @@ function board(a,b,v,w,col,holes=[],m=WOOD){
   });
 }
 // A solid of revolution about the vertical line through o. profile is [[radius, height], ...]
-// from the bottom up; the surface runs once round in k steps.
+// from the bottom up; the surface runs once round in k steps, smooth around the circumference.
 function lathe(o,profile,k,col,m=IRON){
+  const ring=(r,y,a)=>[o[0]+r*cos(a),o[1]+y,o[2]+r*sin(a)];
+  closedDepth++;
   for(let j=1;j<profile.length;j++){
     const [r0,y0]=profile[j-1],[r1,y1]=profile[j],slope=[y1-y0,r0-r1];
+    const n=a=>norm([slope[0]*cos(a),slope[1],slope[0]*sin(a)]);
     for(let i=0;i<k;i++){
-      const ring=(r,y,a)=>[o[0]+r*cos(a),o[1]+y,o[2]+r*sin(a)];
-      const n=a=>norm([slope[0]*cos(a),slope[1],slope[0]*sin(a)]);
-      const a0=i/k*TAU,a1=(i+1)/k*TAU;
-      face(ring(r0,y0,a0),ring(r0,y0,a1),ring(r1,y1,a1),ring(r1,y1,a0),n((a0+a1)/2),col,m,1/k,1,i/k,j);
+      const a0=i/k*TAU,a1=(i+1)/k*TAU,u0=i/k,u1=(i+1)/k;
+      const p0=ring(r0,y0,a0),p1=ring(r0,y0,a1),p2=ring(r1,y1,a1),p3=ring(r1,y1,a0);
+      const n0=n(a0),n1=n(a1);
+      V(p0,n0,u0,j,col,m);V(p2,n1,u1,j+1,col,m);V(p1,n1,u1,j,col,m);
+      V(p0,n0,u0,j,col,m);V(p3,n0,u0,j+1,col,m);V(p2,n1,u1,j+1,col,m);
     }
   }
+  closedDepth--;
 }
 // A pleated drape hanging from top, a point on its rail. u runs along the rail and n into
 // the room. Its texture u is negative, which marks it as cloth that moves in the draught,

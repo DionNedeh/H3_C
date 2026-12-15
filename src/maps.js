@@ -178,27 +178,51 @@ void main(){
   gl_Position=vec4(uv*2.-1.,0.,1.);
 }`;
 const noiseGLSL=`
-uniform sampler2D randomMap;
+uniform sampler2D randomMap,fbmMap;
 float hash(vec2 q){return fract(52.982*(fract(dot(floor(q),vec2(.06711056,.00583715)))));}
+float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))));}
 vec4 nt(vec2 p){return textureLod(randomMap,(p+.5)/256.,0.);}
 vec4 valueNoise(vec2 p){
   vec2 f=fract(p);
   return nt(floor(p)+f*f*(3.-2.*f));
 }
 float N(vec2 p){return valueNoise(p).x;}
-float fb(vec2 p){return N(p)*.51+N(p*2.074+45.93)*.281+N(p*4.161-81.973)*.145+N(p*8.47+21.31)*.064;}
+// Mipmapped 4-octave FBM in two texture fetches (irrational octave ratio avoids tiling),
+// plus a single-fetch 4-octave FBM for smooth mist and sky gradients.
+float fb(vec2 p){return texture(fbmMap,p*.0625).r*.791+texture(fbmMap,p*.2600625+vec2(-.32,.51)).g*.209;}
+float fb1(vec2 p){return texture(fbmMap,p*.125).b;}
 `;
+const startupNoiseGLSL=`
+uniform sampler2D randomMap;
+vec4 nt(vec2 p){return textureLod(randomMap,(p+.5)/256.,0.);}
+vec4 tile(vec2 p,vec2 period){
+  vec2 f=fract(p*period),i=floor(p*period);f=f*f*(3.-2.*f);
+  return mix(mix(nt(mod(i,period)),nt(mod(i+vec2(1,0),period)),f.x),mix(nt(mod(i+vec2(0,1),period)),nt(mod(i+1.,period)),f.x),f.y);
+}
+`;
+// Bake a seamless 512x512 mipmapped FBM lookup texture once at startup:
+// .r = octaves 1+2 (period 16, 32), .g = decorrelated octaves 3+4 (period 16, 32),
+// .b = 4-octave smooth FBM (period 8, 16, 32, 64), .a = decorrelated smooth noise.
+const fbmBakeFS=`#version 300 es
+precision highp float;
+in vec2 uv;
+out vec4 color;
+`+startupNoiseGLSL+`
+void main(){
+  float o12=tile(uv,vec2(16.)).x*.64475+tile(uv+vec2(.179,.317),vec2(32.)).x*.35525;
+  float o34=tile(uv+vec2(.413,.719),vec2(16.)).y*.69378+tile(uv+vec2(.831,.147),vec2(32.)).y*.30622;
+  float f4=tile(uv,vec2(8.)).z*.51+tile(uv+vec2(.21,.63),vec2(16.)).z*.281
+          +tile(uv+vec2(.57,.19),vec2(32.)).z*.145+tile(uv+vec2(.89,.41),vec2(64.)).z*.064;
+  float s=tile(uv,vec2(16.)).w;
+  color=vec4(o12,o34,f4,s);
+}`;
 // Generate seamless relief and pigment maps once at startup.
 const surfaceFS=`#version 300 es
 precision highp float;
 in vec2 uv;
 uniform int layer;
 out vec4 color;
-`+noiseGLSL+`
-vec4 tile(vec2 p,vec2 period){
-  vec2 f=fract(p*period),i=floor(p*period);f=f*f*(3.-2.*f);
-  return mix(mix(nt(mod(i,period)),nt(mod(i+vec2(1,0),period)),f.x),mix(nt(mod(i+vec2(0,1),period)),nt(mod(i+1.,period)),f.x),f.y);
-}
+`+startupNoiseGLSL+`
 vec4 field(vec2 p,float k){return tile(p,vec2(k));}
 void main(){
   vec2 p=uv;
@@ -240,4 +264,22 @@ void main(){
     if(layer==2)color=vec4(l-crack*.084,l*.9-crack*.152,rough,1.);
     else color=vec4(l*.91+bump*(pebbles-.32)*.574,l*.774+.284*bump,rough,1.);
   }
+}`;
+// Convert raw relief layer (r=albedo, g=height, b=rough) into normal-derivative packed
+// layer (r=albedo, g=encoded dH/du, b=rough, a=encoded dH/dv) via a seamless 3x3 Sobel filter.
+const normalBakeFS=`#version 300 es
+precision highp float;
+in vec2 uv;
+uniform sampler2D rawLayer;
+out vec4 color;
+void main(){
+  const float t=1./1024.;
+  vec4 c=texture(rawLayer,uv);
+  float tl=texture(rawLayer,uv+vec2(-t,-t)).g,tc=texture(rawLayer,uv+vec2(0.,-t)).g,tr=texture(rawLayer,uv+vec2(t,-t)).g;
+  float ml=texture(rawLayer,uv+vec2(-t,0.)).g,mr=texture(rawLayer,uv+vec2(t,0.)).g;
+  float bl=texture(rawLayer,uv+vec2(-t,t)).g,bc=texture(rawLayer,uv+vec2(0.,t)).g,br=texture(rawLayer,uv+vec2(t,t)).g;
+  // Average difference across 2 texels, packed with scale 2.5 into [0,1] (unpack: (x-.5)*.8).
+  float du=((tr+2.*mr+br)-(tl+2.*ml+bl))*.25;
+  float dv=((bl+2.*bc+br)-(tl+2.*tc+tr))*.25;
+  color=vec4(c.r,clamp(.5+du*1.25,0.,1.),c.b,clamp(.5+dv*1.25,0.,1.));
 }`;
