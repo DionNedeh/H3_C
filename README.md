@@ -2,11 +2,13 @@
 
 *A Voelori horror experience*
 
+**[Play The Walls Grew Eyes in your browser](https://dionnedeh.github.io/H3_C/)**
+
 Follow the bats up the rain-soaked trail. Someone is watching from the left window. Once you step inside, the front door slams shut. Watch the boards above the mirror.
 
 One eye opens. Then another. When the room goes quiet, follow the cold light to the barred door. Beyond it, the rain has stopped and the cabin has burned to the ground. Paths lead to a broken spire in a ring of standing stones, a black lake with a boathouse, an empty village with every window lit, a birch wood above a ravine, and a railway halt where no train comes.
 
-**Flashing imagery warning** — The opening screen waits for you to choose **Enter without flashes** or **Enter with flashes**. Two brief red and monochrome flashes occur with flashes on. Lanterns and firelight flicker in both modes. The system reduced-motion preference and [`?noflash`](index.html?noflash) keep both red flashes off. The sound cues and door timing stay the same.
+**Flashing imagery warning** — The opening screen waits for you to choose **Enter without flashes** or **Enter with flashes**. Two brief red and monochrome flashes occur with flashes on. Lanterns and firelight flicker in both modes. The system reduced-motion preference and the [no-flash link](https://dionnedeh.github.io/H3_C/?noflash) keep both red flashes off. The sound cues and door timing stay the same.
 
 Everything in the scene is generated in code when the page loads: the geometry, textures, foliage, rain and the ambient sound. There are no 3D models, image textures, audio files or libraries. The whole thing ships as one self-contained `index.html`.
 

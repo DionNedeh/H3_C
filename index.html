@@ -43,6 +43,8 @@ h1 i{display:block;font-weight:400;color:#e6c69d}
 #opening,#prompt,#hint,#mark{position:fixed;pointer-events:none;color:#f3e6ce;text-shadow:0 1px 5px #000,0 0 12px #000;font-family:Georgia,serif}
 #opening{opacity:0;left:6vw;bottom:8vh;width:88vw;font-size:clamp(14px,1.1vw,19px);letter-spacing:.06em}
 .arrive #opening{animation:title 8s both}
+/* Give messages priority without using up the remaining time on the opening tip. */
+#hint:not([hidden]) ~ #opening,#prompt:not([hidden]) ~ #opening{visibility:hidden;animation-play-state:paused}
 @keyframes title{0%,100%{opacity:0}16%,68%{opacity:1}}
 .clean #opening,.clean #prompt,.clean #mark,.clean #hint,.clean #touchControls{display:none}
 @media(prefers-reduced-motion:reduce){.arrive #opening{animation-timing-function:steps(1,end)}}
@@ -69,7 +71,6 @@ kbd{display:inline-block;border:1px solid #dbbc97a6;border-radius:3px;padding:0 
 </head>
 <body>
 <canvas id="night" tabindex="-1" aria-label="The cabin at night. Click to look around with the mouse and press Escape to let go. Use WASD to walk, press E or click to reach for what is in front of you, and press H for controls."></canvas>
-<div id="opening"><span class="keyboard">Click to look &nbsp; · &nbsp; WASD to walk &nbsp; · &nbsp; M for sound &nbsp; · &nbsp; H for controls</span><span class="touch">Drag the circle to walk · Swipe to look · Tap to interact</span></div>
 <div id="touchControls" hidden>
   <div id="stride" aria-hidden="true"><i></i></div>
   <button id="audioSwitch" aria-pressed="false">Sound off</button>
@@ -77,6 +78,7 @@ kbd{display:inline-block;border:1px solid #dbbc97a6;border-radius:3px;padding:0 
 <div id="mark" hidden></div>
 <div id="prompt" hidden><kbd>E</kbd><span></span></div>
 <div id="hint" hidden></div>
+<div id="opening"><span class="keyboard">Click to look &nbsp; · &nbsp; WASD to walk &nbsp; · &nbsp; M for sound &nbsp; · &nbsp; H for controls</span><span class="touch">Drag the circle to walk · Swipe to look · Tap to interact</span></div>
 <div id="help" hidden>Click to look &nbsp;·&nbsp; Esc to let go &nbsp;·&nbsp; W A S D to walk &nbsp;·&nbsp; Shift to hurry &nbsp;·&nbsp; Wheel to zoom<br><span id="viewKeys" hidden>1 – 9 Views &nbsp;·&nbsp; </span>E or click Inspect &nbsp;·&nbsp; M Sound &nbsp;·&nbsp; P Pause &nbsp;·&nbsp; F Fullscreen &nbsp;·&nbsp; I Hide interface &nbsp;·&nbsp; H Hide controls</div>
 <main id="threshold">
   <section aria-labelledby="title" aria-describedby="warning">
