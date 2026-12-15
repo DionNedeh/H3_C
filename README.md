@@ -49,7 +49,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 - **Rain:** 18,200 instanced streaks in a single draw call, with 185 slower drips falling from the porch eave. The rain is depth-tested against the scene and lit by the lantern.
 - **Wind:** pine needles, grass and low plants sway.
 - **Image quality:** HDR render targets where the browser supports float colour buffers, and temporal accumulation with sub-pixel jitter for anti-aliasing. Resolution adapts automatically: it steps down if frames run slow and back up when there's headroom.
-- **Sound:** synthesised with the Web Audio API from filtered noise, low resonant tones and randomised, stereo-panned water drips. There are no recordings.
+- **Sound:** synthesised with the Web Audio API from filtered noise, low resonant tones and randomised, stereo-panned water drips. The rain dulls under the porch roof and inside the cabin, and footsteps change with the ground underfoot. There are no recordings.
 - **Deterministic:** a seeded random-number generator builds the same forest on every load.
 
 ## Project structure
@@ -67,7 +67,7 @@ Options can be combined, for example `index.html?view=3&still&samples=32`. Still
 | `src/lighting.js` | GLSL shaders for surface shading, shadows, sky, mist and the final composite. |
 | `src/rain.js` | Rain and porch-drip shaders. |
 | `src/render.js` | The WebGL 2 renderer: render targets, shadow and reflection passes, temporal accumulation and rain. |
-| `src/sound.js` | The synthesised ambience. |
+| `src/sound.js` | The synthesised ambience: zone-filtered rain, interior room tone and footsteps. |
 | `src/main.js` | Preset views, input, walking, pause, adaptive resolution and the frame loop. |
 | `src/assemble.mjs` | The build script that produces `index.html`. |
 
