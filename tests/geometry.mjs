@@ -84,7 +84,8 @@ function check(){
   for(const [count,unique] of [[1539,false],[65535,true],[65538,false],[65538,true]]){
     const buffers=[],calls=[];
     const gl={
-      ARRAY_BUFFER:0,ELEMENT_ARRAY_BUFFER:1,UNSIGNED_SHORT:2,UNSIGNED_INT:4,
+      ARRAY_BUFFER:0,ELEMENT_ARRAY_BUFFER:1,UNSIGNED_SHORT:2,UNSIGNED_INT:4,TRIANGLES:5,
+      getExtension(){return null},
       createVertexArray(){},createBuffer(){},bindVertexArray(){},bindBuffer(){},
       vertexAttribPointer(){},enableVertexAttribArray(){},
       bufferData(target,data){buffers[target]=data.slice()},
@@ -105,13 +106,49 @@ function check(){
       const off=buffers[1][i]*12;
       for(let k=0;k<12;k++)assert.equal(buffers[0][off+k],raw[i*12+k]);
     }
-    s.draw(gl);s.drawSome(gl,[6,12]);s.drawInstances(gl,4);
+    const fallback=rangeDrawer(gl);
+    s.draw(gl);fallback(s,[6,12]);s.drawInstances(gl,4);
     assert.deepEqual(calls,[[count,stride,0],[12,stride,6*stride],[count,stride,0,4]]);
+    // Depth runs are not necessarily sorted. The optional fast path
+    // must submit precisely the same faces, even after scratch growth.
+    const runs=Array.from({length:40},(_,i)=>[(39-i)*9,6]).flat();
+    calls.length=0;
+    fallback(s,runs);
+    const batched=[];
+    gl.getExtension=name=>{
+      assert.equal(name,'WEBGL_multi_draw');
+      return {multiDrawElementsWEBGL(mode,counts,i,type,offsets,j,n){
+        assert.equal(mode,gl.TRIANGLES);
+        for(let k=0;k<n;k++)batched.push([counts[i+k],type,offsets[j+k]]);
+      }};
+    };
+    const draw=rangeDrawer(gl);
+    draw(s,[]);draw(s,runs);draw(s,runs.slice(0,4));
+    assert.deepEqual(batched,[...calls,...calls.slice(0,2)]);
+    assert.equal(calls.length,40);
     const planes=farFrustum(perspective(.93,1));
     assert(a.visible(planes));
     assert(!a.visible(planes,translation([10,0,0])));
     assert(!a.visible(planes,rotation(1,PI)));
     assert(a.visible(planes,product(translation([0,0,-5]),rotation(1,PI))));
+  }
+
+  // One program's cached state cannot suppress another's upload, nor
+  // miss an in-place update in a reused light list or actor transform.
+  {
+    const a={},b={},values=new Float32Array(48);
+    assert(uniformChanged(a,values));
+    assert(!uniformChanged(a,values.slice()));
+    assert(uniformChanged(b,values));
+    values[47]=.123;
+    assert(uniformChanged(a,values));
+    assert(!uniformChanged(a,values));
+    assert(uniformChanged(b,values));
+    const scalar={};
+    assert(uniformChanged(scalar,0));
+    assert(!uniformChanged(scalar,0));
+    assert(uniformChanged(scalar,1));
+    assert(uniformChanged(scalar,0));
   }
 
   // A single crossing must never be swallowed by an unclipped range,
@@ -285,13 +322,24 @@ function check(){
   const kit=farKit([]);
   farPlace(kit,6,1,{y:2,lean:[.6,-.1],scale:[1,1.7,.6],turn:1.4});
   const {rows}=kit.places[0],cell={lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]};
-  includePlacement(cell,{lo:[-1,0,-1],hi:[1,12,1]},rows);
+  const boxes=new Float32Array(6*6);
+  includePlacement(cell,{lo:[-1,0,-1],hi:[1,12,1]},rows,boxes,6);
   for(let axis=0;axis<3;axis++){
     const offset=axis*4,values=[];
     for(const x of [-1,1])for(const y of [0,12])for(const z of [-1,1])
       values.push(rows[offset]*x+rows[offset+1]*y+rows[offset+2]*z+rows[offset+3]);
     assert(abs(cell.lo[axis]-min(...values))<1e-5&&abs(cell.hi[axis]-max(...values))<1e-5);
+    assert(boxes[6+axis]<min(...values)&&boxes[9+axis]>max(...values));
   }
+  // A partially visible cell retains a grazing copy and joins only
+  // consecutive instance rows, including the end of the preceding cell.
+  const runs=[0,1],edge=[[1,0,0,-cell.hi[0]]];
+  boxes.set([9,0,0,10,1,1],12);
+  boxes.set([-4,0,0,-3,1,1],18);
+  boxes.set([10,0,0,11,1,1],24);
+  visibleInstances(runs,1,4,edge,boxes);
+  visibleInstances(runs,5,1,edge,null);
+  assert.deepEqual(runs,[0,3,4,2]);
 }
 // Load the same definitions as the game, omitting startup and the DOM.
 const definitions=scripts.filter(script=>script.startsWith('\n// ')&&

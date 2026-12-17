@@ -107,7 +107,7 @@ function farPlace(kit,x,z,{y,turn=0,scale=1,lean=[0,0]}={}){
 }
 // Transform a local box through the instance's actual tilt and scale once
 // at build time. A leaning crown can exceed the trunk's horizontal reach.
-function includePlacement(cell,{lo,hi},rows){
+function includePlacement(cell,{lo,hi},rows,boxes=null,offset=0){
   for(let i=0;i<3;i++){
     let low=rows[i*4+3],high=low;
     for(let j=0;j<3;j++){
@@ -117,6 +117,12 @@ function includePlacement(cell,{lo,hi},rows){
     }
     cell.lo[i]=min(cell.lo[i],low);
     cell.hi[i]=max(cell.hi[i],high);
+    if(boxes){
+      // Round outwards before storing a box as floats. The large cell
+      // above stays unchanged because it also decides the level of detail.
+      boxes[offset+i]=low-.003;
+      boxes[offset+3+i]=high+.003;
+    }
   }
 }
 // A steady lamp. The 12 nearest to the eye light the scene; gain may change later.
@@ -496,11 +502,28 @@ function farThroughWater(eye,[x0,x1,z0,z1],y){
   return planes;
 }
 function farOutside(planes,lo,hi){
+  return farBoxOutside(planes,lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
+}
+function farBoxOutside(planes,x0,y0,z0,x1,y1,z1){
   for(let i=0;i<planes.length;i++){
     const p=planes[i],a=p[0],b=p[1],c=p[2];
-    if(a*(a>0?hi[0]:lo[0])+b*(b>0?hi[1]:lo[1])+c*(c>0?hi[2]:lo[2])+p[3]<0)return true;
+    if(a*(a>0?x1:x0)+b*(b>0?y1:y0)+c*(c>0?z1:z0)+p[3]<0)return true;
   }
   return false;
+}
+function appendInstances(r,first,count){
+  const last=r.length-2;
+  if(last>=0&&r[last]+r[last+1]===first)r[last+1]+=count;
+  else r.push(first,count);
+}
+// Only descend to individual copies at a cell's visible edge. The parent
+// keeps its original LOD, mirror classification and submission order.
+function visibleInstances(r,first,count,planes,boxes){
+  if(!boxes)return appendInstances(r,first,count);
+  for(let i=first;i<first+count;i++){
+    const j=i*6;
+    if(!farBoxOutside(planes,boxes[j],boxes[j+1],boxes[j+2],boxes[j+3],boxes[j+4],boxes[j+5]))appendInstances(r,i,1);
+  }
 }
 // Whether the box lies wholly inside the planes.
 function farInside(planes,lo,hi){
@@ -522,7 +545,7 @@ function farBoxDistance(p,lo,hi){
 
 // Sets up the far side's drawing in the renderer's context. tools carries the renderer's
 // program(), target(), texture() and its depth-only program.
-function farRenderer(gl,{program,target,texture,useDepth,leaves}){
+function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
   const n=FIELD.n,tex2=gl.TEXTURE_2D;
   const useField=program(fieldVS,farFieldFS),useFieldDepth=program(fieldPreVS,prepassPureFS);
   const useFieldPrePure=program(fieldPreVS,prepassPureFS),useFieldPreMirrorY=program(fieldPreVS,prepassMirrorYFS),useFieldPreClip=program(fieldPreVS,prepassClipFS);
@@ -632,9 +655,22 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     gl.vertexAttribIPointer(2,2,gl.INT,24,offset+16);
     gl.drawElementsInstanced(gl.TRIANGLES,tileCount,gl.UNSIGNED_SHORT,0,count);
   }
-  // Static geometry and glass, tile by tile.
+  // A large tile can contain a whole building. Keep its original order
+  // and material classification, but skip parts outside the view.
   const cells=[...far.tiles.cells.values()],glassCells=[...far.glassTiles.cells.values()];
-  for(const c of [...cells,...glassCells])c.stream.upload(gl);
+  for(const c of cells)if(c.stream.count>12288)c.stream.chunk(6);
+  for(const c of [...cells,...glassCells]){
+    c.full=[0,c.stream.count];
+    c.stream.upload(gl);
+  }
+  function cellRanges(c,planes){
+    if(!c.stream.count)return null;
+    if(!planes)return c.full;
+    if(farOutside(planes,c.lo,c.hi))return null;
+    if(!c.stream.groups||farInside(planes,c.lo,c.hi))return c.full;
+    const ranges=c.stream.visiblePass(planes)[0];
+    return ranges.length?ranges:null;
+  }
   // Kits: each level of detail shares the kit's instance buffer. The copies are sorted by
   // 16 m cell along a Z-order curve, so every square block of cells is one run of the
   // buffer, and a quadtree over the cells finds the largest blocks that lie wholly in view
@@ -650,12 +686,14 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       byCell.get(key).list.push(pl);
     }
     const data=new Float32Array(max(1,kit.places.length)*12);
+    const boxes=kit.boxes=kit.places.length>byCell.size?new Float32Array(kit.places.length*6):null;
     let k=0,nodes=[];
     for(const {key,list} of [...byCell.values()].sort((a,b)=>a.key-b.key)){
       const cell={key,first:k,count:list.length,lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity],kids:null};
       for(const pl of list){
-        data.set(pl.rows,k*12);k++;
-        includePlacement(cell,kit.bounds,pl.rows);
+        data.set(pl.rows,k*12);
+        includePlacement(cell,kit.bounds,pl.rows,boxes,k*6);
+        k++;
       }
       nodes.push(cell);
     }
@@ -673,6 +711,9 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     }
     kit.root=nodes[0]||null;
     kit.data=data;
+    // All transforms now live in buffer order. Release the construction
+    // objects and their individual 12-float arrays.
+    kit.places.length=0;
     kit.instances=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
     for(const lod of kit.lods){
@@ -681,6 +722,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       for(let i=0;i<3;i++){
         gl.enableVertexAttribArray(4+i);gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,i*16);gl.vertexAttribDivisor(4+i,1);
       }
+      lod.rowBuffer=kit.instances;lod.rowFirst=0;
       gl.bindVertexArray(null);
     }
   }
@@ -693,8 +735,14 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   gl.bindBuffer(gl.ARRAY_BUFFER,gather.buffer);gl.bufferData(gl.ARRAY_BUFFER,gather.size,gl.STREAM_DRAW);
   function drawRun(kit,li,buffer,first,count){
     const lod=kit.lods[li];
-    gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-    for(let i=0;i<3;i++)gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,first*48+i*16);
+    gl.bindVertexArray(lod.stream.vao);
+    // The VAO remembers both the buffer and offset of each row. Depth
+    // and colour usually consume the very same instance run.
+    if(lod.rowBuffer!==buffer||lod.rowFirst!==first){
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      for(let i=0;i<3;i++)gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,first*48+i*16);
+      lod.rowBuffer=buffer;lod.rowFirst=first;
+    }
     lod.stream.drawInstances(gl,count);
   }
   // The kits' draws for one pass, each [kit, level, buffer, first, count, crossMirror].
@@ -706,7 +754,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       if((shadow&&!kit.shadow)||!root)continue;
       const lods=kit.lods;
       // Fast path for single-cell kits (many unique buildings/props): one box test, no runs.
-      if(!root.kids){
+      if(!root.kids&&!kit.boxes){
         if(planes&&farOutside(planes,root.lo,root.hi))continue;
         const l=lodAt(lods,farBoxDistance(eye,root.lo,root.hi));
         if(l<0||!lods[l].stream.count)continue;
@@ -717,16 +765,15 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       (function visit(n){
         if(planes&&farOutside(planes,n.lo,n.hi))return;
         const l=lodAt(lods,farBoxDistance(eye,n.lo,n.hi));
+        if(l<0)return; // Even the nearest point of this subtree is out of range.
         const allSafe=mirrorY===null||n.lo[1]>=mirrorY;
-        if(n.kids&&!(l===lodAt(lods,farBoxFarthest(eye,n.lo,n.hi))&&(!planes||farInside(planes,n.lo,n.hi))&&allSafe)){
+        const partial=planes&&n.count>1&&!farInside(planes,n.lo,n.hi);
+        if(n.kids&&(partial||!allSafe||l!==lodAt(lods,farBoxFarthest(eye,n.lo,n.hi)))){
           const kids=n.kids;
           for(let c=0;c<kids.length;c++)visit(kids[c]);
           return;
         }
-        if(l<0)return;
-        const r=(allSafe?runsSafe:runsCross)[l],last=r.length-2;
-        if(last>=0&&r[last]+r[last+1]===n.first)r[last+1]+=n.count;
-        else r.push(n.first,n.count);
+        visibleInstances((allSafe?runsSafe:runsCross)[l],n.first,n.count,planes,partial?kit.boxes:null);
       })(root);
       const emit=(runs,cross)=>{
         for(let l=0;l<runs.length;l++){
@@ -748,20 +795,31 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       gather.size=max(gather.size,bytes*2);gather.at=0;
       gl.bufferData(gl.ARRAY_BUFFER,gather.size,gl.STREAM_DRAW);
     }
+    // Stage all disjoint runs in order and upload once per pass.
+    if(gather.rows.byteLength<bytes)gather.rows=new Float32Array(max(bytes/4,gather.rows.length*2));
+    let offset=0;
     for(const [d,r] of gathered){
-      const kit=d[0],total=d[4];
-      if(gather.rows.length<total*12)gather.rows=new Float32Array(total*24);
-      for(let i=0,k=0;i<r.length;k+=r[i+1]*12,i+=2)gather.rows.set(kit.data.subarray(r[i]*12,(r[i]+r[i+1])*12),k);
-      gl.bufferSubData(gl.ARRAY_BUFFER,gather.at,gather.rows.subarray(0,total*12));
-      d[3]=gather.at/48;gather.at+=total*48;
+      d[3]=gather.at/48+offset/12;
+      for(let i=0;i<r.length;i+=2){
+        gather.rows.set(d[0].data.subarray(r[i]*12,(r[i]+r[i+1])*12),offset);
+        offset+=r[i+1]*12;
+      }
     }
+    gl.bufferSubData(gl.ARRAY_BUFFER,gather.at,gather.rows,0,offset);
+    gather.at+=bytes;
     return draws;
   }
   function drawKits(eye,planes,shadow=false){
     for(const d of kitDraws(eye,planes,shadow))drawRun(...d);
   }
   function drawCells(list,planes){
-    for(const c of list)if(c.stream.count&&!(planes&&farOutside(planes,c.lo,c.hi)))c.stream.draw(gl);
+    for(const c of list){
+      const ranges=cellRanges(c,planes);
+      if(ranges)drawSome(c.stream,ranges);
+    }
+  }
+  function drawPlanned(list){
+    for(let i=0;i<list.length;i+=2)drawSome(list[i],list[i+1]);
   }
   const farActors=Object.values(actors).filter(a=>a.region===1);
   for(const a of farActors)a.upload(gl);
@@ -794,13 +852,14 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   const bounds=[FIELD.x0-FIELD.step*.5,FIELD.z0-FIELD.step*.5,1/(n*FIELD.step),1/(n*FIELD.step)];
   const unlit={farMoon,farAirCount:0,'farAirPos[0]':airPos,'farAirColor[0]':airColor};
   function uniforms(eye,forward,planes,mirrorPlanes){
-    const inAny=(lo,hi)=>!planes||!farOutside(planes,lo,hi)||(mirrorPlanes&&!farOutside(mirrorPlanes,lo,hi));
+    const inAny=(x0,y0,z0,x1,y1,z1)=>!planes||!farBoxOutside(planes,x0,y0,z0,x1,y1,z1)||
+      (mirrorPlanes&&!farBoxOutside(mirrorPlanes,x0,y0,z0,x1,y1,z1));
     const lights=[];
     for(let i=0;i<far.lights.length;i++){
       const l=far.lights[i];
       if(l.gain<=0)continue;
       const r=l.radius,p=l.p;
-      if(!inAny([p[0]-r,p[1]-r,p[2]-r],[p[0]+r,p[1]+r,p[2]+r]))continue;
+      if(!inAny(p[0]-r,p[1]-r,p[2]-r,p[0]+r,p[1]+r,p[2]+r))continue;
       const dx=p[0]-eye[0],dy=p[1]-eye[1],dz=p[2]-eye[2];
       // On a long street the nearest dozen can all be behind us or
       // inside houses. Favour strong pools of light in the view, but
@@ -830,7 +889,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     const rooms=[];
     for(let i=0;i<far.rooms.length;i++){
       const r=far.rooms[i];
-      if(!inAny(r.lo,r.hi))continue;
+      if(!inAny(...r.lo,...r.hi))continue;
       rooms.push([farBoxDistance(eye,r.lo,r.hi),r]);
     }
     rooms.sort((a,b)=>a[0]-b[0]);
@@ -857,11 +916,12 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     }else{tilesSafe=tileRun(rawTiles);tilesCross=[0,0]}
     const opSafeCull=[],opSafeOpen=[],opCrossCull=[],opCrossOpen=[],cutSafe=[],cutCross=[];
     for(const c of cells){
-      if(!c.stream.count||(planes&&farOutside(planes,c.lo,c.hi)))continue;
+      const ranges=cellRanges(c,planes);
+      if(!ranges)continue;
       const cross=mirrorY!==null&&c.lo[1]<mirrorY;
-      if(c.stream.cutout)(cross?cutCross:cutSafe).push(c);
-      else if(cross)(c.stream.cullable?opCrossCull:opCrossOpen).push(c);
-      else (c.stream.cullable?opSafeCull:opSafeOpen).push(c);
+      if(c.stream.cutout)(cross?cutCross:cutSafe).push(c.stream,ranges);
+      else if(cross)(c.stream.cullable?opCrossCull:opCrossOpen).push(c.stream,ranges);
+      else (c.stream.cullable?opSafeCull:opSafeOpen).push(c.stream,ranges);
     }
     const kOpSafeCull=[],kOpSafeOpen=[],kOpCrossCull=[],kOpCrossOpen=[],kCutSafe=[],kCutCross=[];
     for(const d of kitDraws(params.eye,planes,false,mirrorY)){
@@ -895,11 +955,11 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       prog(p);
       if(cullCells.length||cullKits.length){
         gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
-        for(const c of cullCells)c.stream.draw(gl);
+        drawPlanned(cullCells);
         for(const d of cullKits)drawRun(...d);
         gl.disable(gl.CULL_FACE);
       }
-      for(const c of openCells)c.stream.draw(gl);
+      drawPlanned(openCells);
       for(const d of openKits)drawRun(...d);
     };
     if(depthOnly){
@@ -914,21 +974,21 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
         opProg(p);
         if(plan.opSafeCull.length||plan.opCrossCull.length||plan.kOpSafeCull.length||plan.kOpCrossCull.length){
           gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
-          for(const c of plan.opSafeCull)c.stream.draw(gl);
-          for(const c of plan.opCrossCull)c.stream.draw(gl);
+          drawPlanned(plan.opSafeCull);
+          drawPlanned(plan.opCrossCull);
           for(const d of plan.kOpSafeCull)drawRun(...d);
           for(const d of plan.kOpCrossCull)drawRun(...d);
           gl.disable(gl.CULL_FACE);
         }
-        for(const c of plan.opSafeOpen)c.stream.draw(gl);
-        for(const c of plan.opCrossOpen)c.stream.draw(gl);
+        drawPlanned(plan.opSafeOpen);
+        drawPlanned(plan.opCrossOpen);
         for(const d of plan.kOpSafeOpen)drawRun(...d);
         for(const d of plan.kOpCrossOpen)drawRun(...d);
       }
       if(plan.cutSafe.length||plan.cutCross.length||plan.kCutSafe.length||plan.kCutCross.length){
         useFarCutout(p);
-        for(const c of plan.cutSafe)c.stream.draw(gl);
-        for(const c of plan.cutCross)c.stream.draw(gl);
+        drawPlanned(plan.cutSafe);
+        drawPlanned(plan.cutCross);
         for(const d of plan.kCutSafe)drawRun(...d);
         for(const d of plan.kCutCross)drawRun(...d);
       }

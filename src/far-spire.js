@@ -336,55 +336,75 @@ function spireAshlar(k,a,side,y0,y1,ops,tone){
     y=c1;
   }
 }
-// The cracked dial faces the ruin. Its hands are fixed, like the air on this
-// side of the door. Reuse only the round part of the cabin's clock painting.
+// Centre the dial in the narrow bay between the splayed buttresses.
+// Their inner cheeks are closer together at the wall than at the bezel.
+const spireClock={height:5.34,depth:2.65,radius:.56};
 function spireDial(F){
-  const T=spireTone,p=spireFace(2,2.545,0,F+4.72),brass=tint(0xb89155),stone=tint(0x827e77);
+  const {height,depth,radius}=spireClock;
+  const T=spireTone,p=spireFace(2,depth,0,F+height),brass=tint(0xb89155),stone=tint(0x827e77);
   const Q=(x,y,z)=>add(p,[x,y,z]);
   const on=(r,a,z)=>Q(r*sin(a),r*cos(a),z);
-  tube(Q(0,0,-.19),Q(0,0,-.01),.94,.87,T.core,SLATE,24,true);
+  tube(Q(0,0,-.31),Q(0,0,-.01),.48,.532,T.core,SLATE,24,true);
+  // Only the round part of the cabin's clock painting.
   const ivory=tint(0xe1d6bb);
   for(let j=0;j<36;j++){
     const a=j*TAU/36,b=(j+1)*TAU/36;
     V(p,Z,.75,.25,ivory,PAPER);
-    for(const f of [b,a])V(on(.77,f,0),Z,.75+.226*sin(f),.25-.226*cos(f),ivory,PAPER);
+    for(const f of [b,a])V(on(.459,f,0),Z,.75+.226*sin(f),.25-.226*cos(f),ivory,PAPER);
     if(j%3)continue;
     const a0=a+.009,a1=a+PI/6-.009;
-    const arc=[on(.765,a0,-.025),on(.765,a1,-.025),on(.956,a1,-.025),on(.956,a0,-.025)];
-    spireSlab(arc,Z,rnd(.063,.097),mul(stone,rnd(.65,1.1)));
-    const pin=on(.84,(a0+a1)*.5,.035);
-    tube(pin,at(pin,Z,.066),.047,.019,brass,BRASS,6,true);
+    const arc=[on(.458,a0,-.025),on(.458,a1,-.025),on(radius,a1,-.025),on(radius,a0,-.025)];
+    spireSlab(arc,Z,rnd(.05,.062),mul(stone,rnd(.65,1.1)));
+    const pin=on(.493,(a0+a1)*.5,.021);
+    tube(pin,at(pin,Z,.042),.028,.012,brass,BRASS,6,true);
   }
-  for(const r of [.748,.916]){
-    const points=Array.from({length:37},(_,j)=>on(r,j*TAU/36,r>.8?.069:.023));
-    wire(points,.019,brass,BRASS,5);
+  for(const [r,z] of [[.447,.017],[.537,.034]]){
+    const points=Array.from({length:37},(_,j)=>on(r,j*TAU/36,z));
+    wire(points,.013,brass,BRASS,5);
   }
-  for(const [a,L,z] of [[-1.05,.47,.046],[1.08,.659,.072]]){
-    beam(on(-.156,a,z),on(L,a,z),.024,.042,T.iron,IRON,Z);
+  for(const [a,L,z] of [[-1.05,.28,.028],[1.08,.394,.049]]){
+    beam(on(-.092,a,z),on(L,a,z),.015,.025,T.iron,IRON,Z);
     const c=on(L*.76,a,z);
-    const fin=at(c,[cos(a),sin(-a),0],.056);
-    spireSlab([on(L*.51,a,z),fin,on(L,a,z),at(c,sub(c,fin),1)],Z,.012,T.iron,IRON);
+    const fin=at(c,[cos(a),sin(-a),0],.034);
+    spireSlab([on(L*.51,a,z),fin,on(L,a,z),at(c,sub(c,fin),1)],Z,.008,T.iron,IRON);
   }
-  tube(p,Q(0,0,.12),.081,.06,brass,BRASS,10,true);
+  tube(p,Q(0,0,.079),.048,.036,brass,BRASS,10,true);
   // Fracture in the porcelain, forked where it hits the hour ring.
   for(const line of [[[.19,-.72],[.14,-.54],[.02,-.39],[.048,-.29],[-.15,-.18]],
     [[.14,-.54],[.21,-.47],[.37,-.45],[.56,-.49]]])
-    wire(line.map(([x,y])=>Q(x,y,.006)),.008,T.core,IRON,3);
+    wire(line.map(([x,y])=>Q(x*.59,y*.59,.004)),.005,T.core,IRON,3);
   // A hood with a broken trefoil at its peak.
   for(const side of [-1,1]){
-    const points=Array.from({length:12},(_,i)=>Q(side*(1.025-.99*(i/11)**2),i*.122,-.045));
-    wire(points,.071,stone,SLATE,6);
-    tube(points.at(-1),Q(side*.23,1.46,-.044),.079,.046,T.stone,SLATE,6,true);
-    tube(points[0],at(points[0],Y,-.24),.092,.02,stone,SLATE,7);
+    const points=Array.from({length:12},(_,i)=>Q(side*.601*(1-(i/11)**2),i*.082,-.062));
+    wire(points,.036,stone,SLATE,6);
+    tube(points.at(-1),Q(side*.14,.98,-.062),.047,.027,T.stone,SLATE,6,true);
+    tube(points[0],at(points[0],Y,-.16),.051,.013,stone,SLATE,7);
     spireStandard(F,side);
   }
-  lathe(Q(0,1.3,-.05),[[.12,0],[.092,.157],[.133,.21],[.037,.36],[0,.55]],6,T.stone,SLATE);
+  lathe(Q(0,.869,-.062),[[.075,0],[.056,.094],[.08,.126],[.022,.216],[0,.33]],6,T.stone,SLATE);
+  // A projecting hood needs a return to the masonry. Carry its point
+  // through the lower corbel, leaving open air above the lamp.
+  aside(farSeed('spire/dial-trim'),()=>{
+    for(const side of [-1,1]){
+      const a=Q(side*.597,0,-.062);
+      spireStone(a,Q(side*.517,0,-.31),.071,.076,Y,stone);
+      const joint=Q(side*.271,-.551,-.104);
+      wire([Q(side*.38,-.349,-.104),joint,Q(0,-.746,-.104)],.035,stone,SLATE,6);
+      tube(at(joint,Z,-.041),at(joint,Z,.041),.045,.046,brass,BRASS,8,true);
+    }
+    spireStone(Q(0,.895,-.062),Q(0,.895,-.31),.103,.091,Y,stone);
+    spireStone(Q(0,-.714,-.104),Q(0,-.714,-.31),.11,.088,Y,stone);
+    lathe(Q(0,-.939,-.104),[[0,0],[.061,.112],[.046,.156],[.086,.187],[.07,.236]],8,brass,BRASS);
+  });
+  spireSanctuaryLamp(F);
+}
+function spireSanctuaryLamp(F){
   // A sanctuary lamp in a bronze cradle, cantilevered over the arch.
-  const wick=Q(0,-1.39,.61);
-  beam(Q(0,-1.5,-.19),at(wick,Y,-.11),.062,.086,T.iron,IRON);
+  const T=spireTone,brass=tint(0xb89155),wick=spireFace(2,3.155,0,F+3.33);
+  beam(spireFace(2,2.355,0,F+3.22),at(wick,Y,-.11),.062,.086,T.iron,IRON);
   for(const s of [-1,1]){
-    beam(Q(s*.44,-1.22,-.19),at(wick,Y,-.1),.041,.04,T.iron,IRON);
-    const foot=Q(s*.44,-1.22,-.16);
+    beam(spireFace(2,2.355,-s*.44,F+3.5),at(wick,Y,-.1),.041,.04,T.iron,IRON);
+    const foot=spireFace(2,2.385,-s*.44,F+3.5);
     tube(foot,at(foot,Z,.08),.094,.068,brass,BRASS,6,true);
   }
   lathe(at(wick,Y,-.21),[[0,0],[.065,.04],[.048,.094],[.096,.11],[.149,.18],[.139,.208],[0,.202]],8,brass,BRASS);

@@ -11,6 +11,23 @@ function buildWorld(){
   aside(86217,spiderSilk);
   aside(farSeed('far side'),farBuild);
 }
+// Uniforms persist on the linked program. Matrices and light lists can
+// change in place, so keep a value snapshot rather than an array reference.
+function uniformChanged(entry,value){
+  const old=entry.last;
+  if(typeof value==='number'||typeof value==='boolean'){
+    if(Object.is(old,value))return false;
+    entry.last=value;
+  }else if(!old||old.length!==value.length){
+    entry.last=new Float64Array(value);
+  }else{
+    let i=0;
+    while(i<old.length&&Object.is(old[i],value[i]))i++;
+    if(i===old.length)return false;
+    old.set(value);
+  }
+  return true;
+}
 function renderer(canvas){
   const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
   if(!gl)throw Error('This scene needs WebGL 2. Please enable graphics acceleration in your browser.');
@@ -19,6 +36,7 @@ function renderer(canvas){
   const fmt=hdr?gl.RGBA16F:gl.RGBA8;
   const ext=gl.getExtension('EXT_texture_filter_anisotropic');
   const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY,fb=gl.FRAMEBUFFER;
+  const drawSome=rangeDrawer(gl);
   function shader(type,text){
     let s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);
     if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
@@ -31,13 +49,29 @@ function renderer(canvas){
     }
     gl.linkProgram(prog);
     if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
-    const names={};
-    for(let i=0;i<gl.getProgramParameter(prog,gl.ACTIVE_UNIFORMS);i++){
+    const names=Object.create(null),entries=[];
+    let slot=0;
+    const count=gl.getProgramParameter(prog,gl.ACTIVE_UNIFORMS);
+    gl.useProgram(prog);
+    for(let i=0;i<count;i++){
       const u=gl.getActiveUniform(prog,i);
-      names[u.name]=[gl.getUniformLocation(prog,u.name),u.type];
+      const loc=gl.getUniformLocation(prog,u.name),type=u.type;
+      const entry={name:u.name,loc,type,unit:-1,last:undefined};
+      if(type===gl.SAMPLER_2D||type===gl.SAMPLER_2D_ARRAY||type===gl.SAMPLER_2D_SHADOW){
+        // The sampler's unit never changes, even when its texture does.
+        entry.unit=gl.TEXTURE0+slot;
+        gl.uniform1i(loc,slot++);
+      }
+      names[u.name]=entry;entries.push(entry);
     }
-    // Sets one plain value; false for a texture, which takes a slot.
-    function set(loc,type,val){
+    function set(entry,val){
+      const {loc,type,unit}=entry;
+      if(unit>=0){
+        gl.activeTexture(unit);
+        gl.bindTexture(type===gl.SAMPLER_2D_ARRAY?arr:tex2,val);
+        return;
+      }
+      if(!uniformChanged(entry,val))return;
       switch(type){
         case gl.INT:gl.uniform1i(loc,val);break;
         case gl.INT_VEC2:gl.uniform2iv(loc,val);break;
@@ -47,27 +81,20 @@ function renderer(canvas){
         case gl.FLOAT_VEC4:gl.uniform4fv(loc,val);break;
         case gl.FLOAT_MAT3:gl.uniformMatrix3fv(loc,false,val);break;
         case gl.FLOAT_MAT4:gl.uniformMatrix4fv(loc,false,val);break;
-        default:return false;
+        default:throw Error('Unknown uniform '+entry.name);
       }
-      return true;
     }
-    const entries=Object.entries(names);
     const use=values=>{
       gl.useProgram(prog);
-      let slot=0;
-      for(const [name,[loc,type]] of entries){
-        const val=values[name];
-        if(val===undefined)throw Error('Missing '+name);
-        if(!set(loc,type,val)){
-          gl.activeTexture(gl.TEXTURE0+slot);
-          gl.bindTexture(type===gl.SAMPLER_2D_ARRAY?arr:tex2,val);
-          gl.uniform1i(loc,slot++);
-        }
+      for(const entry of entries){
+        const val=values[entry.name];
+        if(val===undefined)throw Error('Missing '+entry.name);
+        set(entry,val);
       }
     };
     // Changes only the plain values given, on the program already in use: each moving part
     // is placed this way, one after another.
-    use.only=values=>{for(const name in values)if(names[name])set(...names[name],values[name])};
+    use.only=values=>{for(const name in values)if(names[name])set(names[name],values[name])};
     return use;
   }
   const useFrontOpaque=program(meshVS,frontOpaqueFS),useFrontCutout=program(meshVS,frontCutoutFS);
@@ -180,28 +207,41 @@ function renderer(canvas){
   // Cut the still streams up so each pass draws only what lies in its view. The ground is
   // one sheet, free to sort; the rest keep the order they were built in.
   terrain.partition(4);
-  for(const s of [solid,plants,woods])s.chunk(6,swayReach);
+  // Tighter bounds for the cabin's densely furnished rooms.
+  solid.chunk(4,swayReach);
+  for(const s of [plants,woods])s.chunk(6,swayReach);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   // The front's moving parts; the far side keeps its own.
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
   const opaque=moving.filter(a=>!a.translucent),veils=moving.filter(a=>a.translucent);
   for(const a of moving)a.upload(gl);
-  const farSide=farRenderer(gl,{program,target,texture,useDepth,leaves});
+  const farSide=farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome});
   // Moving parts cast their shadows where they stood at load (the door at rest), unless
   // the director has given one a shadowModel: the rocker and the stool, once turned.
   const loadModel=new Map(casting.map(a=>[a,a.model]));
   const castAt=a=>a.shadowModel||loadModel.get(a);
   gl.enable(gl.DEPTH_TEST);gl.depthFunc(gl.LEQUAL);
   const room=target(1536,1024,true);
+  // Cull casters from the light's view, independently of the player's.
+  // Each cube face sees only a fraction of the cabin. Use the pose that
+  // actually casts the shadow, including the door at rest.
+  function cast(vp,outdoors=false){
+    const planes=farFrustum(vp);
+    useDepth({leaves,vp,clock:0,region:0,uModel:ident});
+    drawSome(solid,solid.visiblePass(planes)[0]);
+    if(outdoors)for(const s of [terrain,plants,woods])drawSome(s,s.visiblePass(planes)[0]);
+    for(const a of casting){
+      const uModel=castAt(a);
+      if(!a.visible(planes,uModel))continue;
+      useDepth.only({uModel});a.stream.draw(gl);
+    }
+  }
   // Each bake turns the depth test on itself: a frame ends with it off, and with it off
   // nothing is written to the depth buffer, so a map baked again later would come out empty.
   function bake(buf,vp){
     bind(buf);gl.enable(gl.DEPTH_TEST);
     gl.clear(gl.DEPTH_BUFFER_BIT);
-    useDepth({leaves,vp,clock:0,region:0,uModel:ident});
-    solid.draw(gl);
-    if(buf===lunar){terrain.draw(gl);plants.draw(gl);woods.draw(gl)}
-    for(const a of casting){useDepth({leaves,vp,clock:0,region:0,uModel:castAt(a)});a.stream.draw(gl)}
+    cast(vp,buf===lunar);
   }
   // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
   // matching lampVisibility in the scene shader.
@@ -214,8 +254,7 @@ function renderer(canvas){
       const vp=new Float32Array(16);
       rows.forEach((r,i)=>{vp[i]=r[0];vp[4+i]=r[1];vp[8+i]=r[2];vp[12+i]=shift[i]-dot(r,L)});
       gl.viewport(face%3*512,floor(face/3)*512,512,512);
-      useDepth({leaves,vp,clock:0,region:0,uModel:ident});solid.draw(gl);
-      for(const a of casting){useDepth({leaves,vp,clock:0,region:0,uModel:castAt(a)});a.stream.draw(gl)}
+      cast(vp);
     });
   }
   const bakers={lunar:()=>bake(lunar,lightVP),porch:()=>bake(porch,porchVP),room:bakeRoom};
@@ -366,36 +405,36 @@ function renderer(canvas){
           if(mirrorSplit){
             if(solidPreSafe.length||terrSafe.length||r===2){
               usePrePure(params);
-              if(solidPreSafe.length)solid.drawSome(gl,solidPreSafe);
+              if(solidPreSafe.length)drawSome(solid,solidPreSafe);
               if(terrSafe.length||r===2){
                 gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
-                if(terrSafe.length)terrain.drawSome(gl,terrSafe);
+                if(terrSafe.length)drawSome(terrain,terrSafe);
                 if(r===2)pond.draw(gl);
                 gl.disable(gl.CULL_FACE);
               }
             }
             const mProg=r===1?usePreMirrorY:usePreMirrorZ;
             mProg(params);
-            if(solidPreCross.length)solid.drawSome(gl,solidPreCross);
-            if(terrCross.length){gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);terrain.drawSome(gl,terrCross);gl.disable(gl.CULL_FACE)}
+            if(solidPreCross.length)drawSome(solid,solidPreCross);
+            if(terrCross.length){gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);drawSome(terrain,terrCross);gl.disable(gl.CULL_FACE)}
             for(const a of visibleActors){mProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
             if(plantsSafe.length||woodsSafe.length){
               usePreAlpha(params);
-              if(plantsSafe.length)plants.drawSome(gl,plantsSafe);
-              if(woodsSafe.length)woods.drawSome(gl,woodsSafe);
+              if(plantsSafe.length)drawSome(plants,plantsSafe);
+              if(woodsSafe.length)drawSome(woods,woodsSafe);
             }
             if(plantsCross.length||woodsCross.length){
               usePreClip(params);
-              if(plantsCross.length)plants.drawSome(gl,plantsCross);
-              if(woodsCross.length)woods.drawSome(gl,woodsCross);
+              if(plantsCross.length)drawSome(plants,plantsCross);
+              if(woodsCross.length)drawSome(woods,woodsCross);
             }
           }else{
             const opaqueProg=clipFront?usePreClip:usePrePure;
             opaqueProg(params);
-            if(solidPreSafe.length)solid.drawSome(gl,solidPreSafe);
+            if(solidPreSafe.length)drawSome(solid,solidPreSafe);
             if(terrSafe.length||r!==1){
               gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
-              if(terrSafe.length)terrain.drawSome(gl,terrSafe);
+              if(terrSafe.length)drawSome(terrain,terrSafe);
               if(r!==1)pond.draw(gl);
               gl.disable(gl.CULL_FACE);
             }
@@ -403,25 +442,25 @@ function renderer(canvas){
             if(plantsSafe.length||woodsSafe.length){
               const cutProg=clipFront?usePreClip:usePreAlpha;
               cutProg(params);
-              if(plantsSafe.length)plants.drawSome(gl,plantsSafe);
-              if(woodsSafe.length)woods.drawSome(gl,woodsSafe);
+              if(plantsSafe.length)drawSome(plants,plantsSafe);
+              if(woodsSafe.length)drawSome(woods,woodsSafe);
             }
           }
         }else{
           const opaqueProg=bothSides?useFrontCutout:useFrontOpaque;
           opaqueProg(params);
-          solid.drawSome(gl,solidColour);
+          drawSome(solid,solidColour);
           if(terrColour.length||r!==1){
             gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
-            terrain.drawSome(gl,terrColour);
+            drawSome(terrain,terrColour);
             if(r!==1)pond.draw(gl);
             gl.disable(gl.CULL_FACE);
           }
           for(const a of visibleActors){opaqueProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
           if(plantsColour.length||woodsColour.length){
             useFrontCutout(params);
-            plants.drawSome(gl,plantsColour);
-            woods.drawSome(gl,woodsColour);
+            drawSome(plants,plantsColour);
+            drawSome(woods,woodsColour);
           }
         }
       };
