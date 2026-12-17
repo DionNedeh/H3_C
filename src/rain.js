@@ -7,7 +7,7 @@ uniform vec2 pixel;
 // rainClock is the scene clock less any time the rain has hung still; stormFlow is 1
 // except while it holds its breath, when the streaks shorten to beads.
 uniform float rainClock,stormFlow;
-uniform vec3 eye,bulb;
+uniform vec3 eye,bulb,orchardFlame,gateFlame;
 // The seam in the side clearing: streaks near it bend away round it.
 uniform vec4 seamA;
 // portalOpen is 1 while the barred door stands open and the viewer is in the room's side
@@ -77,6 +77,8 @@ void main(){
   coord=vec2(x,y);
   float intensity=(drip?.48:.24)*(.17+.83*k*k)*smoothstep(.73,3.3,dist)*(1.-smoothstep(9.,26.,dist));
   float glow=1./(.37+pow(distance(p,bulb),2.));
+  vec3 delta=p-(p.z<11.?orchardFlame:gateFlame);
+  glow+=.21/(.48+dot(delta,delta));
   light=(vec3(.562,.728,.86)+vec3(3.3,1.52,.428)*glow)*intensity;
 }`;
 const rainFS=`#version 300 es

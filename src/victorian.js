@@ -127,8 +127,13 @@ function driedRose(p,r,up=1){
     const a=k*PI/3+j*.64,reach=r*(1-.31*j);
     const petal=(s,t)=>at(at(p,dir(a+s*(.34+.32*t)),reach*(.15+.85*t)),Y,up*r*(.86*t+.18*j-.17*abs(s)));
     const col=mul(claret,rnd(.73,1.6));
-    for(const s of [-1,1])face(petal(0,0),petal(s,0),petal(s,1),petal(0,1),
-      norm(dir(a+.3*s,up)),col,CLOTH);
+    // Tilt both folded halves into the cup. The high outer lip faces
+    // inward even when the flower hangs upside down in the loft.
+    for(const s of [-1,1]){
+      const A=petal(0,0),B=petal(s,0),C=petal(s,1),D=petal(0,1);
+      const n=norm(cross(sub(C,A),sub(D,B)));
+      face(A,B,C,D,n[1]*up<0?mul(n,-1):n,col,CLOTH);
+    }
   }
   lump(at(p,Y,up*r*.74),[.21*r,.34*r,.21*r],claret,CLOTH,5,3,0);
 }
@@ -319,4 +324,229 @@ function victorianCabin(){
   batch=actors.pendulum.stream;
   lump(add(clockFace,[.022,-.38,0]),[.007,.025,.025],claret,GARNET,9,4,0);
   batch=solid;
+  aside(76121,porchScreen);
+  aside(76122,entranceCarving);
+  aside(76123,sashJewels);
+  aside(76124,porchMat);
+}
+
+// Brass and dark-painted iron in the mouths of the two galleries. The
+// framing follows the knee braces. Keep the open centre of each scroll,
+// the roost at the back of the beam and the watcher's face in silhouette.
+function porchScreen(){
+  const paint=tint(0x57262a),brass=tint(0xbb8c4e),metal=tint(0x504637);
+  for(const side of [-1,1]){
+    for(const k of [1.115,3.458]){
+      const x=k*side,inwards=side*(k>3?-1:1);
+      const p=(w,y,z)=>[x+inwards*w,y,z];
+      // The sloping section is a single flat pierced spandrel, set back
+      // from the iron volute. Reveal the thickness along its bottom edge.
+      const lip=i=>{
+        const t=i/9;
+        return [.068+.672*(1-cos(PI*.5*t)),2.386+.687*sin(t*PI*.5)];
+      };
+      for(let i=0;i<9;i++){
+        const [a,b]=lip(i),[c,d]=lip(i+1);
+        const A=p(a,b,1.924),B=p(c,d,1.924),C=p(c,d,1.875),D=p(a,b,1.875);
+        for(const [s,z] of [[1,1.924],[-1,1.875]]){
+          face(p(a,b,z),p(c,d,z),p(c,3.079,z),p(a,3.079,z),
+            mul(Z,s),paint,WOOD,.122,.48,i*.122,1.49);
+        }
+        const across=norm(mul(cross(sub(B,A),Z),inwards));
+        face(A,B,C,D,across,brass,BRASS,.13,.049);
+      }
+      // The return carries a line of carved, gilt leaves above the brass
+      // bands. Change the direction of the centre leaf on each panel.
+      box(x,2.11,1.93,.124,.526,.026,paint);
+      for(const w of [-.067,.067]){
+        beam(p(w,1.842,1.933),p(w,2.385,1.933),.013,.022,metal,IRON);
+      }
+      for(const [a,b] of [[1.858,2.045],[2.207,2.041],[2.217,2.358]]){
+        carvedLeaf(p(0,a,1.942),p(0,b,1.942),[.048,0,0],.019,Z,brass);
+      }
+      // The line continues below the handrail in a recessed panel.
+      if(k<2){
+        box(x,1.236,1.929,.101,.572,.022,tar);
+        carvedLeaf(p(0,1.015,1.938),p(0,1.504,1.938),[.048,0,0],.022,Z,brass);
+      }
+      // On the side facing the door, stop the moulding where the rail
+      // socket and the return of the support both meet the post.
+      const flank=k<2?-side:side;
+      for(const z of [1.781,1.891]){
+        const r=y=>[x+flank*.079,y,z];
+        tube(r(1.823),r(2.389),.011,.011,brass,BRASS,5);
+      }
+    }
+    // Small spears rising from a run of open iron diamonds.
+    // Two empty sockets tell where the missing pair of spindles stood.
+    const rail=(x,y,z=1.862)=>[side*x,y,z];
+    beam(rail(1.189,1.604,1.89),rail(3.388,1.604,1.89),.021,.032,brass,BRASS);
+    for(let i=0;i<10;i++){
+      const x=1.293+.196*(i+.5);
+      if(side<0&&i>=1&&i<=3){
+        if(i>1){
+          const start=rail(x-.098,1.006,1.836);
+          tube(at(start,Y,-.006),at(start,Y,.008),.037,.033,tar,IRON,6,true);
+          tube(start,at(start,Y,i===3?.087:.042),.023,.014,oak,WOOD,5,true);
+        }
+        continue;
+      }
+      // Short limbs butt into the rails and share their shoulders with
+      // the next bay. Four-sided stock keeps the narrow reflections.
+      const joint=rail(x,1.254);
+      for(const s of [-1,1]){
+        const foot=rail(x+.094*s,1.103),head=rail(x+.094*s,1.397);
+        tube(foot,joint,.012,.014,metal,IRON,4);
+        tube(joint,head,.014,.012,metal,IRON,4);
+      }
+      carvedLeaf(rail(x,1.209,1.87),rail(x,1.309,1.87),[.029,0,0],.014,Z,brass);
+    }
+    // Cast bracket around the rail end. Its back plate is mortised
+    // into the long apron and a brass tongue returns onto the top.
+    for(const x of [1.261,3.32]){
+      box(x*side,1.642,1.912,.068,.139,.023,steel,IRON);
+      box(x*side,1.705,1.835,.071,.01,.173,steel,IRON);
+      tube(rail(x,1.651,1.922),rail(x,1.651,1.937),.017,.012,brass,BRASS,6,true);
+    }
+  }
+}
+
+// A carved canopy for the existing sign and a pair of narrow pilasters
+// on the boards either side of the front door. The sign itself comes
+// through the open space between the two volutes.
+function entranceCarving(){
+  const leaf=tint(0xbb914f),bronze=tint(0x946440),burl=tint(0x5b2c21);
+  const paint=tint(0x491b24);
+  box(0,3.169,.144,1.512,.061,.043,burl);
+  box(0,3.126,.153,1.606,.025,.093,bronze,BRASS);
+  // Stop the gilding before the pendant beneath the centre of the sign.
+  for(const d of [-1,1]){
+    const p=(x,y,z=.167)=>[d*x,y,z];
+    box(.498*d,3.23,.164,.561,.052,.071,paint);
+    for(let j=0;j<5;j++){
+      const x=.275+.111*j;
+      carvedLeaf(p(x-.049,3.229,.198),p(x+.049,3.229,.198),
+        [0,.021,0],.008,Z,leaf);
+    }
+    // Cut a curved, rising cornice out of the blank above the lintel.
+    const top=i=>{
+      const t=i/10;
+      return [.787*t,3.627-.304*t*t*(3-2*t)+.031*sin(PI*t*2)];
+    };
+    for(let j=0;j<10;j++){
+      const [u,y]=top(j),[v,h]=top(j+1);
+      beam(p(u,y,.129),p(v,h,.129),.053,.159,burl);
+      beam(p(u,y+.019,.21),p(v,h+.019,.21),.016,.017,leaf,BRASS);
+    }
+    // Small fans in the two corners are set back under the cornice.
+    for(let j=0;j<4;j++){
+      const a=.47*j;
+      carvedLeaf(p(.659,3.266,.135),p(.659-.236*cos(a),3.266+.089*sin(a),.135),
+        [d*.019*sin(a),.013*cos(a),0],.012,Z,j%2?bronze:leaf);
+    }
+    const pilaster=.798;
+    post(d*pilaster,1.999,.07,.123,2.39,.131,burl);
+    for(const [y,w,h,c] of [[.934,.168,.219,dark],[1.081,.148,.074,bronze],
+      [2.81,.132,.056,bronze],[2.936,.169,.171,burl],[3.055,.201,.046,bronze]]){
+      box(d*pilaster,y,.083,w,h,.159,c,c===bronze?BRASS:WOOD);
+    }
+    for(const s of [-1,1]){
+      const x=pilaster+s*.045;
+      tube(p(x,1.11,.135),p(x,2.801,.135),.012,.012,oak,WOOD,6);
+      // Rolled acanthus leaves split back from the top of the fluting.
+      const from=p(pilaster+.012*s,2.823,.165);
+      const to=p(pilaster+.069*s,3.011,.165);
+      carvedLeaf(from,to,[.023,0,0],.018,Z,leaf);
+    }
+    for(const [a,b] of [[1.124,1.356],[1.777,1.356],[1.819,2.329],[2.774,2.329]]){
+      carvedLeaf(p(pilaster,a,.134),p(pilaster,b,.134),[.035,0,0],.011,Z,bronze);
+    }
+    // Cast a small shadow under the hinges on the two deep reveals.
+    for(const y of [1.212,2.654]){
+      box(.658*d,y,.139,.109,.094,.023,steel,IRON);
+      tube(p(.659,y,.15),p(.659,y,.168),.031,.021,leaf,BRASS,7,true);
+    }
+  }
+  // Give the open leaf the same gilt moulding. Everything on it is in
+  // leaf space so a closing or reopening door carries all the fittings.
+  const u=norm([-.72,0,-.699]),n=cross(Y,u);
+  const p=(w,y,f)=>at(at(at(doorHinge,u,w),Y,y),n,f);
+  batch=actors.door.stream;
+  for(const d of [-1,1]){
+    const x=.554+.342*d;
+    beam(p(x,.237,.044),p(x,.962,.044),.038,.031,burl);
+    for(const y of [.248,.948])beam(p(.554,y,.044),p(x,y,.044),.024,.03,burl);
+    // Brass fan behind the old ring, from the shoulders to the point.
+    for(let i=0;i<4;i++){
+      const a=.32+i*.31;
+      const tip=p(.554+d*.287*sin(a),1.706+.324*cos(a),.037);
+      const span=add(mul(u,.036*cos(a)),mul(Y,-d*.034*sin(a)));
+      carvedLeaf(p(.554,1.695,.037),tip,span,.013,n,i%2?bronze:leaf);
+    }
+    for(const y of [.306,.723]){
+      const foot=p(.554+.123*d,y,.033),end=p(.554+.275*d,y+.163,.033);
+      carvedLeaf(foot,end,add(mul(u,.04),mul(Y,-.054*d)),.014,n,bronze);
+    }
+  }
+  carvedLeaf(p(.554,.286,.033),p(.554,.91,.033),mul(u,.207),.017,n,burl,WOOD);
+  carvedLeaf(p(.554,.394,.047),p(.554,.791,.047),mul(u,.109),.018,n,leaf);
+  batch=solid;
+}
+
+// Jewel-coloured fanlights above the front windows. Only the small panes
+// ABOVE the meeting rail carry colour. Narrow amber shoulders in the
+// side window repeat the same design over the woodpile.
+function sashJewels(){
+  const garnet=tint(0xae162e),lapis=tint(0x19474b),lead=tint(0x47413f);
+  for(const id of [1,2,4]){
+    const {p,w,h,side}=windows[id],right=side?mul(Z,-1):X,out=side?X:Z;
+    const mid=(h*(side?.247:.326)+h/2-.04)/2;
+    const height=(h/2-.04-mid)*.89;
+    const q=(u,v,d=.034)=>at(at(at(p,right,u),Y,mid+v),out,d);
+    const gem=(x,a,b,color)=>{
+      const A=q(x,-b),B=q(x+a,0),C=q(x,b),D=q(x-a,0);
+      face(A,B,C,D,out,color,GARNET,a,b);
+      // A cushion-cut centre and the gilded tips of the two leaves.
+      carvedLeaf(q(x,-b*.77,.036),q(x,b*.77,.036),mul(right,a*.67),
+        .014,out,mul(color,1.58),GARNET);
+      tube(q(x,0,.046),q(x,0,.062),.023,.016,agedGold,BRASS,7,true);
+    };
+    if(!side)gem(0,.139,height,garnet);
+    for(const d of [-1,1]){
+      const x=d*w*(side?.13:.231),wedge=side?.111:.129;
+      gem(x,wedge,height*.93,side?garnet:lapis);
+      for(const s of [-1,1]){
+        const foot=q(x+wedge*s,0,.044);
+        for(const sign of [-1,1]){
+          const tip=q(x,sign*height,.044);
+          tube(foot,tip,.009,.009,lead,IRON,4);
+        }
+      }
+      // Trace the ogee in warm metal across the shoulders of the
+      // larger panes. The watcher can still tilt within its clear bay.
+      if(!side){
+        const edge=d*.364*w;
+        tube(q(x,-height,.05),q(x,height,.05),.005,.005,agedGold,BRASS,4);
+        tube(q(edge,0,.046),q(x+d*wedge,0,.046),.009,.009,lead,IRON,5);
+      }
+    }
+  }
+}
+
+// Braided coir on the landing. The mat ends well clear of the threshold,
+// with a frayed corner where it has gradually worn through to the planks.
+function porchMat(){
+  const p=(x,z)=>[x,.806,z];
+  const mesh=tint(0x5a2824),fiber=tint(0xaa804d);
+  box(0,.792,.659,1.236,.026,.805,tar,CLOTH);
+  face(p(-.617,.256),p(.617,.256),p(.617,1.062),p(-.617,1.062),Y,mesh,BROCADE);
+  for(const d of [-1,1]){
+    for(let i=0;i<36;i++){
+      const z=.27+i*.022;
+      if(d>0&&i>22&&i<32&&rnd()<.68)continue;
+      const length=rnd(.015,.041),dz=rnd(-.005,.005);
+      const tuft=(f,w)=>[d*(.615+length*f),.806-.014*f,z+dz*f+w*(.009-.004*f)];
+      face(tuft(0,-1),tuft(0,1),tuft(1,1),tuft(1,-1),Y,mul(fiber,rnd(.45,.8)),CLOTH);
+    }
+  }
 }

@@ -30,9 +30,29 @@ function foliageMaps(gl){
   frond(256,0,253,487,9,2);save(0);
   function leaf(x,y,t,h,w){
     ctx.save();ctx.translate(x,y);ctx.rotate(t);
-    ctx.beginPath();ctx.moveTo(0,0);ctx.quadraticCurveTo(-w,h*.348,0,h);ctx.quadraticCurveTo(w,h*.533,0,0);
-    let g=floor(rnd(94,245));ctx.fillStyle='rgb('+g+','+g+','+g+')';ctx.fill();
-    stroke(0,0,0,h*.786,1.66,82);ctx.restore();
+    // A pinched tip, asymmetric teeth, a dark midrib and six pairs
+    // of veins. These are drawn once in the same cutout texture.
+    const g=floor(rnd(94,245));
+    const arc=(s,f)=>w*s*pow(max(0,sin(f*PI)),.81)*(.49+.18*(.5-f)*s);
+    const bow=f=>sin(f*PI)*w*.16*cos(t*13);
+    for(const s of [-1,1]){
+      ctx.beginPath();ctx.moveTo(0,0);
+      for(let j=1;j<=12;j++){
+        const f=j/12;
+        ctx.lineTo(bow(f)+arc(s,f)*(j%2?1:.87),f*h);
+      }
+      for(let j=5;j>=0;j--)ctx.lineTo(bow(j/6),h*j/6);
+      const c=floor(g*(s>0?1:.77));
+      ctx.fillStyle='rgb('+c+','+c+','+c+')';
+      ctx.fill();
+      if(h>48)for(let j=1;j<=6;j++){
+        const f=j*.12,k=f+.132;
+        stroke(bow(f),h*f,bow(k)+arc(s,k)*.83,h*k,.96,floor(g*.59));
+      }
+    }
+    for(let j=0;j<6;j++)
+      stroke(bow(j/6),j*h/6,bow((j+1)/6),(j+1)*h/6,1.7-.17*j,79);
+    ctx.restore();
   }
   for(let k=0;k<5;k++){
     let end=rnd(96,405),ht=rnd(304,494);
@@ -325,7 +345,13 @@ void main(){
     float a=tile(p,vec2(4,77)).r*.217+rings*.064+lines*.048+fibres.r*.286+grain.r*.123+dust.a*.117;
     float heart=1.-smoothstep(.018,.056,r);
     a+=.125*sin(r*194.)*influence-cracks*.55-.25*influence-.18*heart;
-    color=vec4(.123+a,.32+a*.396-cracks*.25-.08*heart,broad.b*.6+grain.a*.4+.12*influence,1.);
+    // Flecks of silvered grain between the softer, eroded fibres.
+    float threads=smoothstep(.65,.86,fibres.b)*smoothstep(.32,.62,broad.r);
+    float wash=smoothstep(.46,.69,.73*broad.b+.27*grain.a);
+    float trough=smoothstep(.45,.75,split.r)*(1.-smoothstep(.12,.37,fibres.a));
+    a+=.123*threads-.172*trough+.035*wash;
+    color=vec4(.123+a,.32+a*.396-cracks*.25-.08*heart-.071*trough,
+               broad.b*.6+grain.a*.4+.12*influence+.095*wash-.15*threads,1.);
   }else if(layer==1){
     p.y+=.067*broad.r+.017*grain.b;
     vec4 plates=tile(p,vec2(9.,36.))*.443+tile(p,vec2(25.,82.))*.302+tile(p,vec2(59.,171.))*.255;
@@ -334,7 +360,15 @@ void main(){
     float furrow=smoothstep(.56,.81,plates.b+.15*fissure);
     float split=smoothstep(.55,.78,plates.a)*smoothstep(.28,.52,broad.r);
     float l=.147+.34*bark+.143*grain.a+.15*dust.g+.26*broad.b-.198*fissure-.153*furrow;
-    color=vec4(l*.87-.15*split,l*.91-.10*furrow-.17*split,grain.g*.315+broad.a*.685,1.);
+    // Curl the rim of each plate up against the fissure. Moss occupies
+    // the open faces instead of blackening the cracks a second time.
+    float peel=smoothstep(.062,.121,abs(plates.g-.5))*(1.-smoothstep(.115,.16,abs(plates.g-.5)));
+    peel*=smoothstep(.36,.72,grain.b)*(1.-furrow);
+    float colony=smoothstep(.58,.76,broad.a*.53+grain.r*.24+plates.r*.23);
+    float lichen=colony*(1.-split)*(1.-fissure);
+    color=vec4(l*.87-.15*split+.126*peel+.116*lichen,
+               l*.91-.10*furrow-.17*split+.16*peel+.054*lichen,
+               grain.g*.315+broad.a*.685+.15*lichen-.085*split,1.);
   }else{
     // A fractured stone surface and packed soil with embedded grit.
     float ridge=abs(field(p,22.).g*.68+grain.r*.32-.5);
@@ -350,7 +384,13 @@ void main(){
       float cleft=(1.-smoothstep(.001,.013,fault))*smoothstep(.21,.49,broad.b);
       float lip=(1.-smoothstep(.008,.028,fault))*smoothstep(.42,.65,bed);
       l+=.158*(bed-.5)+.14*seam-.27*pits+.11*lip-.29*cleft;
-      color=vec4(l-crack*.098,l*.86-crack*.15-.12*cleft,rough+.15*pits-.19*seam,1.);
+      // Secondary quartz vein with a dark undercut on the lower edge.
+      float quartz=abs(broad.a+.14*bed+.038*grain.r-.62);
+      float vein=(1.-smoothstep(.007,.019,quartz))*smoothstep(.37,.61,broad.r);
+      float hem=(1.-smoothstep(.004,.011,abs(quartz-.021)))*smoothstep(.31,.57,bed);
+      float score=seam*.052+vein*.164-hem*.082;
+      color=vec4(l-crack*.098+score,l*.86-crack*.15-.12*cleft+score*.39,
+                 rough+.15*pits-.19*seam-.106*vein,1.);
       return;
     }
     // Uneven beds of shale and gravel. Vary the axes and the size of
@@ -368,8 +408,13 @@ void main(){
     float chip=(1.-smoothstep(.48,.86,nearest))*bedding;
     float rim=(1.-smoothstep(.03,.23,abs(nearest-.82)))*bedding;
     float grit=smoothstep(.68,.86,grain.g+.1*dust.r);
-    color=vec4(l*.92+chip*(pebbles-.25)*.68-.15*rim+.14*grit,
-               l*.54+.11*broad.b+.24*chip-.058*rim+.10*grit,rough+.09*chip,1.);
+    float flakes=smoothstep(.78,.91,grain.a+min(.16,dust.g*.18));
+    float silt=(1.-chip)*smoothstep(.51,.71,broad.b*.6+grain.b*.4);
+    float seam=abs(broad.r-.49+.13*(grain.g-.5));
+    float trench=(1.-smoothstep(.0,.024,seam))*(1.-bedding);
+    color=vec4(l*.92+chip*(pebbles-.25)*.68-.15*rim+.14*grit+.12*flakes-.123*trench,
+               l*.54+.11*broad.b+.24*chip-.058*rim+.10*grit-.079*trench+.048*silt,
+               rough+.09*chip+.081*flakes-.086*silt,1.);
   }
 }`;
 // Convert raw relief layer (r=albedo, g=height, b=rough) into normal-derivative packed

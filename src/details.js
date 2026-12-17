@@ -113,7 +113,7 @@ function understory(){
     let b=at(p,dir(phi,rnd(.34,1.957)),L);
     // The terminal sprays taper right to a point. Each tip needs only
     // four triangles and keeps the branch seeds in exactly the same order.
-    tube(p,b,r,depth?r*.516:0,dark,BARK,4);
+    tube(p,b,r,depth?r*.516:0,dark,BARK,depth>1?4:3);
     if(depth>0){
       twig(b,phi,L*rnd(.563,.84),r*.56,depth-1);
       for(let d of [-1,1])twig(lerp(p,b,rnd(.467,.941)),phi+d*rnd(.53,1.766),L*rnd(.378,.853),r*.43,depth-1);
@@ -123,7 +123,10 @@ function understory(){
     let x=pick([-1,1])*rnd(4.16,11.47),z=rnd(-9.41,5.964);
     // In the narrow walkable strip at the side of the house these are
     // coppiced low. Full-size branches would grow across the player's face.
-    const cut=1-.74*(1-smooth(6.56,7.4,x))*smooth(-5.7,-4.6,z)*(1-smooth(3.94,4.86,z));
+    // Move stems beyond the brick base and keep the new growth out
+    // of the glass. Preserve the draws for the rest of the copse.
+    if(x>3.76&&x<6.82&&z>-6.84&&z<-4.27)z=-7.12+(z+5.76)*.23;
+    const cut=1-.74*(1-smooth(6.87,7.6,x))*smooth(-7.95,-6.67,z)*(1-smooth(3.94,4.86,z));
     for(let k=0;k<4;k++)twig([x,ground(x,z),z],rnd(0,TAU),cut*rnd(.257,.959),
       rnd(.02,.043)*sqrt(cut),3);
   }

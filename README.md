@@ -109,6 +109,9 @@ The game draws the [title emblem](src/template.html), [wall eyes](src/voelori.js
 - A flock circles the roof. Some bats sleep through your approach. Others drop from beams and lamp arms and take flight. Watch the moon and its reflection after you pass the first standing stones.
 - Iron scrollwork, thorny roses and a spired roof frame the porch. Inside, wine sits in a gilt chalice beside a leather journal. Three small enamel marks share the same dripping spiral. One is in the cabin and two are beyond the door.
 - Look for a note in the fold of the surveyor's sketch, clocks stopped at the same minute, and a crack through the bell high in the Spire. The ice along the Mere and ravine holds branching fractures and small pockets of air.
+- Turn around on the trail to see the carriage gate. Behind the split rails, one orchard lamp still burns. Follow the side of the house to the old cold frame where thorny canes grow through the missing panes.
+- Look back at the cabin after crossing. Part of the loft still hangs above the door. Four shrines along the paths carry a sail, a belfry, a bare branch and a wheel. Each emblem hints at what lies ahead.
+- From the end of the jetty, look for a rose window rising above the water. Across the valley, the bridge leads past the last lamps to the station.
 
 - **The cabin:** rubble footing and piers, open-riser porch steps with handrails, timber cladding and split gable boards, boarded and curtained windows, a split-cedar shake roof with an exposed truss, a chimney, a rusted downspout and a porch lantern.
 - **The room:** board-lined walls on studs, tie beams and rafters under the roof, a loft over the front with a ladder, and a stone hearth whose stack rises into the chimney. On the table are an oil lamp, an enamel mug and an ink sketch of the clearing. There's a wall clock, a wall telephone with its cord cut, a tarnished mirror, curtains that stir in the draught, a woodbox, and a barred door at the back with cold light under it, which opens onto the far side.
@@ -142,7 +145,7 @@ The game draws the [title emblem](src/template.html), [wall eyes](src/voelori.js
 | `src/victorian.js` | Iron tracery, roses, chalices, journal, clock dial, damask and enamel inlays. |
 | `src/bats.js` | Instanced bat mesh, flight paths and roosts. |
 | `tests/ritual.mjs` | Headless logic checks for the door sequence, movement, inputs and flash settings. |
-| `tests/geometry.mjs` | Standalone page consistency, shared mesh geometry, doorway visibility and bounds for tilted scenery. |
+| `tests/geometry.mjs` | Standalone page consistency, shared mesh geometry, votive normals, bat wings, wayside clearances, doorway visibility and bounds for tilted scenery. |
 | `PLAN-FAR-SIDE.md` | The plan for the far side, in phases. |
 | `src/template.html` | Page shell: canvas, loading and error overlay, controls overlay, and the script load order. |
 | `src/geometry.js` | Seeded random numbers, vector and matrix helpers, material IDs and mesh builders (box, beam, tube and others). |

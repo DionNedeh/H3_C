@@ -20,24 +20,75 @@ function wakeBats(x,z,side,clock){
   }
 }
 function batMesh(){
-  const fur=tint(0x34262a),wing=tint(0x261c23),rib=tint(0x554044);
-  lump([0,0,0],[.051,.045,.102],fur,CLOTH,7,4,.05);
-  lump([0,.006,.085],[.046,.042,.048],fur,CLOTH,7,4,.05);
+  const fur=tint(0x413037),wing=tint(0x2f1d28),rib=tint(0x5f4448);
+  const lining=tint(0x76424d),face=tint(0x473136),tip=tint(0x281d21);
+  lump([0,0,0],[.05,.045,.103],fur,CLOTH,8,5,.025);
+  lump([0,.006,.085],[.046,.042,.048],fur,CLOTH,8,5,.024);
+  lump([0,-.009,.124],[.023,.017,.017],face,CLOTH,6,3,.019);
+  const patch=(a,b,c,color)=>{
+    const n=norm(cross(sub(b,a),sub(c,a)));
+    for(const p of [a,b,c])V(p,n[1]<0?mul(n,-1):n,0,0,color,CLOTH);
+  };
   for(const s of [-1,1]){
     const pt=(x,y,z)=>[x*s,y,z];
-    tube(pt(.025,.019,.089),pt(.049,.079,.087),.021,.002,fur,CLOTH,5);
-    tube(pt(.018,-.01,-.047),pt(.044,.005,-.153),.009,.005,rib,CLOTH,4);
-    lump(pt(.021,.017,.124),[.005,.005,.006],[.29,.036,.011],GLOW,5,3,0);
-    const wrist=pt(.174,.028,.113),root=pt(.025,.012,.052);
-    const edge=[[.028,-.076],[.092,-.042],[.147,-.106],[.201,-.044],[.268,-.075],
-      [.292,-.011],[.398,.014],[.325,.079],[.265,.099],[.174,.113],[.085,.054],[.025,.052]];
-    const p=edge.map(([x,z])=>pt(x,0,z));
-    for(let i=0;i<p.length;i++){
-      const a=p[i],b=p[(i+1)%p.length];
-      for(const q of [a,b,wrist])V(q,Y,0,0,i%2?wing:mul(wing,1.32),CLOTH);
+    // Cupped ears. Their inner cartilage shares the outer rim, with a
+    // small hollow left visible when the animal is hanging head down.
+    const ear=[pt(.014,.032,.104),pt(.022,.064,.109),pt(.043,.086,.092),
+      pt(.05,.051,.088),pt(.044,.021,.097)];
+    const hollow=pt(.034,.046,.089),back=pt(.032,.049,.078);
+    for(let i=0;i<ear.length;i++){
+      const a=ear[i],b=ear[(i+1)%ear.length];
+      patch(a,b,hollow,i===2?face:lining);
+      patch(b,a,back,fur);
     }
-    tube(root,wrist,.011,.007,rib,CLOTH,4);
-    for(const i of [2,4,6])tube(wrist,p[i],.005,.001,rib,CLOTH,3);
+    tube(pt(.024,.036,.096),pt(.031,.059,.102),.006,.001,face,CLOTH,4);
+    tube(pt(.006,-.007,.133),pt(.012,-.004,.142),.006,.004,tip,CLOTH,4,true);
+    lump(pt(.021,.017,.124),[.005,.005,.006],[.29,.036,.011],GLOW,5,3,0);
+    const ankle=pt(.038,.005,-.145),hip=pt(.018,-.01,-.047);
+    tube(hip,ankle,.009,.004,rib,CLOTH,4);
+    const hook=pt(.033,.013,-.155);
+    tube(ankle,hook,.004,.003,face,CLOTH,4);
+    tube(hook,pt(.034,.02,-.148),.003,0,tip,CLOTH,4);
+    patch(ankle,hip,pt(0,-.012,-.121),wing);
+    patch(pt(0,-.012,-.121),hip,pt(0,-.01,-.061),wing);
+
+    const root=pt(.024,.009,.054),elbow=pt(.089,.01,.032);
+    const wrist=pt(.157,.03,.105),thumb=pt(.169,.034,.136);
+    const fingers=[
+      [pt(.073,-.004,-.041),ankle],
+      [pt(.137,.009,.021),pt(.145,-.007,-.113)],
+      [pt(.211,.013,.042),pt(.263,-.002,-.082)],
+      [pt(.302,.008,.08),pt(.407,.002,.009)]
+    ];
+    tube(root,elbow,.01,.007,rib,CLOTH,4);
+    tube(elbow,wrist,.007,.005,rib,CLOTH,4);
+    tube(wrist,thumb,.005,.003,rib,CLOTH,4);
+    tube(thumb,pt(.163,.033,.145),.003,0,tip,CLOTH,4);
+    // The leading edge runs across the knuckles. The three scallops
+    // behind it are individual membranes bowed between finger bones.
+    patch(root,elbow,wrist,fur);
+    patch(root,hip,fingers[0][0],wing);
+    patch(hip,ankle,fingers[0][0],wing);
+    patch(root,fingers[0][0],elbow,wing);
+    patch(elbow,fingers[0][0],wrist,wing);
+    for(let i=0;i<fingers.length;i++){
+      const [knuckle,end]=fingers[i];
+      tube(wrist,knuckle,i===3?.006:.004,.003,rib,CLOTH,3);
+      // Finish on the membrane tip itself. A flat triangular end cap
+      // projects a different distance on each side of the body.
+      tube(knuckle,end,.003,0,rib,CLOTH,3);
+      if(!i)continue;
+      const [prev,heel]=fingers[i-1];
+      const hollow=at(lerp(heel,end,.5),Z,.045);
+      const mid=at(lerp(prev,knuckle,.5),Y,-.015);
+      const color=mul(wing,.92+.12*i);
+      patch(wrist,prev,mid,color);
+      patch(wrist,mid,knuckle,color);
+      patch(prev,heel,mid,mul(color,.84));
+      patch(heel,hollow,mid,color);
+      patch(mid,hollow,end,color);
+      patch(mid,end,knuckle,mul(color,1.13));
+    }
   }
 }
 const batVS=`#version 300 es
@@ -55,18 +106,26 @@ void main(){
   float open=motion.y;
   if(abs(v.x)>.052){
     float radius=abs(v.x),s=sign(v.x);
-    vec3 folded=vec3(s*(.05-.067*radius),.035+v.z*.36,.174-radius*.68);
+    // Fold from the wrist towards the feet. Keep the knuckles apart
+    // so they make raised pleats along the closed wing.
+    float fold=smoothstep(.065,.16,radius);
+    float pleat=.011*(1.-smoothstep(.01,.086,abs(radius-.208)));
+    vec3 folded=vec3(s*(.046-.082*radius+pleat),.031+v.z*.31+v.y*.46,.157-radius*.695);
+    folded.x+=s*.009*(1.-fold);
     float beat=motion.z-.85*radius;
-    vec2 flap=turn(.94*sin(beat))*vec2(radius,v.y);
-    v.xy=vec2(s*flap.x,flap.y);
-    v.z+=.22*radius*cos(beat);
+    float hinge=.04;
+    vec2 flap=turn((.64+.34*fold)*sin(beat))*vec2(radius-hinge,v.y);
+    v.xy=vec2(s*(flap.x+hinge),flap.y);
+    v.z+=.22*(radius-hinge)*cos(beat);
     v=mix(folded,v,open);
   }
   v.xy=turn(motion.w)*v.xy;
   v.yz=turn((1.-open)*1.570796)*v.yz;
   v.xz=turn(-motion.x)*v.xz;
   P=nest.xyz+v*nest.w;
-  C=paint.w==5.?paint.rgb:paint.rgb*(.33+.34*normal.y+abs(pos.x)*.62);
+  float rim=max(0.,normal.z)*smoothstep(.045,.115,pos.z);
+  float sheen=.13*rim+.21*abs(normal.y);
+  C=paint.w==5.?paint.rgb:paint.rgb*(.42+sheen+.18*normal.y+abs(pos.x)*.62);
   gl_Position=vp*vec4(P,1.);
 }`;
 const batFS=`#version 300 es
@@ -124,7 +183,12 @@ function batFlock(gl,program){
         const x=cx+rx*cos(a),z=cz+rz*sin(a);
         let y=cy+1.03*sin(b*5.)+.55*sin(a*3+b)-1.12*sin(a);
         if(!side&&z<1.)y=max(y,7.73-.62*abs(x));
-        place(x,y,z,.91+.22*cos(b*3),atan2(-rx*sin(a),rz*cos(a)),1,t*(27+4*sin(b))+b,-.39+.34*cos(a*3+b));
+        // Follow the tangent with a shallow bank. Carry the body into
+        // each descent and open the turns out into the climb.
+        const descent=sin(a*3+b);
+        const bank=-.364+.27*cos(a*3+b)+.092*sin(t*2.14+b);
+        const heading=atan2(-rx*sin(a),rz*cos(a))+.043*descent;
+        place(x,y,z,.91+.22*cos(b*3),heading,1,t*(27+4*sin(b))+b,bank);
       }
     };
     if(!side)orbit(0,7.71,-1.1,23);
