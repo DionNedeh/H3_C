@@ -51,8 +51,8 @@ function check(){
   // Trace sightlines against actual solid timber, including the header
   // and projecting trim. Check the iris and both lid tips from a standing
   // position rather than just checking a model-space box.
-  const data=solid.merged();
-  function clearRay(a,b,label){
+  const timber=solid.merged();
+  function clearRay(a,b,label,data=timber){
     const ray=sub(b,a),z0=min(a[2],b[2]),z1=max(a[2],b[2]);
     for(let i=0;i<data.length;i+=36){
       if(max(data[i+2],data[i+14],data[i+26])<z0||min(data[i+2],data[i+14],data[i+26])>z1)continue;
@@ -72,6 +72,30 @@ function check(){
     const eye=[x,2.247,1.34];
     assert(standable(x,eye[2]));
     for(const u of [-.29,0,.29])clearRay(eye,[u,3.404,.275],'Door sign');
+  }
+  // The full bezel must clear both flanking buttresses and the projecting
+  // sanctuary lamp when seen from the path, including off-centre views.
+  {
+    const {height,depth,radius}=spireClock,F=farSpire.floor;
+    const dial=spireFace(2,depth,0,F+height);
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<dial[0]+1&&c.hi[0]>dial[0]-1&&
+      c.lo[2]<farSpire.z+6&&c.hi[2]>=dial[2]);
+    assert(cells.length);
+    for(const s of [-.58,0,.58]){
+      const eye=spireFace(2,s?5.3:4.3,s,F+1.56);
+      for(let i=0;i<24;i++){
+        const angle=TAU*i/24;
+        const point=add(dial,[radius*sin(angle),radius*cos(angle),.052]);
+        for(const cell of cells)clearRay(eye,point,'Spire clock rim',cell.stream.merged());
+      }
+    }
+    // The dial's porcelain fan is still present and centred in its frame.
+    let face=0;
+    for(const c of cells){
+      const a=c.stream.merged();
+      for(let i=0;i<a.length;i+=12)if(a[i+11]===PAPER&&hypot(a[i]-dial[0],a[i+1]-dial[1],a[i+2]-dial[2])<.001)face++;
+    }
+    assert.equal(face,36);
   }
   const viewer=[.25,2.22,-5.23];
   assert(standable(viewer[0],viewer[2]));

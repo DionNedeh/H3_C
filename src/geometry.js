@@ -61,6 +61,28 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       CHAR=26, LAMP=27, ICE=28, PLASTER=29, SLATE=30, END_GRAIN=31,
       BROCADE=36, ENAMEL=37, GARNET=38, CURTAIN=39, WATCHER=40, WATCHER_FACE=41;
 let closedDepth=0;
+// Batch disjoint ranges from one VAO when supported. Both paths consume
+// the same ordered index ranges. Only the offsets are measured in bytes.
+function rangeDrawer(gl){
+  const multi=gl.getExtension('WEBGL_multi_draw');
+  let counts=new Int32Array(32),offsets=new Int32Array(32);
+  return function drawSome(stream,list){
+    const n=list.length/2;
+    if(!n)return;
+    const {vao,indexType,indexBytes}=stream;
+    gl.bindVertexArray(vao);
+    if(!multi||n===1){
+      for(let i=0;i<list.length;i+=2)gl.drawElements(gl.TRIANGLES,list[i+1],indexType,list[i]*indexBytes);
+      return;
+    }
+    if(n>counts.length){counts=new Int32Array(n*2);offsets=new Int32Array(n*2)}
+    for(let i=0;i<n;i++){
+      offsets[i]=list[2*i]*indexBytes;
+      counts[i]=list[2*i+1];
+    }
+    multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,indexType,offsets,0,n);
+  };
+}
 class Stream {
   constructor(){
     this.parts=[];this.count=0;this.offset=0;this.cutout=false;this.cullable=true;
@@ -181,7 +203,7 @@ class Stream {
     for(let b=0;b<src.length;b+=36){
       lo.fill(Infinity);hi.fill(-Infinity);
       for(let v=b;v<b+36;v+=12){
-        reach(src,v,r);
+        if(reach)reach(src,v,r);
         for(let a=0;a<3;a++){
           const q=src[v+a],d=r[a];
           if(q-d<lo[a])lo[a]=q-d;if(q+d>hi[a])hi[a]=q+d;
@@ -216,13 +238,14 @@ class Stream {
       const all=[0,this.count];
       return axis<0?[all,all,clip]:[all,pure,all];
     }
-    const bins=eye?[[pure,[],[]],[clip,[],[]]]:[[pure],[clip]];
+    // Ordinary static geometry can share one list across both passes.
+    const bins=eye?[[pure,[],[]],[clip,[],[]]]:axis>=0?[[pure],[clip]]:null;
     let start=-1,end=0,band=2,crossing=false,blocked=false;
     const flush=()=>{
       const n=colour.length;
       if(n&&colour[n-2]+colour[n-1]===start)colour[n-1]=end-colour[n-2];
       else colour.push(start,end-start);
-      bins[+crossing][eye?band:0].push(start,end-start);
+      if(bins)bins[+crossing][eye?band:0].push(start,end-start);
     };
     const take=c=>{
       const cut=axis>=0&&c.lo[axis]<minVal;
@@ -252,13 +275,9 @@ class Stream {
       }
     }
     if(start>=0)flush();
+    if(!bins)return [colour,colour,clip];
     if(!eye)return [colour,pure,clip];
     return [colour,pure.concat(bins[0][1],bins[0][2]),clip.concat(bins[1][1],bins[1][2])];
-  }
-  drawSome(gl,list){
-    if(!list.length)return;
-    gl.bindVertexArray(this.vao);
-    for(let i=0;i<list.length;i+=2)gl.drawElements(gl.TRIANGLES,list[i+1],this.indexType,list[i]*this.indexBytes);
   }
   // Where these triangles reach down to height y, within bounds [x0, x1, z0, z1]: the
   // extent of those triangles, gathered by squares of the ground size metres across, as
