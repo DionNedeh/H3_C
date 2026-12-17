@@ -86,6 +86,11 @@ function interior(){
   loft(frame);
   hearth(soot,stone);
   furnish(soot);
+  aside(88073,parlourPanels);
+  aside(88074,clockCabinet);
+  aside(88075,loftGallery);
+  aside(88076,hearthFittings);
+  aside(88077,writingTable);
 }
 function roomJoinery(frame){
   // The deep jambs end at the inner face of the wall. Keep the moulding
@@ -118,6 +123,91 @@ function roomJoinery(frame){
         tube([0,y,z+.073*d],[0,y,z+.091*d],.024,.018,agedGold,BRASS,6,true);
       }
     }
+  }
+}
+
+// Two folded letters and a broken seal beside the lamp. The envelope
+// stays on the bare boards, between the oil reservoir and the edge of
+// the table and clear of both inspectable pages.
+function writingTable(){
+  const linen=tint(0xe1c696),ink=tint(0x71483b),gilt=tint(0xbe9457);
+  const pos=[-.889,1.56,-2.937];
+  const u=dir(.148),v=dir(.148+PI/2),p=(x,z,y)=>at(at(at(pos,u,x),v,z),Y,y);
+  block(add(pos,[.004,.003,-.018]),mul(dir(-.13),.243),mul(dir(-.13+PI/2),.167),
+    mul(Y,.006),mul(linen,.71),CLOTH);
+  block(p(0,0,.009),mul(u,.23),mul(v,.14),mul(Y,.006),mul(linen,.91),CLOTH);
+  // A small raised fold along each diagonal, gathered at the seal.
+  for(const s of [-1,1]){
+    const a=p(.114*s,-.07,.0124),b=p(0,.019,.014),c=p(.114*s,.069,.0124);
+    for(const q of s>0?[a,b,c]:[a,c,b])V(q,Y,q[0],q[2],mul(linen,.81),CLOTH);
+    const line=p(.112*s,-.067,.0138);
+    face(line,b,at(b,v,.002),at(line,v,.002),Y,ink,CLOTH);
+    tube(p(.107*s,-.07,.014),p(.107*s,.069,.014),.001,.001,gilt,BRASS,4);
+  }
+  const flap=[p(-.114,-.07,.013),p(0,.023,.0155),p(.114,-.07,.013)];
+  for(const q of flap)V(q,Y,q[0],q[2],linen,CLOTH);
+  const center=p(0,.012,.014),wax=tint(0xb71729);
+  const stamp=(ang,r,h)=>at(at(center,dir(ang),r),Y,h);
+  for(let i=0;i<16;i++){
+    const a=TAU*i/16,b=TAU*(i+1)/16;
+    const r=t=>.021+.003*cos(t*7)+.001*sin(t*2);
+    face(stamp(a,r(a),0),stamp(b,r(b),0),stamp(b,.015,.006),stamp(a,.015,.006),
+      norm(dir(a+.196,1)),wax,GARNET);
+  }
+  tube(center,at(center,Y,.006),.015,.015,wax,GARNET,16,true);
+  for(let j=0;j<5;j++){
+    const a=TAU*j/5;
+    carvedLeaf(at(center,Y,.0061),stamp(a,.014,.0061),mul(dir(a+PI/2),.0038),.0012,
+      Y,mul(wax,1.44),GARNET);
+  }
+  for(const [x,z,r] of [[.042,.084,.006],[.073,.093,.004],[-.092,.115,.008]]){
+    lump(p(x,z,.001),[r,.002,r],wax,GARNET,7,3,.06);
+  }
+  // The little stamp stands behind the packet. The ebonised handle
+  // flares at the foot and has a short fluted brass ferrule.
+  const seal=[-.947,1.56,-3.145];
+  lathe(seal,[[0,0],[.023,0],[.024,.012],[.019,.023],[.01,.027],[.012,.049],
+    [.017,.052],[.014,.059]],10,gilt,BRASS);
+  lathe(seal,[[.012,.057],[.017,.071],[.025,.105],[.021,.119],[0,.128]],9,tar,WOOD);
+  tube(at(seal,Y,.076),at(seal,Y,.081),.019,.019,gilt,BRASS,10);
+  // Raised seams on the visible ends of the tabletop. Keep this strip
+  // below the projecting pages.
+  for(const d of [-1,1]){
+    const x=-.35+.699*d;
+    beam([x,1.531,-3.617],[x,1.531,-2.682],.016,.008,mul(trim,.65));
+    for(const z of [-3.574,-2.726]){
+      box(x,1.527,z,.013,.044,.093,mul(oak,.64));
+      for(const dz of [-.025,.025]){
+        const a=[x+.006*d,1.53,z+dz];
+        tube(a,at(a,X,.007*d),.007,.005,gilt,BRASS,6,true);
+      }
+    }
+  }
+  // A drop handle on each drawer. Their outline follows the low
+  // points in the bowed apron. The narrow middle panel carries a lock.
+  const front=(w,y,z=-2.715)=>[-.35+w,y,z];
+  for(const side of [-1,1]){
+    const w=side*.321;
+    box(-.35+w,1.463,-2.722,.444,.083,.012,tint(0x4f2622));
+    for(const d of [-1,1]){
+      box(-.35+w,1.463+.036*d,-2.712,.433,.008,.013,oak);
+      const a=front(w+.077*d,1.453);
+      tube(a,at(a,Z,.021),.028,.017,gilt,BRASS,8,true);
+    }
+    const handle=[];
+    for(let j=0;j<=12;j++){
+      const a=j*PI/12;
+      handle.push(front(w+.077*cos(a),1.451-.061*sin(a),-2.696+.013*sin(a)));
+    }
+    wire(handle,.0065,gilt,BRASS,5);
+  }
+  box(-.35,1.455,-2.718,.078,.095,.014,gilt,BRASS);
+  tube(front(0,1.466),front(0,1.466,-2.689),.023,.014,tar,IRON,7,true);
+  box(-.35,1.447,-2.71,.012,.029,.009,tar,IRON);
+  // A ring of burgundy on the cup and two thin gold stripes at the foot.
+  const cup=[-.18,1.56,-3.32];
+  for(const [h,c] of [[.024,gilt],[.034,gilt],[.076,claret]]){
+    tube(at(cup,Y,h),at(cup,Y,h+.004),.0426,.0426,c,BRASS,12);
   }
 }
 // A floor over the front of the room at y = 3.65, on joists, a header beam and two posts,
@@ -953,4 +1043,396 @@ function swingBarred(angle,lift){
   const shut=angle<.004;
   actors.barredLight.drawInMain=actors.barredLight.drawInMirror=actors.barredLight.drawInRoomMirror=shut;
   for(const a of thresholdParts)a.drawInMain=a.drawInMirror=a.drawInRoomMirror=a.shut===shut;
+}
+
+// Thin fields of stamped silk and inlaid timber. There are only six
+// millimetres between the boards and the growing eyes on the back wall.
+// A panel uses three very shallow planes within that gap. The carved
+// elements with real depth live on the studs or outside the eye field.
+function parlourPanels(){
+  const paint=tint(0x52202e),edge=tint(0x95623f),wood=tint(0x583a2e);
+  const panel=(origin,right,normal)=>{
+    const p=(u,y,h)=>at(at(at(origin,right,u),Y,y),normal,h);
+    // A long grain follows the axis of each of the separate rails.
+    const strip=(a,b,lo,hi,h,c,m=WOOD)=>{
+      const corners=[p(a,lo,h),p(b,lo,h),p(b,hi,h),p(a,hi,h)];
+      const w=b-a,l=hi-lo;
+      if(l>w)corners.push(corners.shift());
+      face(...corners,normal,c,m,max(l,w),min(l,w),.5+a,.8+hi);
+    };
+    const dado=(a,b,bays,top)=>{
+      strip(a,b,.935,top,.0016,tar);
+      const span=(b-a)/bays;
+      for(let i=0;i<bays;i++){
+        const u=mix(a,b,i/bays)+.016,v=u+span-.032;
+        strip(u,v,.964,top-.058,.003,wood);
+        // A mitred rebate with one catching edge. The thin upper rail
+        // continues right through the uprights like a string inlay.
+        strip(u,v,.964,.982,.0045,edge);
+        strip(u,u+.013,.983,top-.078,.0045,mul(trim,.6));
+        strip(v-.021,v,.983,top-.078,.0045,dark);
+        strip(u,v,top-.078,top-.058,.0045,dark);
+      }
+      strip(a,b,top-.044,top-.022,.0033,edge,BRASS);
+      strip(a,b,top-.016,top,.0033,mul(trim,.57));
+    };
+    const silk=(a,b,lo,hi,hue)=>{
+      const w=b-a,mid=.5*(a+b);
+      // The damask repeats at the same physical scale in every panel.
+      // Negate the texture offset to keep the rug's border out of view.
+      face(p(a,lo,.0018),p(b,lo,.0018),p(b,hi,.0018),p(a,hi,.0018),
+        normal,hue,BROCADE,w*.578,(hi-lo)*.866,-2,-3);
+      for(const [left,right] of [[a,a+.034],[b-.034,b]]){
+        strip(left,right,lo,hi,.003,wood);
+        strip(left+.014,right-.013,lo,hi,.0044,edge,BRASS);
+      }
+      for(const y of [hi-.02,lo+.02]){
+        strip(a+.034,b-.034,y-.014,y+.014,.0031,mul(oak,.57));
+      }
+      // Blind ogee with a pair of slender, turned-in leaf tips. Draw it
+      // as flat bands of marquetry, following the contour at each step.
+      for(const d of [-1,1]){
+        const line=(i,r)=>{
+          const t=i/9;
+          return p(mid+d*((w*.5-r)*(1-t)),
+            hi-.48+.412*t+.055*sin(TAU*t)-t*(r-.043),.0032);
+        };
+        for(let i=0;i<9;i++){
+          face(line(i,.043),line(i+1,.043),line(i+1,.07),line(i,.07),
+            normal,edge,BRASS,w*.066,.023);
+        }
+        const base=p(mid+d*.041,hi-.352,.0034);
+        const tip=p(mid+d*w*.298,hi-.445,.0034);
+        carvedLeaf(base,tip,add(mul(right,.021*d),mul(Y,.038)),.001,normal,
+          mul(edge,.82));
+      }
+      carvedLeaf(p(mid,hi-.083,.0035),p(mid,hi-.417,.0035),
+        mul(right,.059),.001,normal,edge);
+    };
+    return {dado,silk};
+  };
+  const back=panel([0,0,-5.552],X,Z),left=panel([-3.262,0,0],Z,X);
+  const front=panel([0,0,-.328],X,mul(Z,-1));
+  const right=panel([3.262,0,0],Z,mul(X,-1));
+  back.dado(-1.194,1.294,5,1.382);
+  back.dado(1.409,2.491,2,1.382);
+  back.dado(2.601,3.143,1,1.382);
+  back.silk(-1.187,-.238,1.387,3.814,paint);
+  back.silk(1.412,2.488,1.387,3.814,mul(paint,.78));
+  left.dado(-4.897,-3.903,2,1.34);
+  left.dado(-3.798,-2.203,3,1.34);
+  left.dado(-2.097,-1.012,2,1.34);
+  left.silk(-4.891,-4.079,1.346,3.816,mul(paint,.63));
+  left.silk(-2.004,-1.014,1.346,3.356,mul(paint,.89));
+  right.dado(-2.685,-.833,4,1.216);
+  for(const [a,b] of [[-3.138,-1.088],[1.088,3.138]])front.dado(a,b,4,1.128);
+  // The back wall's dark upright stiles are already clear of the eye
+  // openings. Stop the larger collar mouldings above and below them.
+  for(const x of [-1.25,1.35,2.55]){
+    for(const [y,w,h] of [[1.39,.109,.057],[3.813,.117,.054],[3.87,.153,.056]]){
+      box(x,y,-5.497,w,h,.106,wood);
+      box(x,y+.011,-5.444,w-.01,.009,.013,edge,BRASS);
+    }
+    for(const d of [-1,1]){
+      const a=[x+.031*d,1.42,-5.463];
+      tube(a,[a[0],3.787,a[2]],.008,.008,edge,BRASS,4);
+    }
+  }
+  // Moldings under the plates pick up the raking light from the lamp.
+  for(const [a,b] of [[-3.144,-1.289],[-1.209,1.31],[1.393,2.506],[2.592,3.155]]){
+    beam([a,3.894,-5.495],[b,3.894,-5.495],.058,.109,wood);
+    beam([a,3.929,-5.432],[b,3.929,-5.432],.026,.028,edge,BRASS);
+  }
+  // A narrow lip below the mirror bridges the two bays. It deliberately
+  // ends well below the silver to avoid changing the reflected image.
+  box(.25,1.646,-5.511,.543,.042,.084,wood);
+  for(const d of [-1,1]){
+    const x=.25+d*.227;
+    beam([x,1.615,-5.54],[x,1.685,-5.459],.041,.038,edge);
+  }
+}
+
+// The clock is still small and mechanical. The carved pediment and the
+// two side columns only attach to the case, leaving the dial and entire
+// swing of the pendulum exposed.
+function clockCabinet(){
+  const walnut=tint(0x50302b),gilt=tint(0xc68d55);
+  const p=(u,y,x=-3.047)=>[x,y,-3.85+u];
+  for(const d of [-1,1]){
+    const z=-3.85+d*.176;
+    // A knopped post on a square shoe, with an ebonised shaft.
+    const foot=[-3.067,2.329,z];
+    lathe(foot,[[.03,0],[.03,.055],[.019,.078],[.023,.107],
+      [.014,.142],[.014,.766],[.029,.796],[.033,.836]],7,walnut,WOOD);
+    for(const h of [.044,.114,.787,.831]){
+      tube(at(foot,Y,h-.006),at(foot,Y,h+.006),.027,.027,gilt,BRASS,7);
+    }
+    // A narrow plaque over the arch spring, repeated at the foot.
+    for(const h of [2.349,3.155]){
+      tube(p(d*.18,h,-3.08),p(d*.18,h,-3.034),.019,.009,gilt,BRASS,6,true);
+    }
+    const finial=[-3.099,3.222,z];
+    lathe(finial,[[.025,0],[.03,.043],[.013,.059],[.036,.088],
+      [.021,.109],[0,.171]],7,gilt,BRASS);
+    // Flank the little gold arch with a pair of cast leaves.
+    carvedLeaf(p(0,3.329),p(d*.118,3.263),[0,.014,d*.019],.014,X,gilt);
+  }
+  // A triangular shadow board seated firmly on the cornice.
+  for(const q of [p(-.171,3.237,-3.059),p(0,3.338,-3.059),p(.171,3.237,-3.059)]){
+    V(q,X,q[1],q[2],walnut,WOOD);
+  }
+  lathe(p(0,3.323,-3.105),[[.037,0],[.015,.054],[.043,.087],[.021,.112],
+    [.02,.141],[0,.201]],8,walnut,WOOD);
+  tube(p(0,3.277,-3.062),p(0,3.277,-3.031),.033,.022,gilt,BRASS,8,true);
+  tube(p(0,3.277,-3.031),p(0,3.277,-3.019),.023,.013,claret,GARNET,8,true);
+  // Brackets beneath the case. The rounded bottom stops short of the
+  // loose pendulum even when viewed from directly underneath.
+  for(const d of [-1,1]){
+    const u=d*.116;
+    beam(p(u,2.256,-3.069),p(u,2.138,-3.179),.034,.044,walnut);
+    box(-3.158,2.21,-3.85+u,.039,.142,.038,walnut);
+    tube(p(u,2.183,-3.138),p(u,2.183,-3.119),.013,.008,gilt,BRASS,5,true);
+  }
+  box(-3.109,2.261,-3.85,.142,.036,.32,walnut);
+  lathe(p(0,2.121,-3.109),[[0,0],[.031,.039],[.02,.062],
+    [.044,.087],[.051,.128]],8,gilt,BRASS);
+}
+
+// A gallery across the open side of the loft. Its end post stops short
+// of the ladder. Keep an opening in the middle to see the little lamp,
+// and leave clear air under the header for all five hanging bats.
+function loftGallery(){
+  const walnut=tint(0x664532),bronze=tint(0x97673d),railZ=-1.912;
+  const p=(x,y,dz=0)=>[x,y,railZ+dz];
+  for(const side of [-1,1]){
+    const u=x=>side*x;
+    for(const x of [.694,1.732]){
+      const foot=p(u(x),3.645);
+      post(foot[0],3.978,railZ,.083,.667,.081,walnut);
+      box(foot[0],3.742,railZ,.106,.188,.106,mul(walnut,.69));
+      for(const h of [.18,.516,.624]){
+        box(foot[0],3.645+h,railZ,.111,.019,.111,bronze,BRASS);
+      }
+      lathe(at(foot,Y,.652),[[.069,0],[.057,.043],[.026,.057],[.064,.102],
+        [.052,.146],[0,.206]],7,walnut,WOOD);
+    }
+    const x=u(1.216);
+    box(x,3.725,railZ,.998,.082,.073,walnut);
+    box(x,4.215,railZ,1.018,.083,.088,walnut);
+    box(x,4.259,railZ,.959,.022,.112,mul(trim,.72));
+    box(x,4.173,railZ-.049,.958,.018,.024,bronze,BRASS);
+    // Routed splats. The open centres are holes in the mesh, not dark
+    // marks on a flat board. Each side is sawn to the same template.
+    for(let i=0;i<5;i++){
+      const cx=u(.837+i*.187);
+      const profile=[[.052,3.762,0],[.072,3.805,.015],[.057,3.889,.03],
+        [.034,3.987,.002],[.072,4.071,.027],[.029,4.176,0]];
+      for(const d of [-1,1])for(let j=1;j<profile.length;j++){
+        const q=(idx,inner,sign)=>{
+          const [w,y,gap]=profile[idx];
+          return p(cx+d*(inner?gap:w),y,sign*.02);
+        };
+        for(const s of [-1,1]){
+          face(q(j-1,false,s),q(j,false,s),q(j,true,s),q(j-1,true,s),
+            mul(Z,s),walnut,WOOD,.074,.039,i*.24,j*.21);
+        }
+        for(const inner of [true,false]){
+          const a=q(j-1,inner,-1),b=q(j,inner,-1);
+          const n=norm(mul(cross(sub(b,a),Z),inner?-d:d));
+          face(a,b,q(j,inner,1),q(j-1,inner,1),n,inner?bronze:dark,WOOD,.077,.04);
+        }
+      }
+      box(cx,3.984,railZ,.083,.026,.052,bronze,BRASS);
+    }
+    // Carved facings on the existing header beam, behind the roosts.
+    const end=u(1.698);
+    beam(p(end,3.574,-.118),p(0,3.574,-.118),.023,.023,bronze,BRASS);
+    for(let i=0;i<6;i++){
+      carvedLeaf(p(u(.037+.278*i),3.502,-.117),p(u(.258+.278*i),3.502,-.117),
+        [0,.042,0],.014,mul(Z,-1),mul(agedGold,.73));
+    }
+  }
+  // A fringed blanket over the right rail. Follow the rounded crown
+  // from the shorter hanging end to the longer fringed end.
+  const fold=(u,v)=>{
+    const x=1.203+.59*(u-.5),wave=.008*cos(u*7*PI+v*.32);
+    const crest=(v>=0&&v<=1);
+    if(crest)return p(x,4.29+.013*sin(PI*v)+wave,.076-.152*v);
+    const f=abs(v<0?v:v-1),s=v<0?1:-1;
+    const fall=f*(v<0?.289:.527)+f*(.021*sin(3*PI*u)+.025*u);
+    return p(x,4.29+wave-fall,s*(.076+(.061+wave*4)*f));
+  };
+  const rows=[-1,-.89,-.32,0,.25,.5,.75,1,1.24,1.62,1.928,2];
+  const length=v=>v<0?.289*(1+v):v<=1?.289+.152*v:.441+.527*(v-1);
+  for(let i=0;i<21;i++){
+    const left=i/21,right=(i+1)/21;
+    for(let j=1;j<rows.length;j++){
+      const low=rows[j-1],high=rows[j];
+      const a=fold(left,low),b=fold(right,low),c=fold(right,high),d=fold(left,high);
+      const hem=i===0||i===20;
+      face(a,b,c,d,norm(cross(sub(b,a),sub(d,a))),hem?bronze:mul(claret,.91),hem?CLOTH:BROCADE,
+        .324/21,(length(high)-length(low))/.968,.338+left*.324,length(low)/.968);
+    }
+    const a=fold(left,2),b=fold(right,2);
+    const q=at(lerp(a,b,.5),Y,-rnd(.036,.07));
+    face(a,b,at(q,X,.006),at(q,X,-.006),mul(Z,-1),mul(agedGold,.81),CLOTH);
+  }
+  // A band of stock and iron at the top of the ladder. A handhold
+  // follows the rake and returns to the beam at either end.
+  for(const d of [-1,1]){
+    const x=-2.30+.25*d;
+    const rail=(y,z)=>[x+d*.03,y,-2.75+(y-.8)*.28+z];
+    const path=[rail(3.951,0),rail(3.99,-.084),rail(4.303,-.084),rail(4.341,0)];
+    wire(path,.016,bronze,BRASS,6);
+    for(const y of [3.951,4.341]){
+      const q=rail(y,0);
+      tube(at(q,X,-.009*d),at(q,X,.016*d),.029,.021,steel,IRON,7,true);
+    }
+  }
+}
+
+// A small run of transfer-printed tiles on the chimney breast. Each
+// rosette is made from four glazed petals, with a brass pin at the join.
+// The worn, darker ones sit beside the smoke-blackened firebox.
+function hearthFittings(){
+  const center=-3.565,glaze=tint(0x265053),ivory=tint(0xdcb97e);
+  const N=mul(X,-1),bronze=tint(0xa77440),wood=tint(0x5c3629);
+  const p=(u,y,x)=>[x,y,center+u];
+  const tile=(u,y,x,size,light)=>{
+    const jade=mul(glaze,light*rnd(.62,1.12)),side=size*.462;
+    const q=(a,b,f=0)=>p(u+a*size,y+b*size,x-f);
+    box(x+.013,y,center+u,.028,side*2,side*2,jade,ROCK);
+    face(q(-.39,-.39,.002),q(.39,-.39,.002),q(.39,.39,.002),q(-.39,.39,.002),
+      N,mul(jade,.82),GARNET,size,size);
+    for(const d of [-1,1]){
+      const f=mul(ivory,light*.83);
+      carvedLeaf(q(0,0,.003),q(0,.413*d,.003),mul(Z,size*.111),.006,N,f,CLOTH);
+      carvedLeaf(q(0,0,.003),q(.413*d,0,.003),mul(Y,size*.111),.006,N,f,CLOTH);
+    }
+    carvedLeaf(q(0,-.133,.007),q(0,.133,.007),mul(Z,size*.113),.004,N,bronze);
+  };
+  for(const d of [-1,1]){
+    const z=center+d*.444;
+    // Two narrow tiled fields flank the cameo. A beaded inner edge
+    // separates the bright colours from her paper silhouette.
+    box(2.202,2.431,z,.025,1.04,.199,mul(tar,.58),ROCK);
+    for(let i=0;i<6;i++)tile(.444*d,2.009+.169*i,2.163,.169,.89);
+    for(const off of [-.091,.091]){
+      const a=[2.172,1.905,z+off];
+      tube(a,at(a,Y,1.053),.012,.012,bronze,BRASS,5);
+    }
+    // A return along the side edge of the projecting stone cap.
+    box(2.55,2.975,center+d*.573,.687,.059,.111,wood);
+    box(2.529,2.932,center+d*.617,.697,.027,.034,bronze,BRASS);
+    // Cast ornaments carry the shelf and mask the ends of the diagonal
+    // wooden struts. Their heel rests against the old jamb stones.
+    const heel=d*.534;
+    const points=[];
+    for(let i=0;i<=10;i++){
+      const a=i*PI/20;
+      points.push(p(heel,1.493+.296*sin(a),1.954+.204*cos(a)));
+    }
+    wire(points,.022,bronze,BRASS,5);
+    for(const off of [-.021,.021]){
+      const u=heel+off;
+      tube(p(u,1.724,2.09),p(u,1.79,2.002),.013,.014,steel,IRON,5);
+    }
+    box(2.17,1.153,center+.447*d,.045,.59,.114,mul(tar,.88),ROCK);
+    for(let i=0;i<4;i++)tile(.447*d,.937+.145*i,2.134,.124,.52);
+    // Heel plates at the two spring points of the arch.
+    box(2.155,1.473,center+.452*d,.081,.028,.158,bronze,BRASS);
+  }
+  box(2.18,2.974,center,.153,.068,1.274,wood);
+  box(2.142,2.932,center,.116,.022,1.207,bronze,BRASS);
+  for(let j=-6;j<=6;j++){
+    box(2.132,2.901,center+j*.089,.043,.042,.064,mul(wood,j%2?.91:1.21));
+  }
+  // A little crown above the portrait, cut down to the narrow throat
+  // of the chimney and braced on the cornice.
+  for(const d of [-1,1]){
+    let a=p(d*.34,3.008,2.158);
+    for(let j=1;j<=7;j++){
+      const t=j/7,b=p(d*.34*(1-t),3.008+.212*t*t,2.158);
+      beam(a,b,.038,.042,wood);a=b;
+    }
+    carvedLeaf(p(d*.205,3.006,2.158),p(d*.061,3.088,2.158),
+      [0,.031,-d*.019],.019,N,agedGold);
+  }
+  tube(p(0,3.008,2.158),p(0,3.27,2.158),.031,.018,bronze,BRASS,7);
+  carvedLeaf(p(0,3.074,2.143),p(0,3.292,2.143),[0,0,.061],.032,N,claret,GARNET);
+  // Projecting ogee lip, acanthus fan and the small brass catches on
+  // the shelf front. Leave the objects on its upper surface untouched.
+  box(1.967,1.89,center,.028,.02,1.398,bronze,BRASS);
+  box(1.984,1.791,center,.116,.025,1.252,wood);
+  for(let j=-7;j<=7;j++){
+    const u=j*.089;
+    carvedLeaf(p(u-.044,1.861,1.968),p(u+.042,1.861,1.968),[0,.017,0],.009,N,
+      j%2?bronze:agedGold);
+  }
+  // A bed of ironstone in front of the dogs. Tile only the visible
+  // apron. The embers, kettle and retaining bars remain in view.
+  for(let j=-3;j<=3;j++){
+    for(let i=0;i<2;i++){
+      const x=1.859+i*.14,u=.139*j;
+      const point=(dx,dz)=>p(u+dz,.865,x+dx);
+      box(x,.86,center+u,.135,.009,.134,(i+j)%2?mul(glaze,.6):mul(wood,.8),ROCK);
+      for(const s of [-1,1]){
+        carvedLeaf(point(0,0),point(.055*s,0),[0,0,.018],.002,Y,mul(ivory,.46),ROCK);
+        carvedLeaf(point(0,0),point(0,.055*s),[.018,0,0],.002,Y,mul(ivory,.46),ROCK);
+      }
+    }
+  }
+  // Close the outer corners with a low fender. Horizontal and vertical
+  // bars meet below the level of the kettle, preserving the open fire.
+  for(const d of [-1,1]){
+    const q=p(d*.481,.86,1.796);
+    lathe(q,[[.038,0],[.031,.022],[.017,.052],[.018,.113],
+      [.039,.133],[.022,.151],[0,.176]],8,bronze,BRASS);
+    tube(at(q,Y,.088),add(q,[.36,.088,0]),.012,.012,steel,IRON,6);
+  }
+  for(let k=-4;k<=4;k++){
+    tube(p(k*.096,.858,1.795),p(k*.096,.942,1.795),.011,.006,steel,IRON,5);
+  }
+  tube(p(-.481,.941,1.795),p(.481,.941,1.795),.012,.012,bronze,BRASS,7);
+  fireIrons();
+}
+
+// The stand, scoop, poker and pair of tongs all sit within the stone
+// hearth's existing floor space. Leave room to walk around either side.
+function fireIrons(){
+  const iron=tint(0x3d342d),bronze=tint(0x9b663d);
+  const base=[2.051,.86,-3.971];
+  const p=(u,h,v=0)=>add(base,[v,h,u]);
+  lathe(base,[[0,0],[.071,0],[.069,.014],[.052,.031],[.027,.04],
+    [.019,.069],[.012,.586],[.029,.611],[.024,.636],[0,.646]],9,iron);
+  tube(p(-.087,.592),p(.088,.592),.009,.009,bronze,BRASS,7,true);
+  for(const u of [-.065,0,.065]){
+    const rod=h=>p(u,h,-.034);
+    const ring=[];
+    for(let i=0;i<=10;i++)ring.push(p(u+.021*sin(i*TAU/10),.604+.026*cos(i*TAU/10),-.036));
+    wire(ring,.005,bronze,BRASS,5);
+    tube(p(u,.625),p(u,.625,-.048),.007,.007,bronze,BRASS,5,true);
+    tube(p(u,.625),p(u,.592),.008,.008,bronze,BRASS,5);
+    lathe(rod(.468),[[.008,0],[.014,.012],[.01,.033],[.011,.078],
+      [.016,.094],[.006,.113]],7,bronze,BRASS);
+    const end=u===0?.121:.086;
+    tube(rod(.47),rod(end),.006,.005,iron,IRON,6);
+    if(u<0){
+      tube(rod(end),p(u,end-.023,-.063),.006,0,iron,IRON,6);
+    }else if(u>0){
+      const point=(w,h)=>p(u+w,h,-.034);
+      for(const s of [-1,1]){
+        wire([point(0,.312),point(.023*s,.173),point(.02*s,.091),
+          point(.009*s,.072)],.004,iron,IRON,4);
+      }
+    }else{
+      const edge=(s,h,k)=>p(.029*s,h,-.035-k);
+      face(edge(-1,.051,.02),edge(1,.051,.02),edge(.7,.158,0),edge(-.7,.158,0),
+        norm([-1,.187,0]),iron,IRON,.059,.11);
+      for(const d of [-1,1]){
+        face(edge(d,.051,.02),edge(d,.062,.031),edge(.7*d,.146,.011),
+          edge(.7*d,.158,0),mul(Z,d),iron,IRON,.014,.107);
+      }
+    }
+  }
 }

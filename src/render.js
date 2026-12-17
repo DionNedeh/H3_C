@@ -326,7 +326,7 @@ function renderer(canvas){
     // collecting any lights or rooms for a completely hidden far side.
     if(showFar)farSide.follow(eye,forward,side);
     const farValues=showFar?farSide.uniforms(eye,forward,mainFarPlanes,farMirror&&farMirror.planes):farSide.unlit;
-    const all={...base,...farValues,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
+    const all={...base,...farValues,...driveLights,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
       mirrorMap:mirror.color,mirrorMode:inside?2:1,mirrorLevel:0,region:0,side,portalOpen:portalActive,
       depthK:[near*farPlane,farPlane,farPlane-near],
       eyes:scene.eyes,guide:1-far.door,eclipse:scene.eclipse,

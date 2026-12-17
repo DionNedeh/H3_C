@@ -170,6 +170,7 @@ void enter(vec3 p){
 `;
 const air=portalGLSL+`
 uniform vec3 moon,bulb,farMoon;
+uniform vec3 orchardFlame,gateFlame;
 uniform float clock,fire;
 // The cabin's single room, from the inside face of the walls up under the roof.
 bool indoors(vec3 p){return p.z<-.04&&p.z>-5.57&&abs(p.x)<3.28&&p.y<7.18-abs(p.x)*.866;}
@@ -293,6 +294,15 @@ vec3 farSky(vec3 v){
   c+=vec3(.024,.086,.093)*curl*curl*sheen*smoothstep(-.45,.5,-v.z);
   float m=dot(v,farMoon),dist=acos(clamp(m,-1.,1.));
   vec3 silver=mix(vec3(.051,.064,.092),vec3(.24,.29,.36),pow(max(m,0.),7.));
+  // A wind-sheared edge to the veil, lit from behind. Reuse the cloud
+  // field for a faint spectral halo where ice crystals catch the moon.
+  float litEdge=veil*(1.-veil);
+  float inner=abs(dist-.381);
+  float halo=(1.-smoothstep(.001,.035,inner))*(.18+.82*veil);
+  vec3 ring=mix(vec3(.089,.04,.028),vec3(.02,.056,.09),smoothstep(.36,.395,dist));
+  c+=ring*halo*sheen;
+  c+=silver*litEdge*.47*smoothstep(.35,.94,m);
+  c*=1.-veil*.21;
   c=mix(c,silver,veil*.46);
   c+=vec3(.2,.23,.29)*(.25*exp(-dist*2.6)+.6*exp(-dist*10.)+1.1*exp(-dist*30.));
   vec3 q=normalize(cross(farMoon,vec3(0.,1.,0.))),w=cross(q,farMoon);
@@ -339,6 +349,8 @@ void main(){
   float cloud=fb(q*1.96+fb1(q*2.73)*.89)*.67+fb1(q*5.08)*.239+fb1(q*17.543)*.091;
   float veil=smoothstep(.306,.76,cloud);
   vec3 c=mix(vec3(.132,.243,.346),vec3(.018,.052,.106),smoothstep(-.01,.675,h));
+  float edge=veil*(1.-veil);
+  c+=edge*vec3(.143,.217,.276)*smoothstep(.62,.96,dot(moon,v));
   c+=vec3(.39,.57,.691)*(.27*exp(-dist*3.594)+.868*exp(-dist*13.91)+1.45*exp(-dist*43.));
   if(dist<.028){
     vec3 moonlight=vec3(1.82,2.193,2.36)*(1.-smoothstep(.0255,.027,dist))*(.08+fb(v.xy*133.)*1.265);
@@ -406,7 +418,11 @@ vec3 endWood(vec2 st,vec3 base){
   float phase=r*470.+cut.r*1.85+cut.b*8.;
   float detail=1.-smoothstep(.006,.016,fwidth(r));
   float ring=smoothstep(.27,.98,cos(phase));
-  return base*(.77+.55*cut.r+detail*(.075-.31*ring));
+  vec2 t=st/max(r,.001);
+  float split=abs(t.x-.377*t.y+.085*(cut.r-.53));
+  float check=smoothstep(.015,.065,r)*(1.-smoothstep(.004,.048,split));
+  float rays=smoothstep(.71,.89,cut.b+.11*t.y);
+  return base*(.77+.55*cut.r+detail*(.075-.31*ring-.375*check+.134*rays));
 }
 // Patchy tarnish dulls the highlight as well as the pigment. Use world
 // scale on ironwork so small turned parts don't carry metre-wide rust.
@@ -415,7 +431,9 @@ void metalFinish(inout vec3 base,inout float gloss,inout float spec,inout vec3 t
   base*=.51+patina;
   if(mat==11){
     float oxide=smoothstep(.53,.78,patina);
-    base=mix(base,vec3(.048,.095,.071),oxide*.74);
+    float seam=smoothstep(.41,.54,patina)*(1.-oxide);
+    base=mix(base,vec3(.036,.105,.082),oxide*.84);
+    base*=1.+seam*.16;
     gloss=mix(124.,27.,oxide);spec=2.4*(1.-.79*oxide);
     tint=mix(vec3(1.14,.88,.48),vec3(1.),oxide);
   }else if(mat==4){
@@ -423,7 +441,12 @@ void metalFinish(inout vec3 base,inout float gloss,inout float spec,inout vec3 t
     float rust=smoothstep(.58,.78,scale*.67+patina*.33);
     base=mix(base,vec3(.107,.032,.013)*(.56+.65*patina),rust*.69);
     gloss=mix(94.,14.,rust);spec=1.08-.97*rust;
-  }else{gloss=103.;spec=1.119;}
+  }else{
+    // Fine clouding on pressed glass, interrupted by clear patches.
+    float cloud=smoothstep(.46,.7,patina);
+    base=mix(base,vec3(.089,.112,.119),.46*cloud);
+    gloss=mix(133.,49.,cloud);spec=1.25-.77*cloud;
+  }
 }
 `;
 // The room's own lights. The table lamp casts shadows from a six-face depth atlas, three
@@ -538,14 +561,20 @@ void main(){
       float t=fract(clock*1.16+r.x+float(i)*.42);
       vec2 f=fract(u)-.17-.66*r.yz;
       float x=length(f)-t*.344;
-      ripple+=normalize(f)*sin(x*102.)*exp(-abs(x)*28.)*(1.-t)*.56;
+      float wave=sin(x*102.)*exp(-abs(x)*28.);
+      float echo=x+.087;
+      wave+=.29*sin(echo*93.)*exp(-abs(echo)*37.)*smoothstep(.21,.41,t);
+      ripple+=f*inversesqrt(max(dot(f,f),.00001))*wave*(1.-t)*.56;
     }
     vec3 wn=normalize(vec3(ripple.x*.22,1.,ripple.y*.22));
     float fresnel=.072+.773*pow(1.-max(abs(v.y),0.),4.);
     vec2 reflUV=clamp(gl_FragCoord.xy*pixel+ripple*vec2(.025,.064),pixel,1.-pixel);
     vec3 mirror=mirrorMode==1?texture(mirrorMap,reflUV).rgb:mistColor(reflect(-v,wn))*.7;
     float glint=pow(max(0.,dot(wn,normalize(moon+v))),160.)*.14;
-    color=vec4(mix(C*.24,mirror,fresnel)+vec3(.5,.78,.95)*glint,1.);
+    // Tiny hills on the submerged mud stay fixed while the reflection moves.
+    vec4 floorData=texture(relief,vec3((q+.022*ripple)*.427,3.));
+    vec3 bed=C*(.093+.36*floorData.r)*vec3(1.09,1.,.8);
+    color=vec4(mix(bed,mirror,fresnel)+vec3(.5,.78,.95)*glint,1.);
     return;
   }
   if(mat==20){
@@ -620,6 +649,13 @@ void main(){
       if(mat==9)moss*=smoothstep(.06,.893,n.y);
       if(mat==3)moss*=smoothstep(.018,.21,P.y);
       albedo=mix(albedo,albedo.g*vec3(.608,.856,.351),moss);
+      if(mat==1||mat==9){
+        // Pale crusts on the high points of shaded bark and wet stone.
+        float ridge=.48*data.r+.34*data.b+.18*wear;
+        float fringe=smoothstep(.64,.68,ridge)*(1.-smoothstep(.68,.71,ridge));
+        float crust=smoothstep(.65,.76,ridge)*.61+.32*fringe;
+        albedo=mix(albedo,vec3(.181,.209,.131)*(.57+.78*data.r),crust*moss);
+      }
     }
     if(mat==3||mat==10||mat==9){gloss=53.;spec=.15+smoothstep(.22,.68,data.b)*.431;}
     if(mat==3){
@@ -715,6 +751,17 @@ void main(){
   vec3 fireColor=vec3(1.,.369,.106)*fire;
   if(dist<42.){
     vec3 warm=vec3(0.);
+    // The two little roadside lamps are far enough apart to touch
+    // only one pool at a time. No shadow map or light list is needed.
+    if(P.z>2.91&&P.y<5.95){
+      vec3 lampPos=P.z<11.?orchardFlame:gateFlame;
+      vec3 delta=lampPos-P;
+      float fall=1.-smoothstep(.16,5.,dot(delta,delta));
+      if(fall>0.){
+        vec3 flame=vec3(.91,.326,.083)*fire*fall;
+        warm+=poolLight(P,n,v,lampPos,flame,gloss,spec,specTint);
+      }
+    }
     if(P.z>-.22&&P.y<3.89){
       vec3 bl=bulb-P;
       float bd=dot(bl,n);
@@ -1394,6 +1441,15 @@ float pointFog(vec3 lightPos,vec3 dir,float dist,float core2){
   float invH=inversesqrt(h2);
   return invH*(atan((dist-t0)*invH)-atan(-t0*invH));
 }
+// Tight scatter with the same depth stop as the shafts. Skip the
+// integral on any ray which never gets near the lamp.
+float driveFog(vec3 src,vec3 dir,float dist){
+  vec3 toLamp=src-eye;
+  vec3 delta=toLamp-dir*clamp(dot(toLamp,dir),0.,dist);
+  float d2=dot(delta,delta);
+  if(d2>=1.6)return 0.;
+  return pointFog(src,dir,dist,.081)*(1.-smoothstep(.0,1.6,d2));
+}
 vec3 airLight(vec3 dir,float dist,float seed){
   float len=min(38.,dist),stepLen=len/12.,shafts=0.,density=0.;
   vec3 p=eye+dir*(seed*stepLen),stepP=dir*stepLen;
@@ -1418,6 +1474,8 @@ vec3 airLight(vec3 dir,float dist,float seed){
   }else{
     float g=pointFog(bulb,dir,min(dist,24.),.28);
     col+=vec3(1.,.42,.13)*fire*g*.024;
+    float drive=driveFog(orchardFlame,dir,dist)+driveFog(gateFlame,dir,dist);
+    col+=vec3(1.,.41,.108)*fire*.008*drive;
   }
   return col;
 }

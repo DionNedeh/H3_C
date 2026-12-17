@@ -134,6 +134,11 @@ function cabin(){
   aside(4127,shell);
   porch();roof();chimney();lantern();chair();logs();
   aside(80869,porchJoinery);
+  aside(26031,vergeTrim);
+  aside(26032,copperEaves);
+  aside(26033,woodShelter);
+  aside(26034,stairFittings);
+  aside(26035,roseBasket);
 }
 // Keep the grain continuous along the tread. The worn lip is broader where
 // boots land and tapers to a narrow chamfer at either end of the stair.
@@ -633,7 +638,9 @@ function chimney(){
   }
   box(x,7.217,z,1.014,.161,1.078,tint(0x534a43),ROCK);
   tube([x,7.26,z],[x,7.545,z],.25,.23,steel,IRON,11);
-  tube([x,7.543,z],[x,7.599,z],.299,.255,tar,IRON,11,true);
+  skip(2); // The old solid flue cap is now an open, rolled lip.
+  lathe([x,7.543,z],[[.222,0],[.299,0],[.255,.056],[.2,.056],
+    [.198,0],[.191,-.157],[0,-.157]],11,tar,IRON);
 }
 function lantern(){
   const p=(x,y,z)=>add(lamp,[x,y,z]);
@@ -764,5 +771,277 @@ function logs(){
         norm([1,sin((a+b)*.5),cos((a+b)*.5)]),bark,WOOD,.057,.011);
     }
     for(const q of [cut(s,.26,.009),cut(s+.038,.814,.008),cut(s-.043,.814,.008)])v(q,tar);
+  }
+}
+
+// Faceted insets in the bargeboards, joinery and fire tiles. A ridge from
+// shoulder to tip catches the light without a cylinder for every petal.
+function carvedLeaf(base,tip,span,height,out,col,m=BRASS){
+  const mid=lerp(base,tip,.42),crest=at(mid,out,height);
+  const rim=[base,add(mid,span),tip,sub(mid,span)];
+  if(dot(cross(span,sub(tip,base)),out)<0)rim.reverse();
+  for(let i=0;i<4;i++){
+    const a=rim[i],b=rim[(i+1)%4],n=norm(cross(sub(b,a),sub(crest,a)));
+    for(const p of [a,b,crest])V(p,n,p[0]+p[2],p[1],col,m);
+  }
+}
+
+// Split the long silhouette of the roof with a pair of crockets at
+// either end of the front verge, rising towards the crescent.
+function vergeTrim(){
+  const copper=tint(0x946243),wood=tint(0x553627),edging=tint(0xb99966);
+  for(const d of [-1,1]){
+    // Sloping plinth and pointed castings stand proud of the shakes.
+    const verge=(x,h,z=.638)=>[x*d,7.297-.869*x+h,z];
+    beam(verge(.21,.024),verge(4.083,.024),.056,.148,steel,IRON);
+    for(const [x,h] of [[1.462,.381],[3.851,.608]]){
+      const base=verge(x,-.049);
+      lathe(base,[[.094,0],[.088,.095],[.059,.123],[.036,.169],
+        [.079,.187],[.031,.27],[0,h]],7,steel,IRON);
+      for(const s of [-1,1]){
+        const a=at(base,Y,.127),b=add(base,[s*.106,.172,0]);
+        tube(a,b,.022,.015,steel,IRON,4);
+        tube(b,at(b,Y,.108),.034,0,copper,BRASS,5);
+      }
+    }
+    // Deep narrow inlays alternating with the old brass fastenings.
+    for(let j=0;j<8;j++){
+      const x=.354+.46*j;
+      carvedLeaf(verge(x+.037,-.122,.702),verge(x+.416,-.122,.702),
+        [.025*d,.029,0],.011,Z,j%2?copper:edging);
+    }
+    // Carved shields sit between the older timber ribs. Step the tops
+    // down under the rake. Their colour echoes the door and the clock.
+    for(let i=0;i<3;i++){
+      const x=1.13+.61*i,top=5.658-.6*i,foot=4.226;
+      const p=(off,y,z)=>[d*(x+off),y,z];
+      const body=top-foot,waist=foot+body*.42;
+      const shadow=mul(tar,.62);
+      const crown=(width,h,z,c)=>carvedLeaf(p(0,foot+.014,z),p(0,h,z),
+        [width,0,0],.014,Z,c,WOOD);
+      box(d*x,foot+.5*body,.078,.067,.791*body,.042,shadow);
+      crown(.233,top+.018,.083,shadow);
+      crown(.177,top,.098,mul(claret,.82));
+      // Pin the points to the painted field with a brass central spine.
+      tube(p(0,foot,.138),p(0,top+.071,.138),.016,.009,copper,BRASS,5);
+      for(const s of [-1,1]){
+        const a=p(0,waist-.11*body,.134),b=p(.137*s,waist+.064*body,.134);
+        carvedLeaf(a,b,[-s*d*.036,.046*body,0],.018,Z,edging);
+      }
+      if(i<2){
+        carvedLeaf(p(0,waist,.144),p(0,waist+.287*body,.144),
+          [.068,0,0],.022,Z,copper);
+      }
+      box(x*d,4.207,.193,.274,.032,.05,edging,BRASS);
+    }
+    // A second, narrower lancet frames the boarded attic sash. Use the
+    // edges of the window casing for bearings and leave the glass clear.
+    const g=(x,y)=>[x*d,y,.247];
+    beam(g(.632,5.984),g(.341,6.131),.067,.091,wood);
+    beam(g(.341,6.131),g(0,6.445),.067,.091,wood);
+    for(const [x,y] of [[.632,6.009],[.34,6.143]]){
+      tube(g(x,y-.037),g(x,y+.094),.043,.006,edging,BRASS,5);
+    }
+    beam(g(.564,5.974),g(.363,6.077),.014,.075,copper,BRASS);
+    // Put a chamfered rib on the jamb, stopping above the repair board.
+    beam(g(.628,4.49),g(.628,4.918),.028,.061,edging,BRASS);
+  }
+  // Corbelled brickwork under a dentil course, with a hollow chimney
+  // pot. The smoke still emerges at the original rim height.
+  const x=2.595,z=-3.568,stone=tint(0x665047);
+  box(x,6.692,z,.956,.081,1.025,mul(stone,.8),ROCK);
+  box(x,6.804,z,.987,.157,1.053,stone,ROCK);
+  for(const d of [-1,1]){
+    for(let i=-2;i<=2;i++){
+      const col=mul(stone,rnd(.77,1.18));
+      box(x+.188*i,7.011,z+.463*d,.125,.257,.158,col,ROCK);
+      box(x+.444*d,7.011,z+.185*i,.144,.257,.122,col,ROCK);
+    }
+  }
+  box(x,7.144,z,1.091,.07,1.124,mul(stone,.75),ROCK);
+  lathe([x,7.297,z],[[.306,0],[.307,.036],[.28,.054],[.243,.111]],11,rust,IRON);
+  for(let i=0;i<11;i++){
+    const ray=dir(i*TAU/11);
+    tube(at([x,7.34,z],ray,.268),at([x,7.551,z],ray,.241),.028,.018,rust,IRON,4);
+  }
+}
+
+// Rolled copper channels hug each end of the roof, with the near fall
+// returning to the corner of the house well above head height.
+function copperEaves(){
+  const patina=tint(0x477266),copper=tint(0x84543d);
+  for(const side of [-1,1]){
+    const p=(x,y,z)=>[x*side,y,z];
+    const lip=(i,z)=>p(4.189-.092*cos(i*PI/6),3.644-.11*sin(i*PI/6),z);
+    for(let i=0;i<6;i++){
+      const a=lip(i,-6.349),b=lip(i+1,-6.349);
+      const n=norm(cross(sub(b,a),mul(Z,side)));
+      face(a,b,lip(i+1,.575),lip(i,.575),n,i%2?copper:patina,IRON,.05,6.924);
+    }
+    tube(lip(6,-6.359),lip(6,.585),.019,.019,copper,BRASS,6,true);
+    // Close the ends and tie the channel to every second rafter.
+    for(const [z,s] of [[.575,1],[-6.349,-1]]){
+      const end=p(4.189,3.644,z);
+      for(let i=0;i<6;i++){
+        const pts=[end,lip(i,z),lip(i+1,z)];
+        if(s!==side)pts.reverse();
+        for(const pt of pts)V(pt,mul(Z,s),pt[0],pt[1],patina,IRON);
+      }
+    }
+    for(let j=0;j<7;j++){
+      const z=.455-1.108*j;
+      beam(p(4.035,3.54,z),p(4.244,3.54,z),.028,.039,steel,IRON);
+      beam(p(4.236,3.533,z),p(4.296,3.643,z),.025,.039,steel,IRON);
+    }
+    const q=(x,y)=>p(x,y,-.257);
+    lathe(q(4.192,3.322),[[.059,0],[.062,.051],[.098,.143],
+      [.136,.151],[.137,.178],[.084,.216]],8,patina,IRON);
+    // The kick at the foot drains towards the old foundation, within
+    // the footprint of the corner post and clear of the porch railing.
+    const path=[q(4.192,3.361),q(4.192,3.273),q(3.666,3.036),
+      q(3.657,.389),q(3.738,.294)];
+    for(let j=1;j<path.length;j++)tube(path[j-1],path[j],.053,.053,copper,IRON,8);
+    // Seat the cut ends in rounded sockets, including the steep return
+    // under the eave. An open cylinder alone leaves a slit at each bend.
+    for(const joint of path.slice(1,-1))lump(joint,[.065,.065,.065],patina,IRON,8,5,0);
+    for(const y of [.495,1.532,2.995]){
+      const x=3.657+.009*(y-.389)/2.647;
+      box(side*3.597,y,-.257,.083,.034,.077,steel,IRON);
+      tube(q(x,y-.027),q(x,y+.027),.062,.062,patina,IRON,8,true);
+    }
+    const out=path.at(-1),inlet=path.at(-2),v=norm(sub(out,inlet));
+    tube(at(out,v,-.027),out,.059,.059,patina,IRON,8);
+    tube(at(out,v,-.022),at(out,v,-.005),.048,.048,tar,IRON,8,true);
+  }
+}
+
+// The split timber stays under a shallow sloping hood. All projecting
+// pieces fit inside the old log stack's collision bounds. The inside
+// edge is notched around the existing window console.
+function woodShelter(){
+  const wet=mul(oak,.48),cap=tint(0x6c4935);
+  for(const z of [-1.531,-3.619]){
+    for(const x of [3.72,4.393]){
+      // The lowest logs almost reach the ends of the sleepers. Slim
+      // iron shoes pass just outside their bark, under the square posts.
+      const foot=z<-3?-3.643:-1.499;
+      const depth=z<-3?.028:.014;
+      post(x,.158,foot,.093,.342,depth,steel,IRON);
+      post(x,.701,z,.092,.778,.064,wet);
+      for(const y of [.326,.832]){
+        box(x,y,z,.101,.047,.076,steel,IRON);
+        tube([x+.048,y,z],[x+.065,y,z],.014,.009,agedGold,BRASS,6,true);
+      }
+    }
+    beam([3.648,1.078,z],[4.504,1.017,z],.071,.074,cap);
+    beam([4.422,.351,z],[3.694,.918,z],.068,.051,wet);
+  }
+  const p=(x,z)=>[x,1.132-(x-3.613)*.071,z];
+  for(let i=0;i<12;i++){
+    const z=-1.49-(i+.5)*.18;
+    const x=i===5?3.857:3.613;
+    const end=4.5+rnd(-.015,.017);
+    beam(p(x,z),p(end,z),.048,.176,mul(oak,rnd(.43,.88)));
+    for(const off of [.017,.139]){
+      const a=p(end-off,z);
+      tube(at(a,Y,.02),at(a,Y,.03),.012,.009,rust,IRON,5,true);
+    }
+  }
+  beam([4.497,1.067,-1.494],[4.497,1.067,-3.651],.081,.044,cap);
+  // Bands wrap over the cap boards and return down the drip edge.
+  for(const z of [-1.577,-3.564]){
+    beam(at(p(3.741,z),Y,.026),at(p(4.529,z),Y,.026),.011,.04,steel,IRON);
+    box(4.525,1.078,z,.012,.083,.041,steel,IRON);
+  }
+}
+
+// The rail has a flattened brass grip on top and an iron return below.
+// Keep the newel caps free for the little candle cages.
+function stairFittings(){
+  const bronze=tint(0x9b7043),lip=mul(oak,.84),paint=tint(0x5e3125);
+  for(const s of [-1,1]){
+    const postX=s*1.044;
+    const rail=(z,y)=>[postX*(1+.065*(3.36-z)/1.5),1.04+.644*(3.36-z)/1.5+y,z];
+    beam(rail(3.163,.047),rail(1.938,.047),.021,.074,bronze,BRASS);
+    beam(rail(3.167,-.052),rail(1.93,-.052),.027,.076,paint);
+    for(const z of [2.033,2.525,3.121]){
+      const a=rail(z,.055);
+      tube(a,at(a,Y,.011),.012,.009,agedGold,BRASS,6,true);
+    }
+    const q=(y,z)=>[postX,y,z];
+    // Weathered cladding and a claret shield between the two bands.
+    for(const [y,w,h,c,m] of [[.107,.167,.142,dark,WOOD],[.2,.15,.052,lip,WOOD],
+      [.235,.154,.018,bronze,BRASS],[.889,.155,.037,bronze,BRASS],
+      [.938,.164,.061,lip,WOOD],[.985,.172,.033,paint,WOOD]]){
+      box(postX,y,3.28,w,h,w,c,m);
+    }
+    for(const d of [-1,1]){
+      const p=(y,h)=>[postX+d*h,y,3.28];
+      carvedLeaf(p(.238,.061),p(.868,.061),[0,0,.052],.012,mul(X,d),bronze);
+    }
+    carvedLeaf(q(.232,3.341),q(.875,3.341),[.057,0,0],.018,Z,agedGold);
+    carvedLeaf(q(.341,3.354),q(.739,3.354),[.031,0,0],.027,Z,claret,GARNET);
+    // A strip of dark wood on the outside of each stair stringer.
+    for(let j=0;j<4;j++){
+      const y=.12+.16*j,z=3.25-.34*j;
+      const point=k=>[s*1.114,y-.076+.16*k,z-.34*k];
+      beam(point(-.4),point(.54),.059,.023,dark);
+      const atEnd=point(0);
+      tube(at(atEnd,X,-.016*s),at(atEnd,X,.021*s),.023,.015,bronze,BRASS,6,true);
+    }
+  }
+}
+
+// An abandoned gathering basket beneath the side window. Its foot
+// matches the pitch of the hood, and the handle is plaited through
+// the two tallest stakes. Only the bloom tops show above the rim.
+function roseBasket(){
+  const wicker=tint(0x916538),strap=tint(0x69462d),inside=tint(0x352522);
+  const foot=[4.031,1.132-(4.031-3.613)*.071+.024,-3.102];
+  const p=(x,y,z)=>add(foot,[x,y-.071*x,z]);
+  const rim=(i,t,r=1)=>{
+    const a=i*TAU/20;
+    return p(r*(.121+t*.059)*cos(a),.162*t,r*(.162+t*.063)*sin(a));
+  };
+  for(let j=0;j<20;j++){
+    // The weave passes alternately inside and outside each upright.
+    const over=(row,k)=>rim(k,row/7,1+.035*((row+k)%2?1:-1));
+    for(let i=0;i<7;i++){
+      const a=over(i,j),b=over(i,j+1),c=over(i+1,j+1),d=over(i+1,j);
+      const n=norm(cross(sub(d,a),sub(b,a)));
+      face(a,b,c,d,n,mul(wicker,rnd(.51,1.12)),WOOD,.058,.025,j*.058,i*.025);
+    }
+    tube(rim(j,0),rim(j,1),.006,.008,strap,WOOD,4);
+    tube(rim(j,1),rim(j+1,1),.012,.012,wicker,WOOD,6);
+    tube(rim(j,0),rim(j+1,0),.008,.008,strap,WOOD,4);
+    for(const q of [rim(j,.77),p(0,.11,0),rim(j+1,.77)]){
+      V(q,Y,q[0],q[2],inside,CLOTH);
+    }
+  }
+  const handle=j=>p(.013*sin(j*PI/16),.133+.227*sin(j*PI/16),.219*cos(j*PI/16));
+  for(let i=0;i<16;i++){
+    tube(handle(i),handle(i+1),.013,.013,i%2?wicker:strap,WOOD,6);
+  }
+  for(const s of [-1,1]){
+    const q=p(0,.1,s*.212);
+    tube(q,at(q,Y,.111),.015,.011,strap,WOOD,6,true);
+    for(const t of [.172,.187,.202]){
+      tube(p(0,t,.216*s),p(0,t+.009,.216*s),.017,.018,wicker,WOOD,6);
+    }
+  }
+  // A loose armful of thorn canes, with a split leaf at each joint.
+  for(const [x,z,h,r] of [[.078,-.093,.224,.066],[-.06,.082,.209,.057],
+    [.075,.067,.176,.058],[-.093,-.052,.245,.063],[.134,-.01,.208,.042]]){
+    const from=p(x*.45,.108,z*.31),to=p(x,h,z),stem=tint(0x50502b);
+    tube(from,to,.006,.004,stem,BARK,5);
+    for(let i=0;i<4;i++){
+      const a=i*2.39+x*11,ray=dir(a);
+      const start=lerp(from,to,.305+.154*i);
+      const end=at(at(start,ray,.112),Y,rnd(-.021,.081));
+      const n=norm(cross(sub(end,start),dir(a-PI/2)));
+      carvedLeaf(start,end,mul(dir(a+.5*PI),.031),.019,n,
+        mul(tint(0x365333),rnd(.57,1.14)),CLOTH);
+    }
+    driedRose(to,r);
   }
 }

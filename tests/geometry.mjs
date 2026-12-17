@@ -32,6 +32,53 @@ function check(){
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
 
+  // Shallow metalwork is sensitive to inverted vertex normals at the
+  // rim. Check all three corners, both faces and the pole fans of each
+  // turned shape. Work away from the origin to include float rounding.
+  for(const [r,k,bands] of [
+    [[.167,.167,.043],12,6],[[.113,.113,.028],12,6],[[.064,.07,.016],10,6]
+  ]){
+    const center=[-3.7,1.96,-5.83],triangles=2*k*(bands-1);
+    const data=mesh(()=>votiveLens(center,r,paint,IRON,k,bands),triangles);
+    const v=i=>data.slice(i,i+3);
+    for(let i=0;i<data.length;i+=36){
+      const n=cross(sub(v(i+12),v(i)),sub(v(i+24),v(i)));
+      for(let j=i;j<i+36;j+=12){
+        const corner=v(j+3);
+        assert(abs(hypot(...corner)-1)<1e-5);
+        assert(dot(n,corner)>0,'Inverted votive normal');
+        assert(dot(sub(v(j),center),corner)>0,'Inward votive facet');
+      }
+    }
+  }
+  // The old three lens meshes drew 107 random values. Changing the
+  // resolution must not scatter the candles or grave markers anew.
+  aside(27159,()=>{
+    const start=seed;
+    batch=new Stream();
+    votive([0,0,0],.71,paint,false,-1);
+    const after=seed;
+    seed=start;
+    skip(2*10*2+107);
+    assert.equal(after,seed);
+  });
+
+  // Both halves of the bat should reach the same span with intact
+  // membranes and be light enough to instance across the roof.
+  batch=new Stream();aside(6118,batMesh);
+  const bat=batch.merged(),span=[0,0];
+  assert(bat.length>0&&bat.length%36===0&&bat.every(Number.isFinite));
+  for(let i=0;i<bat.length;i+=36){
+    const p=offset=>bat.slice(i+offset,i+offset+3);
+    assert(hypot(...cross(sub(p(12),p(0)),sub(p(24),p(0))))>1e-10,'Collapsed wing or ear');
+    for(const j of [0,12,24]){
+      const x=p(j)[0],side=x<0?0:1;
+      span[side]=max(span[side],abs(x));
+      assert(abs(hypot(...p(j+3))-1)<1e-5);
+    }
+  }
+  assert.equal(span[0],span[1]);assert(span[0]>.39&&span[0]<.43);
+
   // Each part of the watcher must stay closed when the head moves on its
   // own. Check both the window mesh and the lighter apparitions.
   for(const detailed of [true,false])for(const head of [false,true]){
@@ -106,6 +153,19 @@ function check(){
   reserve(1,2,6);
   assert(!clear(7.2,2,.3));
   assert(clear(7.4,2,.3));
+
+  // Every niche should face the approaching player, with wall
+  // returns running away from the lane rather than across it.
+  for(const site of vigilSites){
+    const [name,index]=site,{o,point,front,across}=vigilFrame(...site);
+    const [x,z]=farTracks[name][index-1];
+    assert(dot(front,sub([x,0,z],o))>2);
+    assert(abs(dot(front,across))<1e-6);
+    for(let d=-5;d<=5;d++){
+      const p=point(d,0,-.2-.54*abs(d));
+      assert(farTrackDistance(p[0],p[2])>1.8,'Wayside wall on '+name);
+    }
+  }
 
   // Even when viewed almost edge-on, an object just beyond the opening
   // along a sightline through its centre must survive all five planes.

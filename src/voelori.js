@@ -163,6 +163,32 @@ void main(){
 }`;
 
 // A tarnished metal counterpart of the liquid eye. Local XY, facing +Z.
+// Turn a polished cabochon around the face axis. On a shallow setting,
+// staggering rings around Y can leave a vertex normal pointing through
+// the lens near its edge. Use concentric, aligned rings and a single
+// triangle per facet at either pole.
+function votiveLens(p,r,col,m,sides,bands){
+  const point=(i,j)=>{
+    const a=TAU*i/sides,b=PI*(j/bands-.5);
+    const side=j===0||j===bands?0:cos(b);
+    const x=cos(a)*side,y=sin(a)*side,z=sin(b);
+    const q=add(p,[x*r[0],y*r[1],z*r[2]]);
+    return [q,norm([x/r[0],y/r[1],z/r[2]]),x*.5+.5,y*.5+.5,col,m];
+  };
+  closedDepth++;
+  let prev;
+  for(let j=0;j<=bands;j++){
+    const row=Array.from({length:sides},(_,i)=>point(i,j));
+    if(j)for(let i=0;i<sides;i++){
+      const k=(i+1)%sides;
+      if(j>1){V(...prev[i]);V(...prev[k]);V(...row[k])}
+      if(j<bands){V(...prev[i]);V(...row[k]);V(...row[i])}
+    }
+    prev=row;
+  }
+  closedDepth--;
+}
+
 function votive(p,w,gem,detail=true,facing=1){
   const brass=tint(0xb28450),point=(x,y,z=0)=>add(p,[x*w,y*w,z*w*facing]);
   for(const d of [-1,1]){
@@ -170,9 +196,12 @@ function votive(p,w,gem,detail=true,facing=1){
     for(let i=-5;i<=5;i++)path.push(point(i*.1,d*.205*(1-i*i*.04)));
     wire(path,.016*w,brass,BRASS,5);
   }
-  lump(p,[.167*w,.167*w,.043*w],tar,IRON,10,5,0);
-  lump(point(0,0,.029),[.113*w,.113*w,.028*w],gem,GLOW,10,5,0);
-  lump(point(0,0,.053),[.064*w,.07*w,.016*w],tar,IRON,8,4,0);
+  // Preserve the seed consumed by the three old ellipsoids so that
+  // changing a setting cannot move the candles or the rest of a site.
+  skip(41+41+25);
+  votiveLens(p,[.167*w,.167*w,.043*w],tar,IRON,12,6);
+  votiveLens(point(0,0,.029),[.113*w,.113*w,.028*w],gem,GLOW,12,6);
+  votiveLens(point(0,0,.053),[.064*w,.07*w,.016*w],tar,IRON,10,6);
   if(detail)for(let i=-2;i<=2;i++){
     const h=.205*(1-i*i*.116);
     const tip=point(i*.17,-h-.09-(2-abs(i))*.052);

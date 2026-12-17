@@ -32,6 +32,25 @@ function check(){
     }
   }
   let samples=0;
+  // The carriage gate closes the old drive outside the walkable
+  // section. The side path ends before the cold frame. Check the
+  // real trail, after all the fence and cairn positions have been set.
+  assert(standable(trail(15),15));
+  assert(!standable(trail(16.84),16.84));
+  assert(standable(5.15,-4.54));
+  assert(!standable(5.15,-5.66));
+  for(const name of ['orchardFlame','gateFlame']){
+    const source=driveLights[name];
+    assert(source?.length===3&&source.every(Number.isFinite));
+    assert(source[1]>1.54);
+    assert.equal(source[2]>11,name==='gateFlame');
+  }
+  for(const site of vigilSites){
+    const {o,point}=vigilFrame(...site);
+    assert(farBlocked(o[0],o[2],o[1]),'Missing shrine collision on '+site[0]);
+    const [x,,z]=point(0,0,1.65);
+    assert(farStandable(x,z,farGround(x,z)),'Cannot approach '+site[0]+' shrine');
+  }
   far.door=1;
   for(const [name,path] of Object.entries({
     steps:[[-2.3,-5.32],farTracks.spire[0]],
