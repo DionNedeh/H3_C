@@ -80,7 +80,10 @@ function cabin(){
     beam([x,-.11,3.39],[x,.56,1.89],.22,.129,dark);
     post(x,.504,3.28,.123,1.09,.124,mul(trim,.65));
     box(x,1.061,3.28,.155,.055,.155,oak);
-    beam([x,1.04,3.36],[x*1.065,1.684,1.86],.085,.117,trim);
+    // Stop the grip before it runs through the candle cage. A short
+    // forged return under the last length carries it into the newel.
+    const t=(3.36-3.151)/1.5;
+    beam([x*(1+.065*t),1.04+.644*t,3.151],[x*1.065,1.684,1.86],.085,.117,trim);
     beam([x,.33,3.31],[x*1.065,.99,1.86],.064,.08,mul(oak,.7));
     for(let j=0;j<4;j++){
       if(j==2&&d>0)continue;
@@ -139,6 +142,7 @@ function cabin(){
   aside(26033,woodShelter);
   aside(26034,stairFittings);
   aside(26035,roseBasket);
+  aside(26036,porchCage);
 }
 // Keep the grain continuous along the tread. The worn lip is broader where
 // boots land and tapers to a narrow chamfer at either end of the stair.
@@ -955,6 +959,77 @@ function woodShelter(){
   }
 }
 
+// The cage hangs from the second porch rafter, just beyond the west
+// casement. The door is ajar and one black feather remains inside.
+function porchCage(){
+  const foot=[-3.19,2.641,.833],brass=tint(0xd3a361),paint=tint(0x594545);
+  const p=(x,y,z=0)=>add(foot,[x,y,z]);
+  const ring=(i,h,r=.205)=>at(p(0,h),dir(i*PI/8),r);
+  const spun=(curve,c,m=IRON)=>lathe(foot,curve,16,c,m);
+  // Hollow tray and raised silk liner. The gold strip is inlaid into
+  // the lip, with a finial below that picks up the porch lantern.
+  spun([[0,0],[.116,.008],[.178,.037],[.211,.046],[.222,.094],[.202,.111],
+    [.193,.104],[.193,.079],[0,.079]],paint);
+  spun([[.211,.041],[.219,.05],[.218,.06]],brass,BRASS);
+  spun([[.205,.102],[.214,.111],[.209,.119],[.197,.115]],agedGold,BRASS);
+  spun([[.194,.081],[0,.081]],mul(claret,.79),CLOTH);
+  lathe(p(0,-.091),[[0,0],[.031,.028],[.014,.055],[.068,.081],[.078,.108]],8,brass,BRASS);
+  for(let i=0;i<16;i++){
+    const start=ring(i,.102),top=ring(i,.429),gap=i===0||i===15;
+    tube(start,gap?ring(i,.167):top,.006,.005,brass,BRASS,5);
+    if(gap)tube(ring(i,.363),top,.005,.005,brass,BRASS,5);
+    let last=top;
+    for(let j=1;j<=4;j++){
+      const a=j*PI/8,to=ring(i,.429+.194*sin(a),.205*cos(a));
+      tube(last,to,.006,.005,i%2?brass:paint,BRASS,4);
+      last=to;
+    }
+    if(i%2===0){
+      const q=ring(i,.413),n=dir(i*PI/8);
+      tube(q,at(q,n,.019),.015,.009,brass,BRASS,5,true);
+    }
+  }
+  for(const h of [.161,.358,.42]){
+    spun([[.207,h-.009],[.214,h-.005],[.213,h+.008],[.204,h+.011]],h===.42?paint:agedGold,BRASS);
+  }
+  // A bent hinge turns the grille clear of both the opening and
+  // the little perch. The grille's latch loop has lost its pin.
+  const corner=ring(1,.162,.211),along=dir(-.29);
+  const gate=(u,v)=>at(at(corner,along,u),Y,v);
+  for(const t of [0,.198])tube(gate(0,t),gate(.23,t),.008,.008,paint,IRON,5,true);
+  for(let i=0;i<=4;i++){
+    const x=.0575*i;
+    tube(gate(x,0),gate(x,.198),.006,.006,brass,BRASS,5);
+  }
+  tube(gate(0,-.012),gate(0,.212),.011,.011,paint,IRON,6,true);
+  wire([gate(.229,.119),gate(.253,.119),gate(.253,.091),gate(.229,.091)],.004,brass,BRASS,4);
+  tube(ring(4,.234),ring(12,.234),.011,.011,oak,WOOD,7,true);
+  tube(ring(4,.212),ring(4,.246),.015,.015,paint,IRON,7);
+  tube(ring(12,.212),ring(12,.246),.015,.015,paint,IRON,7);
+  // A split vane curves away from the quill.
+  const vane=(t,w)=>p(t*.153,.237-.061*t-.066*t*t,-.025+.067*t+w);
+  const ink=tint(0x252635);
+  for(let i=0;i<9;i++){
+    const t=i/9,s=(i+1)/9;
+    tube(vane(t,0),vane(s,0),.003,.002,steel,IRON,4);
+    for(const d of [-1,1]){
+      const edge=k=>vane(k-.09,.036*d*(.15+sin(k*PI)));
+      if(i!==2||d===1)face(vane(t,0),edge(t),edge(s),vane(s,0),norm([.41+.84*t,1,d*.26]),ink,CLOTH);
+    }
+  }
+  lathe(foot,[[.083,.589],[.078,.619],[.044,.637],[.033,.66],[.046,.674],[0,.706]],8,paint,IRON);
+  for(let i=0;i<3;i++){
+    const loop=[];
+    for(let j=0;j<=8;j++){
+      const a=j*PI/4,r=.026*cos(a);
+      loop.push(p(i%2?r:0,.717+.071*i+.045*sin(a),i%2?0:r));
+    }
+    wire(loop,.006,brass,BRASS,4);
+  }
+  wire([p(-.026,.89),p(-.015,.858),p(.011,.86),p(.015,.973)],.009,steel,IRON,5);
+  box(...p(.014,.955),.078,.022,.102,paint,IRON);
+}
+
 // The rail has a flattened brass grip on top and an iron return below.
 // Keep the newel caps free for the little candle cages.
 function stairFittings(){
@@ -962,8 +1037,16 @@ function stairFittings(){
   for(const s of [-1,1]){
     const postX=s*1.044;
     const rail=(z,y)=>[postX*(1+.065*(3.36-z)/1.5),1.04+.644*(3.36-z)/1.5+y,z];
-    beam(rail(3.163,.047),rail(1.938,.047),.021,.074,bronze,BRASS);
+    beam(rail(3.151,.047),rail(1.938,.047),.021,.074,bronze,BRASS);
     beam(rail(3.167,-.052),rail(1.93,-.052),.027,.076,paint);
+    aside(80772+s,()=>{
+      beam([postX,1.009,3.238],rail(3.122,-.044),.051,.083,steel,IRON);
+      // A chamfered ferrule covers the sawn end. Its furthest corner
+      // stays behind the octagonal foot of the lantern.
+      beam(rail(3.149,0),rail(3.164,0),.107,.121,bronze,BRASS);
+      const bronzePin=[postX,1.049,3.193];
+      tube(at(bronzePin,X,-.048),at(bronzePin,X,.048),.014,.014,agedGold,BRASS,6,true);
+    });
     for(const z of [2.033,2.525,3.121]){
       const a=rail(z,.055);
       tube(a,at(a,Y,.011),.012,.009,agedGold,BRASS,6,true);

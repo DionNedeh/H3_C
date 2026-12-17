@@ -7,6 +7,8 @@ function buildWorld(){
   aside(40433,floorNails);aside(40501,mugVapor);aside(40613,seamRift);
   aside(74119,cabinTokens);
   aside(1897,victorianCabin);
+  aside(86213,loftMourner);
+  aside(86217,spiderSilk);
   aside(farSeed('far side'),farBuild);
 }
 function renderer(canvas){
@@ -171,7 +173,8 @@ function renderer(canvas){
   const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
   const porch=target(1536,1536,true);
   buildWorld();
-  const eyes=wallEyes(gl,program),bats=batFlock(gl,program);
+  const eyes=wallEyes(gl,program),bats=batFlock(gl,program),spiders=houseSpiders(gl,program);
+  const corpseLights=processionRenderer(gl,program);
   // Where the puddles actually expose the water plane at y = 0 (tight 4 mm margin, 1 m cells).
   const puddles=terrain.below(.004,1,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
   // Cut the still streams up so each pass draws only what lies in its view. The ground is
@@ -182,7 +185,7 @@ function renderer(canvas){
   // The front's moving parts; the far side keeps its own.
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
   const opaque=moving.filter(a=>!a.translucent),veils=moving.filter(a=>a.translucent);
-  for(const a of moving)a.stream.upload(gl);
+  for(const a of moving)a.upload(gl);
   const farSide=farRenderer(gl,{program,target,texture,useDepth,leaves});
   // Moving parts cast their shadows where they stood at load (the door at rest), unless
   // the director has given one a shadowModel: the rocker and the stool, once turned.
@@ -343,14 +346,18 @@ function renderer(canvas){
       if(show.scissor){gl.enable(gl.SCISSOR_TEST);gl.scissor(...show.scissor)}
       gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       const r=params.reflected,bothSides=!!(show.front&&show.far);
+      if(r===2)poseMourner(clock);
+      const onScreen=a=>shows(a,r)&&a.visible(show.frontPlanes,placed(a,r));
+      const visibleActors=show.front?opaque.filter(onScreen):[];
       const clipFront=!!(params.portalOpen||params.farBare>.5);
       const mirrorSplit=show.front&&r>0&&!clipFront;
       const mAxis=r===1?1:2,mMin=r===1?.002:-5.53;
-      const [solidSafe,solidCross]=!show.front?[[],[]]:mirrorSplit?solid.visibleSplit(show.frontPlanes,mAxis,mMin):[solid.visible(show.frontPlanes),[]];
-      const [solidPreSafe,solidPreCross]=!show.front?[[],[]]:solid.visibleFrontToBack(show.frontPlanes,params.eye,mirrorSplit?mAxis:-1,mMin);
-      const [terrSafe,terrCross]=!show.front||r===1?[[],[]]:mirrorSplit?terrain.visibleSplit(show.frontPlanes,mAxis,mMin):[terrain.visible(show.frontPlanes),[]];
-      const [plantsSafe,plantsCross]=!show.front?[[],[]]:mirrorSplit?plants.visibleSplit(show.frontPlanes,mAxis,mMin):[plants.visible(show.frontPlanes),[]];
-      const [woodsSafe,woodsCross]=!show.front?[[],[]]:mirrorSplit?woods.visibleSplit(show.frontPlanes,mAxis,mMin):[woods.visible(show.frontPlanes),[]];
+      const runs=(stream,eye)=>show.front&&stream?
+        stream.visiblePass(show.frontPlanes,mirrorSplit?mAxis:-1,mMin,eye):[[],[],[]];
+      const [solidColour,solidPreSafe,solidPreCross]=runs(solid,params.eye);
+      const [terrColour,terrSafe,terrCross]=runs(r===1?null:terrain);
+      const [plantsColour,plantsSafe,plantsCross]=runs(plants);
+      const [woodsColour,woodsSafe,woodsCross]=runs(woods);
       const farPlan=show.far&&farSide.plan(params,show.planes);
       const drawFront=(depthOnly)=>{
         if(!show.front)return;
@@ -371,7 +378,7 @@ function renderer(canvas){
             mProg(params);
             if(solidPreCross.length)solid.drawSome(gl,solidPreCross);
             if(terrCross.length){gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);terrain.drawSome(gl,terrCross);gl.disable(gl.CULL_FACE)}
-            for(const a of opaque)if(shows(a,r)){mProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
+            for(const a of visibleActors){mProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
             if(plantsSafe.length||woodsSafe.length){
               usePreAlpha(params);
               if(plantsSafe.length)plants.drawSome(gl,plantsSafe);
@@ -392,7 +399,7 @@ function renderer(canvas){
               if(r!==1)pond.draw(gl);
               gl.disable(gl.CULL_FACE);
             }
-            for(const a of opaque)if(shows(a,r)){opaqueProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
+            for(const a of visibleActors){opaqueProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
             if(plantsSafe.length||woodsSafe.length){
               const cutProg=clipFront?usePreClip:usePreAlpha;
               cutProg(params);
@@ -403,22 +410,18 @@ function renderer(canvas){
         }else{
           const opaqueProg=bothSides?useFrontCutout:useFrontOpaque;
           opaqueProg(params);
-          if(solidSafe.length)solid.drawSome(gl,solidSafe);
-          if(solidCross.length)solid.drawSome(gl,solidCross);
-          if(terrSafe.length||terrCross.length||r!==1){
+          solid.drawSome(gl,solidColour);
+          if(terrColour.length||r!==1){
             gl.enable(gl.CULL_FACE);gl.cullFace(cullMode);
-            if(terrSafe.length)terrain.drawSome(gl,terrSafe);
-            if(terrCross.length)terrain.drawSome(gl,terrCross);
+            terrain.drawSome(gl,terrColour);
             if(r!==1)pond.draw(gl);
             gl.disable(gl.CULL_FACE);
           }
-          for(const a of opaque)if(shows(a,r)){opaqueProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
-          if(plantsSafe.length||plantsCross.length||woodsSafe.length||woodsCross.length){
+          for(const a of visibleActors){opaqueProg.only({uModel:placed(a,r)});a.stream.draw(gl)}
+          if(plantsColour.length||woodsColour.length){
             useFrontCutout(params);
-            if(plantsSafe.length)plants.drawSome(gl,plantsSafe);
-            if(plantsCross.length)plants.drawSome(gl,plantsCross);
-            if(woodsSafe.length)woods.drawSome(gl,woodsSafe);
-            if(woodsCross.length)woods.drawSome(gl,woodsCross);
+            plants.drawSome(gl,plantsColour);
+            woods.drawSome(gl,woodsColour);
           }
         }
       };
@@ -433,6 +436,9 @@ function renderer(canvas){
       if(!r){
         gl.depthMask(true);bats(params);gl.depthMask(false);
       }
+      if(show.front&&r!==1&&params.side===0){
+        gl.depthMask(true);spiders(params,show.frontPlanes);gl.depthMask(false);
+      }
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       if(show.front)eyes(params);
       if(show.far&&params.side===0)farSide.drawGlass(useGlass,params,show.planes);
@@ -443,9 +449,10 @@ function renderer(canvas){
         gl.blendFuncSeparate(gl.DST_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
         useGlass(params);glass.draw(gl);
         gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-        for(const a of veils)if(shows(a,r)){usePresence({...params,uModel:placed(a,r)});a.stream.draw(gl)}
+        for(const a of veils)if(onScreen(a)){usePresence({...params,uModel:placed(a,r)});a.stream.draw(gl)}
       }
       if(show.far&&params.side===1)farSide.drawGlass(useGlass,params,show.planes);
+      if(!r&&params.side===1)corpseLights(params);
       gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
     }
     if(farMirror){

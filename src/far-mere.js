@@ -36,6 +36,9 @@ const farMere={
   // The boardwalk from the end of the meadow path to the jetty.
   boardwalk:[[-57.6,-78.6],[-61.5,-76.6],[-66,-74.4],[-71.5,-72.4],[-77.5,-70.7],[-84,-69.4],
     [-90.5,-68.6],[-95.6,-67.6],[-99.1,-66.9]],
+  // A dry towpath links the boardwalk to the shore road into the birches.
+  towpath:[[-57,-79],[-58.3,-82],[-58.9,-85.6],[-60.7,-90.2],[-60.9,-95.1],
+    [-61.8,-99],[-62,-102.8],[-63.7,-107.1],[-63,-112]],
   // The open water's middle [x, z] and half-widths [x, z], for anything that needs to know
   // roughly where the lake lies (its sound, the water level's reach). farSites.mere stands on
   // its east shore, in the reed marsh where the meadow path comes down.
@@ -144,6 +147,9 @@ farArea('mere',{
       const rocky=max(1-smooth(-1,1.5,e),1-smooth(1.5,4,hypot(x-sa[0],z-sa[1])));
       if(rocky>0)C[k*4+2]=max(C[k*4+2],floor(255*rocky*(.35+.5*farNoise(x*1.3,z*1.3))));
     });
+    field.path(farMere.towpath,1.51);
+    field.paint(-63.42,-95.73,2.1,'stone',.61);
+    field.paint(-64.59,-101.98,2.22,'mud',.64);
   },
   build(){farMereBuild()}
 });
@@ -293,6 +299,8 @@ function farMereBuild(){
   farMereShoreLife();
   farMereRelics();
   aside(farSeed('mere/drowned'),farMereChapel);
+  aside(farSeed('mere/bell'),farMereBell);
+  aside(farSeed('mere/fishery'),farMereFishery);
   aside(farSeed('mere/banks'),()=>{
     farMereShale();
     for(const [x,z,turn,h] of [[-64.4,-90,.933*PI,3.7],[-83,-111.8,1.721,3.381],
@@ -301,6 +309,176 @@ function farMereBuild(){
     }
   });
   farMereFloors();
+}
+
+// A frost-crusted shelter at the old ferry. The bell faces up the
+// towpath, framed against the black water, its rope cut below the knot.
+function farMereBell(){
+  const x=-63.6,z=-96,g=farGround(x,z),T=farMereTone;
+  const u=dir(-.82),n=cross(u,Y),p=(a,y,d=0)=>at(at([x,g+y,z],u,a),n,d);
+  const verdigris=tint(0x587268),brass=tint(0xbd9350),red=tint(0x79283a),snow=tint(0xb0bbbc);
+  const panel=(a,h,d,w,t,b,c,m=WOOD)=>block(p(a,h,d),mul(u,w),mul(Y,t),mul(n,b),c,m);
+  const edge=1.113,ridge=3.901,pitch=.951;
+  for(const s of [-1,1]){
+    const a=s*.762;
+    const base=p(a,0),y=farGround(base[0],base[2])-g;
+    panel(a,y+.006,0,.5,.34,.588,T.stone,ROCK);
+    panel(a,y+.203,0,.366,.117,.465,mul(T.stone,1.327),ROCK);
+    beam(p(a,y+.239),p(a,3.135),.188,.231,T.dark,WOOD,u);
+    farPillar(base[0],base[2],.218);
+    for(const h of [y+.289,y+.53,2.092,2.687]){
+      panel(a,h,0,.212,.071,.259,T.iron,IRON);
+      for(const d of [-1,1]){
+        tube(p(a,h,d*.125),p(a,h,d*.152),.024,.016,brass,BRASS,6,true);
+      }
+    }
+    for(const d of [-1,1]){
+      beam(p(a,2.153),p(a,2.86,.519*d),.077,.097,T.wood);
+      const tip=p(a,2.79,.533*d);
+      lathe(at(tip,Y,-.219),[[0,0],[.069,.121],[.039,.168],[.059,.245]],7,T.dark,WOOD);
+      tube(at(tip,Y,-.168),at(tip,Y,-.117),.038,.067,brass,BRASS,7);
+    }
+    beam(p(a,2.864,-.611),p(a,2.864,.611),.123,.134,T.wood);
+    beam(p(a,2.74),p(0,3.668),.101,.113,T.grey,WOOD,n);
+    // Slate courses laid from the ridge out, the last one just past
+    // the fascia. The snow has slid off the lake-facing side.
+    const atRoof=(a,d)=>p(a*s,ridge-pitch*a,d);
+    const up=norm(at(Y,u,pitch*s));
+    const r0=atRoof(0,0),r1=atRoof(edge,0);
+    block(lerp(r0,r1,.5),sub(r1,r0),mul(n,1.253),mul(up,.064),T.wood,WOOD);
+    for(let i=0;i<5;i++){
+      const v0=i*edge/5,v1=(i+1)*edge/5+.018;
+      const a=at(atRoof(v0,0),up,.038),b=at(atRoof(v1,0),up,.086);
+      block(lerp(a,b,.5),sub(a,b),mul(n,1.37),mul(up,.041),mul(T.slate,rnd(.83,1.38)),SLATE);
+      for(const d of [-1,1]){
+        const along=t=>at(atRoof(t,.629*d),up,-.052);
+        const u0=along(v0),u1=along(v1);
+        block(lerp(u0,u1,.5),sub(u1,u0),mul(n,.053),mul(up,.131),red,WOOD);
+        tube(at(lerp(u0,u1,.5),n,d*.022),at(lerp(u0,u1,.5),n,d*.043),.024,.018,brass,BRASS,6,true);
+      }
+      if(s>0&&i>=1){
+        const q=at(a,up,.034),r=at(b,up,.034);
+        block(at(lerp(q,r,.5),n,-.183),sub(r,q),mul(n,.93+.074*sin(1.73*i)),mul(up,.048),snow,PLASTER);
+      }
+    }
+    for(let j=0;j<10;j++){
+      const q=at(atRoof(edge,rnd(-.631,.631)),up,.065);
+      tube(q,at(q,Y,-rnd(.093,.338)),rnd(.011,.028),0,snow,ICE,5);
+    }
+  }
+  beam(p(0,ridge+.043,-.73),p(0,ridge+.043,.73),.143,.106,T.dark);
+  for(const d of [-1,1])lathe(p(0,ridge+.082,d*.587),[[.062,0],[.08,.054],[.051,.163],[.063,.219],[0,.484]],7,verdigris);
+  panel(0,2.938,0,1.821,.151,.216,T.grey);
+  panel(0,2.578,0,1.783,.133,.197,T.wood);
+  // Bronze shell and recessed flared mouth with its clapper visible
+  // from below. The bands share the curve of the bell.
+  const mouth=p(0,1.671);
+  lathe(mouth,[[.306,.262],[.362,.072],[.421,0],[.463,0],[.474,.038],[.416,.096],
+    [.344,.249],[.294,.563],[.279,.653],[.247,.702],[0,.793]],20,verdigris,BRASS);
+  lathe(mouth,[[0,.252],[.312,.256]],18,T.dark,IRON);
+  lathe(mouth,[[.468,.018],[.484,.033],[.473,.055],[.435,.082]],20,brass,BRASS);
+  lathe(mouth,[[.317,.44],[.318,.464],[.306,.489]],20,brass,BRASS);
+  lathe(mouth,[[.292,.612],[.29,.641],[.275,.668]],20,brass,BRASS);
+  tube(at(mouth,Y,.75),at(mouth,Y,.905),.084,.095,T.iron,IRON,8);
+  tube(at(mouth,Y,.261),at(mouth,Y,-.149),.025,.038,T.iron,IRON,7);
+  lump(at(mouth,Y,-.114),[.096,.12,.096],T.iron,IRON,8,5,.016);
+  for(let j=0;j<16;j++){
+    const v=dir(TAU*j/16),q=at(at(mouth,v,.323),Y,.393);
+    tube(q,at(at(q,Y,-.099),v,.019),.022,.004,brass,BRASS,4);
+  }
+  const rope=[p(-.491,2.584),p(-.566,2.46),p(-.563,1.44),p(-.579,.946)];
+  wire(rope,.013,T.rope,CLOTH,5);
+  for(let i=0;i<3;i++)farMereRing(at(rope[3],Y,.019*i),.024,.011,T.rope,CLOTH,7);
+  for(let i=0;i<6;i++){
+    const end=at(at(rope[3],Y,-rnd(.078,.195)),dir(i),rnd(.011,.073));
+    tube(rope[3],end,.004,0,T.straw,CLOTH,3);
+  }
+  // A warm lantern behind it lights the ropes as well as the bell.
+  const hook=p(.762,2.245,-.849),light=at(hook,Y,-.433);
+  beam(p(.762,2.245),hook,.059,.067,T.wood);
+  beam(p(.762,1.813),p(.762,2.244,-.629),.056,.053,T.wood);
+  farMereLantern(light,1.416,1.073);
+  tube(hook,at(light,Y,.353),.009,.009,T.iron,IRON,4);
+  farLight(light,[3.1,1.42,.52],8);
+}
+
+// East-bank fishery. The drying rack holds a row of silver pike
+// with carved fins, forked tails and dark eyes. A pair of wicker
+// traps stands at the foot of the rack in the frozen mud.
+function farMereFishery(){
+  const T=farMereTone,x=-64.73,z=-102.086,g=farGround(x,z);
+  const p=(u,h,d=0)=>[x+d,g+h,z-u];
+  const flesh=tint(0x948c71),back=tint(0x455b58),belly=tint(0xbab19a),fibre=tint(0x927041);
+  for(const s of [-1,1]){
+    const top=p(s*1.6,2.066),base=p(s*1.6,0);
+    base[1]=farGround(base[0],base[2])-.138;
+    tube(base,top,.071,.061,T.dark,WOOD,7,true);
+    beam(p(s*1.6,1.429),p(s*1.126,1.869),.051,.042,T.wood);
+    farPillar(base[0],base[2],.085);
+  }
+  farWall(x,z-1.553,x,z+1.553,.079,g+.8,g+2);
+  tube(p(-1.789,1.903),p(1.767,1.903),.059,.054,T.wood,WOOD,7,true);
+  const line=u=>p(u,1.886-.278*(1-(u/1.6)**2),.051);
+  wire(Array.from({length:17},(_,j)=>line(-1.6+.2*j)),.012,T.rope,CLOTH,4);
+  for(const a of [-1.038,-.656,-.246,.403,.853]){
+    const b=line(a),y=b[1]-g-.12,H=rnd(.507,.743);
+    const axis=dir(rnd(-1.98,-1.186)),normal=cross(axis,Y);
+    const q=(u,v,d=0)=>at(at(p(a,y-H*v,.051),axis,H*u),normal,H*d);
+    tube(b,q(0,.076),.007,.007,T.rope,CLOTH,4);
+    const outline=[[0,.012],[.115,.074],[.262,.102],[.426,.087],[.68,.061],[.809,.027]];
+    for(const s of [-1,1]){
+      for(let i=1;i<outline.length;i++){
+        const [v0,w0]=outline[i-1],[v1,w1]=outline[i];
+        const mid=(w,v)=>q(-w*.21,v,s*w*.527);
+        for(const t of [-1,1]){
+          const l=mid(w0,v0),r=mid(w1,v1),a=q(t*w1,v1),b=q(t*w0,v0);
+          const n=norm(cross(sub(r,l),sub(b,l)));
+          face(l,r,a,b,dot(n,normal)*s<0?mul(n,-1):n,t<0?back:belly,ROCK);
+        }
+      }
+      tube(q(0,.129,.018*s),q(0,.129,.042*s),.012,.009,T.iron,IRON,6,true);
+      for(const v of [0,.02])tube(q(-.072,.155+v,.018*s),q(.046,.2+v,.043*s),.003,.002,flesh,CLOTH,3);
+    }
+    // Paired lobes of the tail and a flattened dorsal fin.
+    for(const t of [-1,1])face(q(0,.806),q(t*.027,.806),q(t*.116,1.024),q(0,.951),normal,flesh,CLOTH);
+    face(q(-.064,.328),q(-.189,.528),q(-.128,.565),q(-.047,.533),normal,back,CLOTH);
+  }
+  for(const [a,d,r] of [[-1.007,.526,.318],[-.313,.679,.237]]){
+    const o=p(a,0,d);
+    o[1]=farGround(o[0],o[2])-.027;
+    farPillar(o[0],o[2],r,o[1]-.3,o[1]+r*1.843);
+    // Woven reed slats follow the hoops, then turn down into a funnel.
+    const profile=[[.9,0],[1,.366],[.948,1.082],[.676,1.532],[.381,1.731],[.183,1.162]];
+    const ring=([rad,h],j)=>at(at(o,Y,h*r),dir(j*TAU/12),r*rad);
+    for(let i=0;i<12;i++){
+      for(let j=1;j<profile.length;j++){
+        const a=ring(profile[j-1],i),b=ring(profile[j],i);
+        tube(a,b,.011,.01,mul(fibre,rnd(.61,1)),CLOTH,4);
+      }
+    }
+    for(const [i,h] of profile)farMereRing(at(o,Y,h*r),i*r,.014,T.rope,CLOTH,12);
+  }
+  // Short lengths of frayed guide rope. Each pole seats independently
+  // so a line can descend into the marsh without floating above a dip.
+  const trail=farMere.towpath;
+  for(const [lo,hi] of [[1,3],[6,8]]){
+    let prev;
+    for(let j=lo*2;j<=hi*2;j++){
+      const k=floor(j/2),a=trail[k],b=trail[min(k+1,trail.length-1)];
+      const x=mix(a[0],b[0],(j%2)*.5)+1.425,z=mix(a[1],b[1],(j%2)*.5),y=farGround(x,z);
+      const top=[x+rnd(-.073,.085),y+rnd(.571,.877),z+.049];
+      tube([x,y-.109,z],top,.06,.042,T.pile,WOOD,6,true);
+      farPillar(x,z,.061);
+      const peg=at(top,Y,-.079);
+      farMereRing(peg,.056,.011,T.straw,CLOTH,7);
+      if(prev){
+        const cord=Array.from({length:7},(_,i)=>at(lerp(prev,peg,i/6),Y,-.21*sin(PI*i/6)));
+        wire(cord,.011,fibre,CLOTH,4);
+      }
+      prev=peg;
+      if(j%3===0)tube(at(top,Y,-.142),at(top,Y,-.212),.058,.052,tint(0x86283b),CLOTH,7);
+    }
+  }
 }
 
 // Two aisles of a flooded chapel run toward the jetty. Only the
@@ -767,7 +945,21 @@ function farMereBoardwalk(){
   // Where the path meets the boardwalk: a mooring post with a coil of rope hung on it.
   const [sx,sz]=B[0],g=farGround(sx-.2,sz+1.05);
   tube([sx-.2,g-.3,sz+1.05],[sx-.2,g+1.05,sz+1.05],.11,.095,T.pile,WOOD,8,true);
-  for(let i=0;i<5;i++)farMereRing([sx-.2,g+.62-i*.035,sz+1.05+.13],.16+rnd(-.02,.02),.012,T.rope,CLOTH,9,[rnd(-.1,.1),.15]);
+  // Lay the turns down the face of the post, on a peg, instead of
+  // passing five tilted horizontal rings through the timber.
+  for(let i=0;i<5;i++){
+    const r=rnd(.127,.172),d=sz+.929-i*.025,t=rnd(-.024,.024);
+    const loop=Array.from({length:10},(_,k)=>{
+      const a=k*TAU/9;
+      return [sx-.2+sin(a)*r,g+.861-(1-cos(a))*.246,d+t*sin(a)];
+    });
+    wire(loop,.012,T.rope,CLOTH,4);
+  }
+  aside(farSeed('mere/rope peg'),()=>{
+    tube([sx-.2,g+.819,sz+.962],[sx-.2,g+.837,sz+.781],.03,.032,T.dark,WOOD,7,true);
+    tube([sx-.2,g+.837,sz+.784],[sx-.2,g+.854,sz+.759],.044,.042,T.iron,IRON,7,true);
+    lathe([sx-.2,g+.949,sz+1.05],[[.099,0],[.107,.052],[.102,.077]],8,T.iron);
+  });
   farPillar(sx-.2,sz+1.05,.12);
 }
 
@@ -820,6 +1012,19 @@ function farMereJetty(){
   const lx=x0+.45;
   for(const o of [-.22,.22])beam([lx+o,y+.5,z1+.02],[lx+o,L-1.2,z1-.06],.05,.06,T.dark);
   for(let k=0;k<6;k++){const yy=y-.15-k*.3,zz=z1+.02-.08*k/6;beam([lx-.24,yy,zz],[lx+.24,yy,zz],.035,.05,T.grey)}
+  aside(farSeed('mere/ladder'),()=>{
+    // The uprights return over the lip and bolt into the bearer.
+    for(const s of [-1,1]){
+      const x=lx+s*.22;
+      const rail=Array.from({length:10},(_,i)=>{
+        const a=i*PI/9;
+        return [x,y+.491+.128*sin(a),z1+.148-.128*cos(a)];
+      });
+      wire(rail,.031,T.iron,IRON,6);
+      tube(rail.at(-1),[x,y-.175,z1+.276],.031,.031,T.iron,IRON,6);
+      lathe([x,y-.004,z1+.276],[[.078,0],[.078,.018],[.044,.037]],8,T.iron);
+    }
+  });
   // The bench, facing the island and the moon.
   // It stands on the west side, back from the end, so the way past it to the lamp stays clear.
   const bz=z1+2.1,bx=x0+.8,turn=.3;
@@ -860,7 +1065,8 @@ function farMereJetty(){
       tube(p,at(p,front,.012),.014,.011,T.iron,IRON,5,true);
     }
   });
-  farBox(bx-.6,bx+.6,bz-.32,bz+.32,y,y+.5);
+  const ends=[-.596,.596].map(d=>at([bx,y,bz],along,d));
+  farWall(ends[0][0],ends[0][2],ends[1][0],ends[1][2],.382,y,y+.93);
   // The lamp at the end: a post with an arm out over the water and a lantern hung from it.
   const px=x1-.14,pz=z1+.14;
   tube([px,y-.6,pz],[px,y+3.15,pz],.075,.06,T.dark,WOOD,8,true);
@@ -1281,9 +1487,27 @@ function farMereBoathouse(){
     const a0=k/12*TAU,a1=(k+1)/12*TAU,col=k%3===0?tint(0x8a8378):tint(0x6a2c22);
     tube([ring[0],ring[1]+cos(a0)*.25,ring[2]+sin(a0)*.25],[ring[0],ring[1]+cos(a1)*.25,ring[2]+sin(a1)*.25],.055,.055,col,CLOTH,6);
   }
-  for(let row=0;row<4;row++)for(let i=0;i<9-row;i++){
-    const u=-1.9+i*.19+row*.095,y=farGround(cx+u,cz+HL+.45)+.09+row*.16,r=rnd(.07,.095);
-    tube(P(u,y,HL+.12),P(u+rnd(-.03,.03),y+rnd(-.02,.02),HL+.78),r,r,mul(T.bark,rnd(.8,1.3)),BARK,6,true);
+  // Lower logs rest on the bank, upper ones in the groove beneath.
+  // Keep the same draws as the unseated stack for subsequent builders.
+  let support=[];
+  for(let row=0;row<4;row++){
+    const next=[];
+    for(let i=0;i<9-row;i++){
+      const u=-1.9+i*.181+row*.0905,r=rnd(.089,.099);
+      const a=P(u,0,HL+.12),b=P(u+rnd(-.013,.013),0,HL+.78);
+      const tilt=rnd(-.011,.011);
+      for(const [j,end] of [a,b].entries()){
+        if(!row)end[1]=farGround(end[0],end[2])+r*.71;
+        else end[1]=max(...support.slice(i,i+2).map(other=>{
+          const dx=other.ends[j][0]-end[0],gap=(r+other.r)*.941;
+          return other.ends[j][1]+sqrt(max(0,gap*gap-dx*dx));
+        }));
+      }
+      b[1]+=tilt;
+      tube(a,b,r,r,mul(T.bark,rnd(.8,1.3)),BARK,6,true);
+      next.push({ends:[a,b],r});
+    }
+    support=next;
   }
   const block0=P(1.45,farGround(cx+1.45,cz+HL+1.35),HL+1.35);
   tube(sub(block0,[0,.2,0]),add(block0,[0,.48,0]),.26,.24,T.bark,BARK,9,true);
@@ -1739,6 +1963,15 @@ function farMereShoreLife(){
     for(const [bx,bz,r] of farMere.shallows)m=max(m,1-smooth(r*.5,r*1.15,hypot(x-bx,z-bz)));
     return m;
   };
+  const towpath=(x,z,r)=>{
+    if(x<-66||z<-113||z>-77)return false;
+    if(hypot(x+63.6,z+96)<1.2+r||segmentDistance(x,z,-64.73,-100.486,-64.73,-103.686)<.71+r)return true;
+    const path=farMere.towpath;
+    for(let j=1;j<path.length;j++){
+      if(segmentDistance(x,z,...path[j-1],...path[j])<r)return true;
+    }
+    return false;
+  };
   for(let i=0;i<9000;i++){
     const x=rnd(-128,-60),z=rnd(-120,-56),k=floor(rnd(0,3)),turn=rnd(0,TAU),size=rnd(.75,1.2),keep=rnd();
     const d=farMereDepth(x,z);
@@ -1747,7 +1980,7 @@ function farMereShoreLife(){
     if(abs(x-farMere.boathouse[0])<2.2&&z<-60&&z>-76)continue;
     const stand=smooth(.4,.6,farFbm(x*.09-3,z*.09+6,3)),wet=d>-.12?1:.3;
     const want=wet*mix(stand*.8,1,marsh(x,z)*.85)*(d<.62?1:.5);
-    if(keep>want*.85)continue;
+    if(keep>want*.85||towpath(x,z,1.374))continue;
     farPlace(reeds[k],x,z,{y:max(farGround(x,z),L+.03),turn,scale:size});
   }
   for(let i=0;i<5000;i++){
@@ -1756,7 +1989,7 @@ function farMereShoreLife(){
     if(d<-1.1||d>.3||farMereUnder(x,z,.55)||farMereWayDistance(x,z)<.7)continue;
     if(farMereEdge(x,z)<-7)continue;
     const want=(d>-.5?.7:.3)*(.4+.6*smooth(.35,.6,farFbm(x*.15+8,z*.15-1,2)));
-    if(keep>want)continue;
+    if(keep>want||towpath(x,z,.648))continue;
     farPlace(sedge[k],x,z,{y:max(farGround(x,z),L+.04),turn,scale:size});
   }
 }
@@ -1769,8 +2002,9 @@ function farMereRelics(){
   for(let i=0;i<8;i++){
     const x=-124.8+i*1.65+rnd(-.2,.2),z=-86.2+i*.25+rnd(-.2,.2),g=farGround(x,z),h=L+rnd(.1,1.15);
     if(rnd()<.15)continue;
-    tube([x,g-.3,z],[x+rnd(-.05,.05),h,z+rnd(-.05,.05)],rnd(.09,.12),rnd(.06,.1),T.pile,WOOD,7);
-    tube([x,h,z],[x+rnd(-.04,.04),h+rnd(.05,.16),z],.06,.01,T.pile,WOOD,5);
+    const top=[x+rnd(-.05,.05),h,z+rnd(-.05,.05)];
+    tube([x,g-.3,z],top,rnd(.09,.12),rnd(.06,.1),T.pile,WOOD,7,true);
+    tube(at(top,Y,-.024),[x+rnd(-.04,.04),h+rnd(.05,.16),z],.06,.01,T.pile,WOOD,5);
   }
   // The fallen tree: a skeleton laid along the ground toward the water and slightly down,
   // so the far end goes under.

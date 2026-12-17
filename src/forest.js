@@ -464,6 +464,13 @@ function trailVerge(surface){
     }
   }
 }
+// The hearse left a flattened swath of weeds between its wheels.
+// Keep small growth around the axles, with full-height stems farther
+// out. Scaling on the spot preserves the scatter elsewhere.
+function coachTrack(x,z){
+  const d=max(abs(x-8.64)-.81,abs(z-12.34)-1.16);
+  return .19+.81*smooth(0,.79,d);
+}
 function brush(surface){
   seed=5977;
   // Soil litter and dry beech leaves.
@@ -480,7 +487,7 @@ function brush(surface){
   for(let i=0;i<269;i++){
     let z=rnd(-6.16,11.827),x=trail(max(3,z))+pick([-1,1])*rnd(2.127,10);
     if(abs(x)<3.88&&z<2.381||road(x,z)<2.41)continue;
-    let r=rnd(.084,.637),h=r*rnd(.494,1.114);
+    let r=rnd(.084,.637)*coachTrack(x,z),h=r*rnd(.494,1.114);
     lump([x,ground(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
   }
   // Clumps of bent blades with dark roots.
@@ -489,7 +496,7 @@ function brush(surface){
     let z=rnd(-5,13.55),x=trail(z)+rnd(-10,10);
     if(z<2.289&&abs(x)<3.72||road(x,z)<rnd(1.04,2.171))continue;
     let h=ground(x,z);if(h<.045)continue;
-    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53));
+    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*coachTrack(x,z);
     let base=[x,h-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
     if(i%7===0){
       for(let j=0;j<4;j++){
@@ -506,7 +513,7 @@ function brush(surface){
   for(let i=0;i<558;i++){
     let z=rnd(-5.65,13.127),x=trail(z)+pick([-1,1])*rnd(2.177,11);
     if(z<2&&abs(x)<3.92)continue;
-    let y=ground(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749);
+    let y=ground(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*coachTrack(x,z);
     for(let j=0;j<8;j++){
       let a=rnd(0,TAU),p=[x,y-.093,z],end=at(p,dir(a,rnd(.475,1.7)),r*rnd(.561,1.12));
       card(p,end,mul(dir(a+1.57),r),c,SPRIG,norm(dir(a,.835)),1.25);
@@ -571,7 +578,7 @@ function rearBrush(surface){
   for(let i=0;i<130;i++){
     let z=rnd(13.3,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
     if(road(x,z)<2.41)continue;
-    let r=rnd(.084,.637),h=r*rnd(.494,1.114);
+    let r=rnd(.084,.637)*coachTrack(x,z),h=r*rnd(.494,1.114);
     lump([x,ground(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
   }
   batch=plants;
@@ -579,7 +586,7 @@ function rearBrush(surface){
     let z=rnd(13.55,30),x=trail(z)+rnd(-10,10);
     if(road(x,z)<rnd(1.04,2.171))continue;
     let h=ground(x,z);if(h<.045)continue;
-    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53));
+    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*coachTrack(x,z);
     let base=[x,h-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
     for(let j=0;j<7;j++){
       let a=rnd(0,TAU),p=at(base,dir(a),rnd(0,.165));
@@ -590,7 +597,7 @@ function rearBrush(surface){
   }
   for(let i=0;i<300;i++){
     let z=rnd(13.2,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
-    let y=ground(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749);
+    let y=ground(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*coachTrack(x,z);
     for(let j=0;j<8;j++){
       let a=rnd(0,TAU),p=[x,y-.093,z],end=at(p,dir(a,rnd(.475,1.7)),r*rnd(.561,1.12));
       card(p,end,mul(dir(a+1.57),r),c,SPRIG,norm(dir(a,.835)),1.25);
@@ -734,12 +741,15 @@ function carriageGate(surface){
         driveStrap(loop.slice(5),.021,.021);
         const top=y-.215;
         for(let d of [-1,1]){
-          const curl=[];
+          // Start at the shaft, turning inwards in its own half-bay.
+          // Approaching the centre first folded the long first strip
+          // back on itself where it met the tight end of the curl.
+          const curl=[band(-d*.101,top-.592)];
           for(let k=0;k<=9;k++){
-            const v=k*.55,r=.091*(1-.073*k);
-            curl.push(band(d*r*sin(v),top-.16+r*1.82*cos(v)));
+            const v=k*.55-PI/2,r=.049*(1-.073*k);
+            curl.push(band(d*(r*sin(v)-.052),top-.15+r*3.95*cos(v)));
           }
-          driveStrap([band(-d*.101,top-.592),...curl.reverse()],.017,.02);
+          driveStrap(curl,.011,.02);
         }
       }
     }
@@ -778,11 +788,13 @@ function briarLeaf(root,a,length,tilt,color){
   for(const s of [-1,1]){
     const elbow=at(at(rib,d,s*length*.266),Y,-.132*length);
     const base=at(lerp(root,elbow,.69),u,-.088*length);
-    const n=norm(cross(sub(tip,root),sub(elbow,root)));
-    const N=n[1]>0?n:mul(n,-1);
+    const n=norm(cross(sub(elbow,rib),sub(tip,root)));
+    const N=mul(n,s);
     const c=mul(color,s<0?.85:1.08);
-    for(const [p,t] of [[root,.22],[base,.36],[rib,.64],[rib,.64],[base,.36],
-      [elbow,.63],[rib,.64],[elbow,.63],[tip,1.]])
+    const half=[[root,.22],[base,.36],[rib,.64],[rib,.64],[base,.36],
+      [elbow,.63],[rib,.64],[elbow,.63],[tip,1.]];
+    // Mirror the winding on the second side of the ridge as well.
+    for(const [p,t] of s>0?half:half.reverse())
       V(p,N,0,t,p===root?mul(c,.44):c,LEAF);
   }
 }
@@ -831,7 +843,7 @@ function orchardLamps(){
     const arc=[];
     for(let j=0;j<17;j++){
       const f=j/16,k=f*PI*2.29,r=.207-f*.142;
-      arc.push(B(.539+r*sin(k),h-.26+r*cos(k)));
+      arc.push(B(.539-r*sin(k),h-.26+r*cos(k)));
     }
     driveStrap([B(.87,h),...arc],.026,.032,cold);
     for(let i=0;i<3;i++){
@@ -991,6 +1003,330 @@ function vergeBlooms(surface){
   }
 }
 
+// A small passing bell survives in the west orchard wall. Two radii
+// strike the pointed arch, one from each springing. The curve is cut
+// into separate voussoirs with dressed outer faces and a dark joint.
+function passingBell(surface){
+  const front=norm([1,0,.338]),right=cross(Y,front);
+  const base=[-2.147,surface(-2.147,10.874)+.061,10.874];
+  const p=(u,h,w=0)=>at(at(at(base,right,u),Y,h),front,w);
+  const stone=tint(0x9b8d76),shade=tint(0x5d5447),copper=tint(0x88633a),green=tint(0x375447);
+  const blockAt=(u,h,w,width,height,depth,c,m=MOSS)=>{
+    block(p(u,h,w),mul(right,width),mul(Y,height),mul(front,depth),c,m);
+  };
+  const spring=1.974;
+  for(const d of [-1,1]){
+    const x=.808*d,foot=p(x,0),bottom=surface(foot[0],foot[2])-base[1]-.414;
+    blockAt(x,(bottom+.59)*.5,0,.586,.59-bottom,.593,shade);
+    blockAt(x,.597,0,.618,.096,.623,stone);
+    blockAt(x,1.302,0,.346,1.39,.347,shade);
+    for(let i=0;i<6;i++){
+      blockAt(x,.746+i*.202,0,rnd(.386,.416),.194,.448,mul(stone,rnd(.58,.88)));
+    }
+    blockAt(x,1.869,0,.47,.083,.471,shade);
+    blockAt(x,1.936,0,.537,.092,.517,stone);
+    // Faintly verdigrised shafts pinned to the two jambs.
+    const post=h=>p(x,h,.222);
+    tube(post(.723),post(1.83),.052,.046,green,IRON,8);
+    for(const y of [.681,1.796]){
+      tube(post(y-.037),post(y+.067),.089,.082,copper,BRASS,8,true);
+      tube(post(y+.059),post(y+.104),.087,.057,shade,ROCK,8,true);
+    }
+    // A pair of broken flanks follows the bank. One has lost its
+    // coping, the other still has the socket of a missing iron rail.
+    for(let i=0;i<(d===1?2:3);i++){
+      const u=d*(1.281+.437*i),q=p(u,0),cap=.678+(d===1?.284:.557)-i*.126;
+      const low=surface(q[0],q[2])-base[1]-.276;
+      blockAt(u,(cap+low)/2,0,.449,cap-low,.379,mul(shade,rnd(.6,1.1)));
+      if(d<0)blockAt(u,cap+.034,0,.456,.118,.438,stone);
+      if(i===0&&d<0)tube(p(u,cap+.083),p(u,cap+.223),.042,.029,rust,IRON,6,true);
+    }
+    // Inner and outer sweeps arrive at slightly different heights
+    // along the same vertical joint under the finial.
+    const arch=(t,r,z)=>p(d*(r*cos(t*Math.acos(.359/r))-.359),
+      spring+r*sin(t*Math.acos(.359/r)),z);
+    for(let i=0;i<9;i++){
+      const r=i===8?1.426:rnd(1.294,1.335);
+      const w=i===8?.263:.227,col=mul(stone,rnd(.61,1.04));
+      const ring=(t,k)=>[arch(t,.967,k),arch(t,r,k),arch(t,r,-k),arch(t,.967,-k)];
+      const a=ring((i+.018)/9,w),b=ring((i+.982)/9,w);
+      const center=lerp(a[0],b[2],.5);
+      function slab(q,s,t,u,c){
+        const n=norm(cross(sub(s,q),sub(t,q)));
+        face(q,s,t,u,dot(n,sub(q,center))>0?n:mul(n,-1),c,MOSS,hypot(...sub(q,s)),hypot(...sub(q,u)));
+      }
+      for(let j=0;j<4;j++){
+        const k=(j+1)%4;
+        slab(a[j],a[k],b[k],b[j],j===3?shade:col);
+      }
+      slab(...a,shade);slab(...b,shade);
+      // The inner roll follows the underside of the arch, including
+      // the last joint. A long metal pin crosses each pair of blocks.
+      tube(arch(i/9,1.013,.231),arch((i+1)/9,1.013,.231),.026,.026,green,IRON,6);
+      if(i%2===0){
+        const q=arch((i+.5)/9,1.171,w);
+        tube(at(q,front,-.01),at(q,front,.031),.036,.029,copper,BRASS,6,true);
+      }
+    }
+  }
+  lathe(p(0,3.24),[[.182,0],[.186,.143],[.101,.173],[.131,.23],[.063,.289],[0,.504]],8,shade,ROCK);
+  // Yoke, bearings and two shoulders. The mouth rolls into the dark
+  // interior of the bell with the clapper just below the lip.
+  const yoke=2.084;
+  blockAt(0,yoke,0,1.482,.146,.172,mul(oak,.547),WOOD);
+  for(const d of [-1,1]){
+    blockAt(.49*d,yoke,0,.071,.176,.195,rust,IRON);
+    blockAt(.103*d,yoke-.123,0,.054,.226,.093,copper,BRASS);
+    tube(p(.489*d,yoke,.091),p(.489*d,yoke,.115),.028,.017,agedGold,BRASS,7,true);
+    // Brace the inboard end of the yoke into the stone. The outer
+    // end is buried just inside the inner sweep, above the spring.
+    beam(p(.338*d,2.071,-.083),p(.558*d,2.375,-.083),.081,.081,dark);
+  }
+  const bell=p(0,1.333);
+  lathe(bell,[[.344,.007],[.379,.021],[.377,.069],[.318,.116],[.273,.184],
+    [.211,.435],[.193,.531],[.137,.555],[.137,.58],[0,.58]],16,green,BRASS);
+  lathe(bell,[[0,.394],[.164,.391],[.216,.146],[.277,.057],[.344,.007]],16,tar,IRON);
+  for(const [h,r] of [[.041,.383],[.132,.315],[.471,.211],[.525,.202]])
+    tube(at(bell,Y,h),at(bell,Y,h+.021),r,r-.004,agedGold,BRASS,16);
+  tube(p(0,1.204),p(0,1.784),.023,.035,steel,IRON,7,true);
+  lump(p(0,1.296),[.069,.105,.069],copper,BRASS,8,5,0);
+  tube(p(0,1.897),p(0,2.034),.089,.097,copper,BRASS,9,true);
+  for(let i=0;i<12;i++){
+    const n=dir(i*PI/6);
+    carvedLeaf(at(p(0,1.542),n,.265),at(p(0,1.77),n,.209),mul(cross(n,Y),.041),.018,n,agedGold);
+  }
+  // A torn pull rope trails down one side. The short ends unravel
+  // just above the brambles. The rest has vanished into the trees.
+  const pull=[p(-.48,2.11,.074),p(-.461,1.824,.127),p(-.408,1.612,.17),
+    p(-.423,1.294,.218),p(-.402,1.075,.212)];
+  wire(pull,.017,tint(0xab8154),CLOTH,6);
+  for(let k=0;k<6;k++)tube(pull.at(-1),p(-.459+k*.022,rnd(.877,.982),.213),.007,.001,trim,CLOTH,4);
+  for(const d of [-1,1]){
+    const vine=[];
+    for(let i=0;i<21;i++){
+      const t=i/20,angle=7*t+d;
+      vine.push(p(d*(.823+.224*sin(angle)),.153+t*(d===1?1.562:1.897),.294+.044*cos(angle)));
+    }
+    const q=vine[0];
+    q[1]=surface(q[0],q[2])-.047;
+    briar(vine,.017,d===1);
+    for(const i of d===1?[8,15]:[11,19]){
+      const anchor=vine[i];
+      tube(at(anchor,front,-.154),at(anchor,front,.023),.009,.012,rust,IRON,5,true);
+    }
+  }
+}
+
+// A tilted armillary dial between the bare tree and the winter garden.
+// The meridian faces the end of the walk. Its shadowed blue moon rides
+// the polar spindle, surrounded by pierced brass instead of flat discs.
+function gardenSphere(surface){
+  const x=7.52,z=-3.24,base=[x,surface(x,z)-.155,z];
+  const stone=tint(0x958d7e),bronze=tint(0xb27a44),green=tint(0x416a61);
+  const point=y=>at(base,Y,y);
+  // Spread the foot of the pedestal into the bank. Copper collars
+  // separate the rings of pale carved limestone.
+  lathe(base,[[.556,-.198],[.556,.327],[.492,.341],[.492,.392],[.372,.415],
+    [.321,.541],[.27,.552],[.158,1.061],[.281,1.135],[.298,1.19],[.372,1.207],
+    [.361,1.276],[.248,1.287],[.18,1.312],[0,1.313]],10,stone,MOSS);
+  for(const [y,r] of [[.54,.325],[1.134,.29],[1.27,.37]])
+    tube(point(y-.014),point(y+.015),r,r,green,IRON,10,true);
+  for(let i=0;i<10;i++){
+    const a=i*PI/5+.1*PI,n=dir(a);
+    const p=(y,r)=>at(point(y),n,r);
+    carvedLeaf(p(.567,.244),p(1.104,.174),mul(dir(a+PI/2),.064),.059,n,stone,ROCK);
+    tube(p(1.225,.343),p(1.225,.37),.022,.014,agedGold,BRASS,6,true);
+  }
+  lathe(base,[[.163,1.297],[.151,1.343],[.068,1.4],[.113,1.488],[0,1.503]],10,green,IRON);
+  const mid=point(2.032),faceDir=norm([-1,0,-.24]),right=cross(Y,faceDir);
+  const axis=norm(at(Y,right,.426)),east=cross(axis,faceDir);
+  // Each ring has four closed surfaces. Use fewer sections for the
+  // small orbit and pick a clean multiple of the hour divisions.
+  function hoop(U,W,r,width,depth,c,m,divs,marks=0){
+    const normal=norm(cross(U,W)),rad=t=>add(mul(U,cos(t)),mul(W,sin(t)));
+    const p=(a,d,h)=>at(at(mid,rad(a),d),normal,h);
+    for(let i=0;i<divs;i++){
+      const a=i*TAU/divs,b=(i+1)*TAU/divs;
+      for(const s of [-1,1]){
+        const h=s*depth,d=r+s*width;
+        face(p(a,r-width,h),p(a,r+width,h),p(b,r+width,h),p(b,r-width,h),mul(normal,s),c,m);
+        face(p(a,d,depth),p(a,d,-depth),p(b,d,-depth),p(b,d,depth),mul(rad((a+b)*.5),s),c,m);
+      }
+      if(marks){
+        const inner=r-width*(i%marks?.211:.86),rim=r+width*.92;
+        const tick=(t,d)=>p(a+t,d,depth+.001);
+        face(tick(-.009,inner),tick(.009,inner),tick(.009,rim),tick(-.009,rim),normal,agedGold,BRASS);
+      }
+    }
+  }
+  hoop(right,Y,.61,.051,.022,green,IRON,48,4);
+  hoop(east,faceDir,.622,.021,.036,bronze,BRASS,36);
+  hoop(axis,faceDir,.508,.023,.016,green,IRON,32);
+  hoop(east,norm(at(faceDir,axis,.688)),.374,.017,.025,bronze,BRASS,24);
+  const anchor=y=>at(mid,axis,y);
+  tube(anchor(-.719),anchor(.822),.018,.016,bronze,BRASS,8,true);
+  for(const s of [-1,1]){
+    tube(anchor(.653*s),anchor(.699*s),.065,.049,agedGold,BRASS,8,true);
+    tube(anchor(.489*s),anchor(.533*s),.043,.041,bronze,BRASS,8,true);
+    const q=at(mid,east,s*.61);
+    tube(at(q,faceDir,-.035),at(q,faceDir,.054),.054,.037,bronze,BRASS,8,true);
+    lump(at(q,faceDir,.049),[.031,.031,.031],claret,GARNET,7,4,0);
+  }
+  tube(anchor(.748),anchor(.982),.067,0,agedGold,BRASS,7);
+  lump(anchor(-.725),[.062,.062,.062],bronze,BRASS,7,4,0);
+  lump(mid,[.155,.155,.155],tint(0x143e50),GARNET,14,8,0);
+  hoop(right,Y,.188,.01,.008,[.05,.218,.275],GLOW,24);
+  for(let i=0;i<8;i++){
+    const a=i*PI/4;
+    const n=add(mul(right,cos(a)),mul(Y,sin(a)));
+    tube(at(mid,n,.171),at(mid,n,i%2?.233:.294),.016,0,agedGold,BRASS,6);
+  }
+  // Three broken fragments from the circular footpath are still
+  // visible under the ivy on the houseward side of the instrument.
+  for(const a of [2.47,3.26,3.747]){
+    const q=(r,t,h)=>{
+      const p=at(base,dir(a+t),r);
+      p[1]=surface(p[0],p[2])+h;
+      return p;
+    };
+    const edge=[[.72,-.19],[.742,.183],[1.215,.174],[1.166,-.163]];
+    const top=edge.map(([r,t])=>q(r,t,.081));
+    const bottom=edge.map(([r,t])=>q(r,t,-.145));
+    for(let j=0;j<4;j++){
+      const k=(j+1)%4;
+      face(top[j],top[k],bottom[k],bottom[j],norm(cross(sub(top[k],top[j]),Y)),stone,MOSS);
+    }
+    face(...top,Y,stone,MOSS);
+  }
+}
+
+// The remains of a hand-drawn hearse on the east bank of the drive.
+// The whole carriage leans downhill with its load. Seat all four
+// tyres in the soil, even where one wheel has dropped into a rut.
+function funeralCart(surface){
+  const axle=norm([1,.357,0]),up=norm([-.357,1,.382]),bed=cross(axle,up);
+  const origin=[8.84,0,12.17];
+  const p=(x,y,z)=>at(at(at(origin,axle,x),up,y),bed,z);
+  const wheel=(x,z,a,r)=>p(x,.38+r*cos(a),z+r*sin(a));
+  const wheels=[[-.576,-.74],[-.576,.74],[.576,-.74],[.576,.74]];
+  let seat=Infinity;
+  for(const [x,z] of wheels){
+    let limit=-Infinity;
+    for(let i=7;i<=17;i++){
+      const q=wheel(x,z,i*TAU/24,.38);
+      limit=max(limit,surface(q[0],q[2])-q[1]);
+    }
+    seat=min(seat,limit);
+  }
+  origin[1]=seat-.021;
+  const black=tint(0x372526),wood=tint(0x583227),brass=tint(0xd3a261);
+  const plank=(x,y,z,w,h,l,c,m=WOOD)=>block(p(x,y,z),mul(bed,l),mul(up,h),mul(axle,w),c,m);
+  for(const [x,z] of wheels){
+    const sign=Math.sign(x),hub=p(x,.38,z);
+    const rim=(i,r,w)=>wheel(x+w,z,i*TAU/24,r);
+    // Each rim is a hollow hoop. The outer face is the metal tyre,
+    // the inner face and cheeks are the bent wooden felloes.
+    for(let i=0;i<24;i++){
+      const radial=norm(sub(rim(i+.5,.38,0),hub));
+      for(const d of [-1,1]){
+        const w=d*.033,r=d===1?.38:.318;
+        face(rim(i,.38,w),rim(i+1,.38,w),rim(i+1,.318,w),rim(i,.318,w),
+          mul(axle,d),i%3?wood:black,WOOD,.091,.062);
+        face(rim(i,r,-.033),rim(i+1,r,-.033),rim(i+1,r,.033),rim(i,r,.033),
+          mul(radial,d),d===1?steel:black,d===1?IRON:WOOD,.087,.066);
+      }
+      if(i%2===0){
+        tube(rim(i,.048,0),rim(i,.324,0),.023,.015,wood,WOOD,5);
+        if(i%6===0)tube(rim(i,.353,sign*.029),rim(i,.353,sign*.041),.015,.012,brass,BRASS,5,true);
+      }
+    }
+    const q=d=>at(hub,axle,d*sign);
+    tube(q(-.085),q(.077),.071,.077,black,WOOD,8,true);
+    tube(q(.068),q(.102),.088,.062,brass,BRASS,8,true);
+    tube(q(.099),q(.128),.042,.026,steel,IRON,6,true);
+  }
+  for(const d of [-1,1]){
+    const x=d*.32,z=d*.74;
+    tube(p(-.551,.38,z),p(.551,.38,z),.043,.043,steel,IRON,7);
+    plank(x,.536,0,.095,.109,2.34,wood);
+    for(const side of [-1,1])plank(x,.446,.74*side,.128,.141,.158,steel,IRON);
+    plank(d*.423,.632,0,.052,.14,2.322,black);
+    plank(d*.451,.67,0,.01,.013,2.326,brass,BRASS);
+    for(const s of [-1,1]){
+      const post=(y)=>p(d*.413,y,1.089*s);
+      tube(post(.575),post(.98),.042,.028,wood,WOOD,6);
+      tube(post(.957),post(.994),.051,.053,brass,BRASS,6,true);
+      tube(post(.994),post(1.131),.052,0,black,WOOD,6);
+    }
+    // The near end of the carriage still has its two short handles.
+    tube(p(x,.528,1.129),p(x,.528,1.594),.036,.029,black,WOOD,7,true);
+    tube(p(x,.528,1.562),p(x,.528,1.613),.038,.043,brass,BRASS,7,true);
+  }
+  plank(0,.621,0,.847,.072,2.277,wood);
+  // A narrow pall folds out of the hearse between the wheels, with a
+  // gilt lower edge. Leave air between the scallops and both tyres.
+  plank(0,.661,0,.921,.011,.596,claret,BROCADE);
+  const fold=(i,t,k=0)=>{
+    const a=i/24;
+    return p(-.457-(.032+.021*sin(a*PI*9))*t-k,.666-t*(.324+.136*sin(a*PI)),.598*(a-.5));
+  };
+  for(let i=0;i<24;i++){
+    const a=fold(i,0),b=fold(i+1,0),c=fold(i+1,1),d=fold(i,1);
+    const normal=norm(cross(sub(d,a),sub(b,a)));
+    face(a,b,c,d,normal,mul(claret,1.44+.51*sin(i*PI*.375)),BROCADE,1/24,1,i/24,0);
+    face(fold(i,.9,.003),fold(i+1,.9,.003),fold(i+1,.945,.003),fold(i,.945,.003),normal,brass,CLOTH);
+    tube(d,at(d,up,-rnd(.035,.073)),.008,.003,brass,CLOTH,4);
+  }
+  // The lining is empty. Rotate the lid about the actual sloping edge
+  // at the back, so the two long hinges bear both the lid and its trim.
+  const corners=[[-.202,-.967],[-.374,-.506],[-.182,.971],[.182,.971],[.374,-.506],[.202,-.967]];
+  const rim=(i,y,r)=>{
+    const [x,z]=corners[i%6];return p(x*r,y,z*r);
+  };
+  const pivot=rim(4,1.013,1),axis=norm(sub(rim(3,1.013,1),pivot)),angle=-1.51;
+  const turn=v=>add(at(mul(v,cos(angle)),axis,dot(axis,v)*(1-cos(angle))),mul(cross(axis,v),sin(angle)));
+  const lift=q=>add(pivot,turn(sub(q,pivot)));
+  const lid=(i,y,r)=>lift(rim(i,y,r)),inside=turn(mul(up,-1)),velvet=tint(0x86243b);
+  for(let i=0;i<6;i++){
+    for(const [course,y,h,r,s,c,m] of [
+      [rim,.655,.709,.979,1.02,wood,WOOD],[rim,.709,.722,1.02,1,brass,BRASS],
+      [rim,.722,1.013,1,1,wood,WOOD],[rim,1.013,1.013,1,.88,brass,BRASS],
+      [rim,1.013,.726,.88,.88,claret,BROCADE],[lid,1.013,1.055,1,1.04,wood,WOOD],
+      [lid,1.055,1.073,1.04,1.04,brass,BRASS],[lid,1.073,1.144,1.04,.939,wood,WOOD],
+      [lid,1.013,1.013,.921,1,black,WOOD],[lid,1.001,1.013,.863,.921,brass,BRASS]]){
+      const a=course(i,y,r),b=course(i+1,y,r),e=course(i+1,h,s),d=course(i,h,s);
+      face(a,b,e,d,norm(cross(sub(b,a),sub(d,a))),c,m,hypot(...sub(a,b)),hypot(...sub(a,d)));
+    }
+    for(const [course,y,r,n,c,m] of [[rim,.726,.88,up,claret,BROCADE],
+      [lid,1.144,.939,turn(up),wood,WOOD],[lid,1.001,.863,inside,velvet,BROCADE]]){
+      const a=course(i,y,r),b=course(i+1,y,r),q=course===lid?lift(p(0,y,0)):p(0,y,0);
+      for(const v of n===inside?[b,a,q]:[a,b,q])V(v,n,dot(v,axis),dot(v,course===lid?turn(axle):axle),c,m);
+    }
+    if(i===1||i===3){
+      for(const t of [.215,.695]){
+        const h=lerp(rim(i,.865,1),rim(i+1,.865,1),t),d=i===1?-1:1;
+        const rail=s=>at(at(h,bed,s),axle,(.068-s*.13)*d);
+        for(const s of [-.117,.117])tube(at(rail(s),axle,-.085*d),rail(s),.046,.027,brass,BRASS,6,true);
+        tube(rail(-.118),rail(.118),.022,.022,brass,BRASS,6,true);
+        if(i===3){
+          const pin=lerp(pivot,rim(3,1.013,1),t);
+          tube(at(pin,axis,-.098),at(pin,axis,.098),.029,.029,steel,IRON,7,true);
+        }
+      }
+    }
+  }
+  // A long brass cross is pressed into the damask on the lid.
+  const gilt=(x,z)=>lift(p(x,.991,z));
+  block(gilt(0,-.078),turn(mul(bed,1.09)),mul(inside,.022),turn(mul(axle,.041)),brass,BRASS);
+  block(gilt(0,-.367),turn(mul(bed,.049)),mul(inside,.024),turn(mul(axle,.443)),brass,BRASS);
+  const petal=(x,z)=>at(gilt(x,z),inside,.013);
+  for(const d of [-1,1]){
+    carvedLeaf(petal(.151*d,-.367),petal(.259*d,-.367),turn(mul(bed,.051)),.02,inside,brass);
+    carvedLeaf(petal(0,-.078+.47*d),petal(0,-.078+.627*d),turn(mul(axle,.055)),.02,inside,brass);
+  }
+  carvedLeaf(petal(0,-.471),petal(0,-.221),turn(mul(axle,.068)),.04,inside,claret,GARNET);
+}
+
 function forest(){
   const surface=land();
   treeLine();splitRail();brush(surface);
@@ -1001,4 +1337,7 @@ function forest(){
   aside(72806,orchardLamps);
   aside(16715,()=>coldFrame(surface));
   aside(16902,()=>vergeBlooms(surface));
+  aside(32902,()=>funeralCart(surface));
+  aside(32903,()=>gardenSphere(surface));
+  aside(32904,()=>passingBell(surface));
 }

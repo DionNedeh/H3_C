@@ -112,6 +112,10 @@ The game draws the [title emblem](src/template.html), [wall eyes](src/voelori.js
 - Turn around on the trail to see the carriage gate. Behind the split rails, one orchard lamp still burns. Follow the side of the house to the old cold frame where thorny canes grow through the missing panes.
 - Look back at the cabin after crossing. Part of the loft still hangs above the door. Four shrines along the paths carry a sail, a belfry, a bare branch and a wheel. Each emblem hints at what lies ahead.
 - From the end of the jetty, look for a rose window rising above the water. Across the valley, the bridge leads past the last lamps to the station.
+- A few small spiders make short runs across the porch, posts, beam and writing table. When you reach the tarnished mirror, compare the loft in the glass with the one behind you.
+- The old funeral road runs beneath a stone arch. On the way to the Pale Wood, the wind harp has three broken strings. Closer to the village, someone has left a sealed letter on a bench within arm’s reach of the postbox.
+- A towpath links the ferry bell and the fishing racks to the boardwalk. On the road to the halt, follow the old tramway under the broken arch and look for the luggage still waiting to be claimed.
+- Three little burial grounds face the paths to the wood, the shore and the railway. Walk past with the lamps in view. Once per trip to the far side, their lights may follow the path ahead of you.
 
 - **The cabin:** rubble footing and piers, open-riser porch steps with handrails, timber cladding and split gable boards, boarded and curtained windows, a split-cedar shake roof with an exposed truss, a chimney, a rusted downspout and a porch lantern.
 - **The room:** board-lined walls on studs, tie beams and rafters under the roof, a loft over the front with a ladder, and a stone hearth whose stack rises into the chimney. On the table are an oil lamp, an enamel mug and an ink sketch of the clearing. There's a wall clock, a wall telephone with its cord cut, a tarnished mirror, curtains that stir in the draught, a woodbox, and a barred door at the back with cold light under it, which opens onto the far side.
@@ -144,8 +148,11 @@ The game draws the [title emblem](src/template.html), [wall eyes](src/voelori.js
 | `src/voelori.js` | Procedural eye shaders, placement, votives, wax and brasswork. |
 | `src/victorian.js` | Iron tracery, roses, chalices, journal, clock dial, damask and enamel inlays. |
 | `src/bats.js` | Instanced bat mesh, flight paths and roosts. |
+| `src/haunts.js` | The figure seen only in the cabin mirror, corner webs and instanced spiders with articulated legs. |
+| `src/procession.js` | The wind harp, letters and bench, roadside graves and wandering lights. |
 | `tests/ritual.mjs` | Headless logic checks for the door sequence, movement, inputs and flash settings. |
-| `tests/geometry.mjs` | Standalone page consistency, shared mesh geometry, votive normals, bat wings, wayside clearances, doorway visibility and bounds for tilted scenery. |
+| `tests/geometry.mjs` | Standalone page consistency, script order, shared geometry, mirror clipping, actor visibility, index buffers and animation bounds. |
+| `tests/world.mjs` | Full world geometry, paths, sightlines to the door ornament and reflected loft, and the roadside encounter. |
 | `PLAN-FAR-SIDE.md` | The plan for the far side, in phases. |
 | `src/template.html` | Page shell: canvas, loading and error overlay, controls overlay, and the script load order. |
 | `src/geometry.js` | Seeded random numbers, vector and matrix helpers, material IDs and mesh builders (box, beam, tube and others). |
@@ -162,7 +169,7 @@ The game draws the [title emblem](src/template.html), [wall eyes](src/voelori.js
 | `src/far-wood.js` | The Pale Wood and the Ravine: the birches, brook, shelter and high seat, and the ravine with its creek, cave, waterfall, footbridge, fallen birch and old bridge. |
 | `src/far-rail.js` | The Rail Halt: the line from tunnel to tunnel, the embankment, trestle and cutting, the halt and its yard, the siding, the signal and the telegraph line. |
 | `src/far-sound.js` | The far side's sound: its air, footsteps on each kind of ground, and the sounds of each site, placed where the areas built them, and the room heard through the doorway. |
-| `src/far-director.js` | The far side's own quiet anomalies: small changes made only while nothing that could show them is in view. |
+| `src/far-director.js` | The far side’s quiet changes out of sight and the timing of the wandering lights. |
 | `src/anomalies.js` | The dread director: which part of the clearing you're in, how often you've gone in and come back out, what the camera can see, and what waits in the windows. |
 | `src/lighting.js` | GLSL shaders for surface shading, shadows, room lights, window glass, sky, mist and the final composite. |
 | `src/rain.js` | Rain, porch-drip and room dust shaders. |
@@ -187,9 +194,13 @@ This requires Node.js; it has been run with v22 and v24, on Windows as well. The
 
 The gameplay test runs the scripts in Node with rendering stubbed out. It checks the warning, simulated touch and mouse movement, interface visibility, close-up release, preset restrictions, the 160-eye sequence, pause, interaction rays, crossing in both directions and flash timing. The geometry test checks the built page against its sources and exercises the shared mesh and visibility code on small samples. Visual and performance checks need a WebGL 2 browser.
 
-The world test builds the terrain and scenery once in Node without a graphics context. It checks for invalid vertices, missing normals and collapsed triangles. It also samples the center of each marked trail, the steps and the suspension bridge in both directions at intervals of 10 cm or less. This catches blocked routes, but visual inspection is still useful for spotting props that float or clip through their neighbors.
+The world test builds the terrain and scenery once in Node without a graphics context. It checks for invalid vertices, missing normals and collapsed triangles. It traces sightlines to the door ornament and the reflected loft. It also walks to the mirror, approaches the roadside landmarks and samples the main trails, village lanes, both houses’ staircases, boardwalk, stepping stones and suspension bridge in both directions at intervals of 10 cm or less. Visual inspection is still useful for spotting props that float or clip through their neighbors.
 
 The wall eyes use one indexed draw per visible room pass, including the mirror. The bats share a mesh and one instanced draw in the main view when in range. The two exposures use the existing display shader after temporal accumulation, so they need no extra render target.
+
+The loft figure uses the existing room reflection and casts no shadow. The spiders share one mesh and at most one draw per visible pass. The three wandering lights share one draw during their short appearance. Meshes grow in pages and reuse their vertex storage during compression. Streams with up to 65,535 distinct vertices use 16-bit indices. The renderer culls moving objects per view and reuses the same visible ranges for depth and colour.
+
+On the far side, the game bakes soft contact shadows from ground-level obstacles into a single-channel texture when it builds the terrain. This uses about 1 MiB of texture storage and adds no shadow pass.
 
 A few things to keep in mind:
 

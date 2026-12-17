@@ -207,7 +207,11 @@ function bird(foot,look,col){
       const a=p(.041*d,.109+i*.01,.068),b=p(.067*d,.077+i*.014,-.018);
       const c=p((.048-i*.004)*d,.053+i*.004,-.116-i*.014),e=p(.046*d,.108+i*.011,-.025);
       const normal=mul(s,d);
-      for(const pt of [a,b,c,a,c,e])V(pt,normal,0,0,col,SHADOW_FIG);
+      // Both halves fold along the shaft from shoulder to wing tip.
+      for(const b2 of [b,e]){
+        const edge=cross(sub(b2,a),sub(c,a));
+        for(const pt of dot(edge,normal)>0?[a,b2,c]:[a,c,b2])V(pt,normal,0,0,col,SHADOW_FIG);
+      }
     }
     const leg=p(.025*d,.002,.007);
     tube(p(.025*d,.058,-.012),leg,.009,.005,col,SHADOW_FIG,5);

@@ -808,7 +808,72 @@ function burntGable(){
   tube(end,add(end,[-.048,.108,0]),.039,0,pewter,IRON,6);
 }
 
+// The garden fountain after the fire. The rim of the first basin has
+// sheared away at the front. A single sweep is used for both skins,
+// terminating in exposed stone faces at the two sides of the fracture.
+const burntFountain=[6.96,-10.13];
+function ruinFountain(){
+  const [x,z]=burntFountain,o=[x,farGround(x,z),z];
+  const stone=tint(0x7a6f63),lichen=tint(0x5e574e),iron=tint(0x4f4e46);
+  const bronze=tint(0xab895c),copper=tint(0x52605b);
+  const p=(a,r,y)=>at(at(o,dir(a),r),Y,y);
+  farPillar(x,z,1.12,o[1]-.36,o[1]+2.51);
+  lathe(o,[[1.207,-.32],[1.199,.142],[1.088,.213],[1.11,.271],[0,.271]],12,lichen,ROCK);
+  lathe(o,[[.808,.261],[.822,.315],[.64,.372],[.454,.403],
+    [.397,.644],[.503,.692],[.495,.789],[.366,.834],[.369,.993]],10,stone,ROCK);
+  lathe(o,[[.542,.782],[.566,.846],[.927,.986],[1.057,1.072],[0,1.072]],16,lichen,ROCK);
+  const rim=[[1.056,1.069],[1.142,1.129],[1.142,1.202],[1.067,1.221],[.939,1.081],[.881,1.052]];
+  const k=16,start=PI*1.102;
+  const edge=(i,j)=>{
+    const [r,h]=rim[j];
+    const a=start+i*TAU/k;
+    // The missing two sectors face the chopping block. Taper each cheek
+    // back towards its broken lip rather than cutting a rectangular slot.
+    const broken=i===1||i===k-1;
+    const s=broken?(i===1?1:-1)*(.012+.043*sin(j*3)+.24*(h-1.069)):0;
+    return p(a+s,r,h);
+  };
+  for(let i=1;i<k-1;i++)for(let j=1;j<rim.length;j++){
+    const a=edge(i,j-1),b=edge(i,j),c=edge(i+1,j),d=edge(i+1,j-1);
+    const n=norm(cross(sub(b,a),sub(d,a)));
+    face(a,b,c,d,n,mul(stone,rnd(.75,1.07)),ROCK,hypot(...sub(a,b)),.431);
+  }
+  for(const i of [1,k-1]){
+    const n=dir(start+i*TAU/k+(i===1?-1:1)*PI/2);
+    for(let j=1;j<rim.length-1;j++){
+      const a=edge(i,0),b=edge(i,j),c=edge(i,j+1);
+      for(const q of dot(cross(sub(b,a),sub(c,a)),n)>0?[a,b,c]:[a,c,b])V(q,n,q[0],q[1],stone,ROCK);
+    }
+  }
+  lathe(o,[[.929,1.077],[0,1.077]],16,tint(0x33343c),ICE);
+  lathe(o,[[.302,1.073],[.259,1.165],[.131,1.261],[.103,1.632],[.211,1.711],[.206,1.784],
+    [.483,1.917],[.514,1.996],[.466,2.033],[.291,1.926],[0,1.885]],10,copper,BRASS);
+  // The ring of old brass spouts. A taper of ice marks two blocked pipes.
+  for(let i=0;i<4;i++){
+    const a=PI*.25+i*PI*.5;
+    const points=[p(a,.119,1.706),p(a,.256,1.593),p(a,.446,1.664),p(a,.488,1.572)];
+    wire(points,.038,bronze,BRASS,6);
+    tube(points[3],p(a,.503,1.529),.062,.067,copper,BRASS,6,true);
+    if(i%2)tube(p(a,.501,1.539),p(a,.493,1.234+.124*sin(a)),.035,0,tint(0xc6c2c3),ICE,5);
+  }
+  lathe(o,[[.119,1.893],[.099,2.072],[.169,2.146],[.153,2.28],[.067,2.373],[0,2.542]],8,bronze,BRASS);
+  // A fan of dead rushes splits one of the cracks in the foundation.
+  for(const angle of [1.07,2.729,4.411]){
+    const root=p(angle,1.237,0);
+    root[1]=farGround(root[0],root[2])-.051;
+    for(let i=0;i<6;i++){
+      const a=angle+rnd(-1.31,1.31),bend=at(at(root,Y,rnd(.222,.461)),dir(a),.114);
+      const end=at(at(bend,Y,rnd(-.102,.243)),dir(a),.172),side=mul(dir(a+PI/2),.034);
+      face(root,add(root,side),add(bend,side),bend,dir(a),iron,CLOTH);
+      const n=norm(cross(side,sub(end,bend)));
+      for(const q of [bend,add(bend,side),end])V(q,n,q[0],q[1],iron,CLOTH);
+      if(i===2)tube(end,at(end,Y,.085),.021,.014,bronze,BARK,4);
+    }
+  }
+}
+
 function ruin(){
+  aside(84528,ruinFountain);
   aside(61349,burntGable);
   aside(7032,ruinWalk);
   aside(5637,()=>ruinRail(-4.97,-11.46,-1));
@@ -1191,9 +1256,24 @@ function ruin(){
     }
   });
   farBox(-6.565,-3.755,-8.805,-7.185,stackBase-.2,stackBase+1.56);
-  tube([4.2,-.1,-8.4],[4.2,.48,-8.4],.3,.27,charred(1.1),CHAR,9,true);
-  beam([4.2,.48,-8.4],[4.75,1.05,-8.15],.06,.04,tint(0x4a3a2c),WOOD);
-  box(4.62,.75,-8.2,.06,.22,.24,tint(0x6b6f74),IRON);
+  const stump=[4.2,farGround(4.2,-8.4),-8.4],cut=at(stump,Y,.48);
+  tube(at(stump,Y,-.097),cut,.3,.27,charred(1.1),CHAR,9,true);
+  // Keep the blade in the block and socket the handle in its head.
+  const socket=add(cut,[.057,.104,.015]),grip=add(socket,[.598,.421,.189]);
+  beam(socket,grip,.047,.039,tint(0x573e30),WOOD);
+  box(...socket,.156,.098,.091,tint(0x6b6f74),IRON);
+  aside(661,()=>{
+    villageDisc(at(cut,Y,.002),.243,9,tint(0x75553e),WOOD);
+    const side={o:socket,u:X,n:Z};
+    villagePlate(side,[[-.102,-.144],[.077,-.118],[.048,-.009],[-.059,-.012]],.025,-.025,iron,IRON);
+    for(const t of [.22,.27,.32,.84,.92])tube(lerp(socket,grip,t),lerp(socket,grip,t+.039),.033,.033,iron,IRON,7,true);
+    for(let j=0;j<17;j++){
+      const a=rnd(0,TAU),p=at(stump,dir(a),rnd(.369,.858));
+      p[1]=farGround(p[0],p[2])+.006;
+      const d=dir(a+rnd(-.96,.96));
+      block(p,mul(d,rnd(.046,.155)),mul(Y,.02),mul(cross(Y,d),.028),tint(0x876144),WOOD);
+    }
+  });
   farPillar(4.2,-8.4,.32);
   const pail=[5.1,farGround(5.1,-7.6)-.009,-7.6];
   lathe(pail,[[.0,0],[.13,0],[.15,.28],[.17,.3],[.146,.3],[.12,.018],[0,.018]],10,tint(0x3a3c3e));
@@ -1488,10 +1568,536 @@ function waysideVigil(site,clear,reserve){
   }
 }
 
+// The funeral road. Coordinates in each frame are metres along the verge,
+// up from the local ground, and towards the road. A zero side spans the
+// track instead. Each base is reserved before country() scatters trees.
+const roadScenes=[
+  ['spire',4,0,processionArch],
+  ['wood',5,1,windHarp],
+  ['wood',11,0,passingBells],
+  ['wood',30,1,vaultDoor],
+  ['village',16,-1,emptyHearse],
+  ['village',21,-1,deadLetters],
+  ['mere',16,1,boatCradle],
+  ['shore',11,1,tideMarker],
+  ['halt',8,-1,porterShelter]
+];
+function roadFrame(name,index,side){
+  const path=farTracks[name],a=path[index-1],b=path[index+1];
+  const run=norm([b[0]-a[0],0,b[1]-a[1]]);
+  const front=side?mul(cross(Y,run),side):mul(run,-1);
+  const [px,pz]=path[index],d=side?3.79:0;
+  const x=px-front[0]*d,z=pz-front[2]*d;
+  return villageFrame(x,z,farGround(x,z),atan2(-front[0],front[2]));
+}
+function funeralRoad(reserve){
+  for(const [path,i,s,build] of roadScenes){
+    const f=roadFrame(path,i,s);
+    const ground=villageGroundAt(f.x,f.z,f.y,f.turn);
+    const base=(x,z,w,d,h)=>{
+      // Tile broad bases with thin capsules. A single capsule leaves
+      // enough empty space at a corner to put the camera inside a wall.
+      const strips=Math.ceil(min(w,d)/.52);
+      for(let j=0;j<strips;j++){
+        const dx=w>=d?w:w/strips,dz=d>w?d:d/strips;
+        const a=x-w/2+(w<d?j*dx:0),b=z-d/2+(w>=d?j*dz:0);
+        f.box(a,a+dx,b,b+dz,-1,h);
+      }
+      // Short runs of overlapping circles keep the edges and the
+      // corners clear, without excluding grass from the whole path.
+      const k=Math.ceil(w/d);
+      for(let j=0;j<k;j++){
+        const [a,,b]=f.p(x+w*((j+.5)/k-.5),0,z);
+        reserve(a,b,.27+hypot(w/k,d)*.5);
+      }
+    };
+    aside(farSeed('funeral/'+path+'/'+i),()=>villageIn(f,()=>build(ground,base,f.light)));
+  }
+}
+
+// The gate leaves have gone from the old funeral road.
+// A narrow arch of wedged voussoirs survives between the gateposts.
+// Keep the middle open all the way up to the view of the clock.
+function processionArch(ground,base){
+  const slate=tint(0x545055),ash=tint(0x80766a),dark=tint(0x302e34);
+  const bronze=tint(0xb3844c),enamel=[.057,.259,.36];
+  const facePlane={o:[0,0,0],n:Z,u:X};
+  for(const s of [-1,1]){
+    const x=s*2.44;
+    base(x,0,.948,1.03,4.36);
+    box(x,.04,0,1.026,.62,1.09,slate,ROCK);
+    box(x,.402,0,1.09,.129,1.146,ash,ROCK);
+    box(x,1.743,0,.747,2.617,.75,dark,SLATE);
+    for(let j=0;j<8;j++){
+      box(x,.629+.324*j,0,.781,.311,.789,mul(ash,rnd(.58,.95)),ROCK);
+    }
+    for(const [y,w,c] of [[.52,.91,slate],[2.954,.88,slate],[3.093,1,ash],[3.21,1.08,slate]]){
+      box(x,y,0,w,.119,w+.03,c,ROCK);
+    }
+    // Thin bronze outlines on the iron lancets, lit from within.
+    for(const t of [-1,1]){
+      const line=(w,h)=>[[x,1.73-h],[x+w,1.35],[x+w,2.18],[x,1.73+h],[x-w,2.18],[x-w,1.35]];
+      villagePlate(facePlane,line(.267,1.12),.435*t,.391*t,dark,IRON);
+      const rib=line(.232,1.033);
+      wire([...rib,rib[0]].map(([a,y])=>[a,y,.442*t]),.017,bronze,BRASS,4);
+      villagePlate(facePlane,line(.124,.798),.449*t,.433*t,enamel,LAMP);
+      for(const y of [1.34,1.714,2.17])box(x,y,t*.457,.341,.043,.028,dark,IRON);
+      for(const d of [-1,1]){
+        const q=x+d*.336;
+        lathe([q,.552,.368*t],[[.108,0],[.095,.252],[.065,.311],[.058,2.091],[.098,2.234],[.114,2.36]],6,slate,SLATE);
+      }
+    }
+    box(x,3.491,0,.656,.53,.698,ash,ROCK);
+    box(x,3.782,0,.755,.111,.789,slate,SLATE);
+    lathe([x,3.829,0],[[.405,0],[.304,.28],[.249,.31],[.108,.88],[.145,.932],[0,1.276]],6,slate,SLATE);
+    // The mitre at the apex is vertical. At the spring it is level.
+    const edge=(t,d)=>[s*(.005+(2.226+d)*cos(t*PI*.5)),3.25+2.166*sin(t*PI*.39)+d*sin(t*PI*.5)];
+    const trim=[];
+    for(let j=0;j<10;j++){
+      const a=j*.1,b=a+.1;
+      const stone=[edge(a,0),edge(b,0),edge(b,.397),edge(a,.397)];
+      const w=j===9?.42:rnd(.33,.365);
+      villagePlate(facePlane,stone,w,-w,mul(ash,rnd(.65,1.08)),ROCK);
+      const border=[edge(a,.066),edge(b,.066),edge(b,.162),edge(a,.162)];
+      for(const t of [-1,1])villagePlate(facePlane,border,(w+.028)*t,(w-.005)*t,slate,SLATE);
+      if(j>1&&j<9&&j%2===0){
+        const [px,h]=edge(a+.05,.264);
+        tube([px,h,-w-.025],[px,h,w+.025],.047,.047,bronze,BRASS,6,true);
+      }
+      if(!j)trim.push([...edge(0,.37),0]);
+      trim.push([...edge(b,.37),0]);
+    }
+    wire(trim,.083,slate,SLATE,6);
+  }
+  // A suspended, faceted drop hanging from the keystone.
+  const peak=3.25+2.166*sin(PI*.39);
+  box(0,peak+.18,0,.149,.463,.917,slate,SLATE);
+  lathe([0,peak+.37,0],[[.19,0],[.114,.109],[.069,.242],[.108,.318],[0,.595]],8,bronze,BRASS);
+  tube([0,peak+.013,0],[0,peak-.271,0],.019,.019,dark,IRON,5);
+  lathe([0,peak-.713,0],[[0,0],[.135,.289],[0,.495]],7,enamel,LAMP);
+  for(const s of [-1,1]){
+    wire([[0,peak-.18,0],[.221*s,peak-.432,0],[0,peak-.841,0]],.023,bronze,BRASS,5);
+  }
+}
+
+// A rack for the passing bells, its trestles braced from both sides.
+// The shortest cord ends in a frayed knot where a bell has been cut down.
+function passingBells(ground,base){
+  const oak=tint(0x594539),iron=tint(0x352e2b),rim=tint(0xc4915f);
+  const claret=tint(0x742837);
+  const beamHeight=4.26;
+  for(const s of [-1,1]){
+    const x=2.45*s;
+    base(x,0,.48,2.53,beamHeight);
+    post(x,2.18,0,.297,4.94,.319,oak,WOOD);
+    for(const d of [-1,1]){
+      const foot=ground(x,d*1.201);
+      box(x,foot+.027,1.201*d,.497,.466,.49,tint(0x77716c),ROCK);
+      beam([x,foot+.21,d*1.201],[x,2.53,0],.208,.195,oak,WOOD);
+      beam([x,3.08,d*.065],[1.33*s,beamHeight,d*.065],.132,.121,oak);
+    }
+    for(const y of [.379,.552,2.56,3.03,4.037,4.493]){
+      box(x,y,0,.32,.103,.349,iron,IRON);
+      tube([x,y,-.182],[x,y,.182],.036,.036,rim,BRASS,6,true);
+    }
+    tube([x,4.558,0],[x,4.968,0],.253,.014,iron,IRON,4,true,PI/4);
+  }
+  box(0,beamHeight,0,5.967,.31,.293,mul(oak,.81));
+  box(0,beamHeight+.18,0,6.021,.063,.327,iron,IRON);
+  for(let i=-3;i<=3;i++){
+    const x=i*.642,r=.291-.034*abs(i);
+    const h=3.377+.165*cos(i*2.01);
+    box(x,beamHeight,0,.078,.33,.33,iron,IRON);
+    const top=[x,4.11,0];
+    tube(top,[x,h+r*.44,0],.017,.017,iron,IRON,5);
+    // Red burial tabs are folded over the beam towards the viewer.
+    const end=h+.51;
+    for(const d of [-1,1]){
+      const tip=[x+d*.166,end-.15*(i%2),.271*d];
+      wire([[x,4.333,d*.171],[x,4.119,d*.176],tip],.031,claret,CLOTH,4);
+    }
+    if(i===-2){
+      for(const k of [-1,0,1])tube([x,h+.1,0],[x+.092*k,h-.263+.085*k,.091],.014,0,oak,WOOD,4);
+      continue;
+    }
+    const p=[x,h,0],patina=tint(i%2?0x617062:0x977249);
+    lathe(p,[[0,r*.53],[.41*r,.53*r],[.543*r,.343*r],[.761*r,-.686*r],
+      [1.056*r,-r],[.898*r,-r],[.644*r,-.684*r],[.4*r,.208*r],[0,.208*r]],10,patina,BRASS);
+    tube(at(p,Y,-.91*r),at(p,Y,-1.018*r),r*1.003,r*1.082,rim,BRASS,10);
+    tube(p,at(p,Y,-r*1.16),.021,.021,iron,IRON,5);
+    lump(at(p,Y,-r*1.157),[.065,.083,.065],iron,IRON,6,3,.01);
+  }
+}
+
+// A box vault half buried in the hillside. The slab in front has slid
+// sideways on its runners. The candles inside are behind the grille.
+function vaultDoor(ground,base,light){
+  const ash=tint(0x877b72),slate=tint(0x574e50),iron=tint(0x302832);
+  const bronze=tint(0xb08349),wax=tint(0xe1ca9b);
+  const wall={o:[0,0,0],u:X,n:Z};
+  base(0,-.159,3.796,2.345,3.1);
+  box(0,-.146,-.076,3.757,.677,2.361,slate,ROCK);
+  box(0,.229,-.076,3.836,.146,2.439,ash,ROCK);
+  box(0,1.119,-1.074,3.62,1.698,.311,iron,ROCK);
+  for(const s of [-1,1]){
+    const x=1.365*s;
+    box(x,1.127,-.081,.861,1.711,1.933,slate,ROCK);
+    for(let i=0;i<6;i++){
+      box(x,.45+i*.283,-.094,.91,.272,2.011,mul(ash,rnd(.66,.964)),ROCK);
+    }
+    const col=[x,.285,.904];
+    lathe(col,[[.237,0],[.21,.178],[.136,.237],[.114,1.288],[.171,1.404],[.237,1.426],[.26,1.676]],8,slate,SLATE);
+    for(const y of [.252,1.259])tube(at(col,Y,y),at(col,Y,y+.066),.162,.157,bronze,BRASS,8,true);
+    // Lidded urns before the edge of the roof.
+    const urn=[s*1.617,2.184,.761];
+    lathe(urn,[[.217,0],[.214,.082],[.082,.108],[.106,.197],[.219,.317],[.221,.49],[.131,.629],
+      [.168,.685],[.18,.761],[.051,.806],[.065,.846],[0,.993]],8,mul(ash,.86),ROCK);
+    tube(at(urn,Y,.461),at(urn,Y,.524),.231,.224,bronze,BRASS,8,true);
+    for(const d of [-1,1])wire([[urn[0]+.137*d,2.786,.772],[urn[0]+.347*d,2.727,.772],
+      [urn[0]+.293*d,2.58,.772],[urn[0]+.177*d,2.549,.772]],.026,bronze,BRASS,5);
+  }
+  box(0,2.016,-.173,3.838,.161,2.296,slate,SLATE);
+  box(0,2.144,-.173,3.948,.097,2.367,ash,ROCK);
+  const pediment=[[-1.377,2.179],[1.377,2.179],[0,2.942]];
+  villagePlate(wall,pediment,.952,-1.278,slate,ROCK);
+  for(const s of [-1,1]){
+    villageMember(wall,s*1.474,2.187,0,2.994,.112,2.383,-1.311,ash,ROCK);
+    villageMember(wall,s*.958,2.262,0,2.771,.047,.036,.95,bronze,BRASS);
+  }
+  tube([0,2.459,.944],[0,2.459,.998],.178,.168,bronze,BRASS,12,true);
+  tube([0,2.459,.99],[0,2.459,1.012],.134,.129,iron,IRON,12,true);
+  for(let i=0;i<5;i++){
+    const a=TAU*i/5;
+    tube([0,2.459,1.017],[.111*cos(a),2.459+.111*sin(a),1.017],.023,.011,ash,ROCK,4);
+  }
+  for(let i=-4;i<=4;i++){
+    const x=i*.203;
+    if(i===-1||i===0){
+      tube([x,.294,.611],[x-.055,.48+.15*i,.611],.024,.021,iron,IRON,5,true);
+      tube([x,1.948,.611],[x+.117,1.32+.125*i,.71],.025,.019,iron,IRON,5,true);
+    }else tube([x,.294,.611],[x,1.966,.611],.026,.024,iron,IRON,5);
+    if(i!==-1&&i!==0){
+      box(x,1.32,.628,.065,.09,.064,bronze,BRASS);
+      box(x,.679,.628,.065,.076,.064,bronze,BRASS);
+    }
+  }
+  for(const [a,b] of [[-.961,-.318],[.137,.969]])for(const y of [1.317,.675]){
+    box((a+b)*.5,y,.621,b-a,.04,.047,iron,IRON);
+  }
+  box(0,.63,-.487,1.942,.104,.946,mul(ash,.69),ROCK);
+  box(0,.48,-.588,1.502,.352,.74,slate,ROCK);
+  for(let j=0;j<8;j++){
+    const x=-.725+j*.211,p=[x,.678,rnd(-.565,-.267)],q=at(p,Y,rnd(.099,.351));
+    tube(p,q,.047,.041,wax,CLOTH,7,true);
+    tube(q,at(q,Y,.031),.006,.005,iron,CHAR,4);
+    if(j===2||j===4||j===7){
+      tube(at(q,Y,.012),at(q,Y,.101),.019,0,[2.08,.518,.131],LAMP,6);
+    }
+  }
+  light(-.327,.986,.138,[1.12,.347,.082],2.83);
+  // A burial slab has been pushed clear of one of the gates.
+  base(.596,1.497,.963,.742,1.86);
+  const y0=ground(.596,1.816)-.054;
+  const tilt=villageTilt(.596,y0,1.816,0,-.432,-.068);
+  villageIn(tilt,()=>{
+    box(0,.962,0,.778,1.933,.164,mul(ash,.83),ROCK);
+    box(0,.988,.082,.611,1.576,.047,slate,SLATE);
+    box(0,1.155,.119,.54,.085,.046,ash,ROCK);
+    post(0,.948,.115,.079,1.29,.044,ash,ROCK);
+  });
+}
+
+// The coach has lost the driver and both horses. Its body is level, but
+// each axle follows the ground under its own pair of wheels; the springs
+// connect the two. The velvet curtains frame the open, empty casket.
+function emptyHearse(ground,base,light){
+  const black=tint(0x29232c),oak=tint(0x563833),brass=tint(0xd39b53);
+  const iron=tint(0x352d2d),velvet=tint(0x77243a),satin=tint(0xb39870);
+  base(0,0,3.667,1.817,2.74);
+  for(const side of [-1,1]){
+    const x=side*1.153,r=side>0?.491:.574;
+    const axle=s=>[x,ground(x,s*.834)+r-.013,s*.834];
+    const a=axle(-1),b=axle(1);
+    tube(a,b,.066,.066,iron,IRON,7);
+    for(const d of [-1,1]){
+      const p=axle(d);
+      villageIn(villageFrame(x,p[2],p[1]-r,0),()=>villageWheel(r,0,oak));
+      tube(at(p,Z,.098*d),at(p,Z,.121*d),.067,.044,brass,BRASS,8,true);
+      const spring=[x,p[1],d*.524];
+      for(const i of [-1,1]){
+        const end=at([x,.848,d*.524],X,.385*i);
+        beam(spring,end,.061,.101,iron,IRON);
+        box(end[0],end[1],end[2],.112,.093,.154,brass,BRASS);
+      }
+    }
+  }
+  box(0,.903,0,3.366,.137,1.308,black);
+  box(0,.98,0,3.456,.061,1.383,brass,BRASS);
+  box(0,1.056,0,3.393,.098,1.327,oak);
+  // Hexagonal shell in the plane of the bier. Leave the top open:
+  // the gold beading runs along both the inner and outer rims.
+  const outline=[[-1.207,-.287],[-.609,-.412],[1.084,-.214],[1.084,.214],[-.609,.412],[-1.207,.287]];
+  const center=[-.021,1.11,0];
+  for(let i=0;i<6;i++){
+    const a=outline[i],b=outline[(i+1)%6];
+    const atR=(v,k,y)=>[v[0]*k,y,v[1]*k];
+    const p=atR(a,.918,1.11),q=atR(b,.918,1.11),u=atR(a,1,1.455),v=atR(b,1,1.455);
+    for(const c of [center,q,p])V(c,Y,c[0],c[2],satin,CLOTH);
+    villageQuad(p,u,v,q,oak,WOOD,hypot(...sub(u,v)),.349);
+    villageQuad(atR(b,.89,1.11),atR(b,.97,1.455),atR(a,.97,1.455),atR(a,.89,1.11),satin,CLOTH);
+    beam(u,v,.044,.058,brass,BRASS);
+    if(i===1||i===3)for(const f of [.19,.659]){
+      const start=at(lerp(u,v,f),Y,-.149);
+      const end=at(lerp(u,v,f+.159),Y,-.149);
+      const out=[0,-.074,i===1?-.059:.059];
+      wire([start,add(start,out),add(end,out),end],.019,brass,BRASS,5);
+    }
+  }
+  for(const s of [-1,1]){
+    const x=1.514*s;
+    for(const d of [-1,1]){
+      const o=[x,1.081,d*.551];
+      lathe(o,[[.109,0],[.099,.138],[.063,.236],[.052,.99],[.103,1.191],[.095,1.345]],7,black,WOOD);
+      for(const h of [.141,1.144])tube(at(o,Y,h),at(o,Y,h+.049),.092,.092,brass,BRASS,7,true);
+      lathe([x,2.576,d*.551],[[.082,0],[.05,.138],[.09,.28],[0,.423]],7,brass,BRASS);
+    }
+    // Paired swags, pulled back to cords at the corners. Ripples are
+    // modelled in the cloth so the frozen drapes read on both sides.
+    const curtainPoint=(i,j)=>{
+      const t=i/36,f=j/4;
+      const sag=.5-.5*cos(t*TAU*2);
+      const x=mix(-1.509,1.509,t),z=(.598+.043*cos(t*TAU*12)+.042*sag*f)*s;
+      return [x,2.411-f*(.179+sag*.362+.048*sin(t*TAU*12)),z];
+    };
+    for(let i=0;i<36;i++){
+      for(let j=0;j<4;j++){
+        const p=curtainPoint(i,j),q=curtainPoint(i+1,j),r=curtainPoint(i+1,j+1),v=curtainPoint(i,j+1);
+        const n=norm(cross(sub(v,p),sub(q,p)));
+        face(p,q,r,v,mul(n,s),velvet,CLOTH,.088,.118);
+      }
+      tube(curtainPoint(i,4),curtainPoint(i+1,4),.017,.017,brass,BRASS,4);
+    }
+    for(const d of [-1,1]){
+      const knob=[1.486*d,1.724,.62*s];
+      for(let j=0;j<6;j++){
+        const a=[d*(1.497-.073*j),2.375,s*(.551+.045*(j%2))];
+        const b=at(knob,X,-d*.019*j),c=[d*(1.484-.037*j),1.138+.12*sin(j),a[2]];
+        const w=[.082,0,0];
+        face(a,add(a,w),add(b,w),b,mul(Z,s),velvet,CLOTH);
+        face(b,add(b,w),add(c,w),c,mul(Z,s),mul(velvet,.823),CLOTH);
+      }
+      tube(at(knob,X,-d*.117),at(knob,X,.093*d),.027,.027,brass,BRASS,5,true);
+    }
+  }
+  box(0,2.449,0,3.431,.139,1.429,black);
+  box(0,2.523,0,3.481,.034,1.482,brass,BRASS);
+  box(0,2.578,0,3.266,.098,1.298,black);
+  for(const d of [-1,1]){
+    beam([-1.59,2.616,.579*d],[1.59,2.616,.579*d],.05,.05,brass,BRASS);
+    const foot=[1.617,1.388,.42*d];
+    tube([1.523,1.491,.514*d],at(foot,Y,.103),.024,.026,brass,BRASS,5);
+    lathe(foot,[[0,0],[.097,.069],[.078,.11],[.077,.359],[.117,.412],[0,.484]],6,iron,IRON);
+    tube(at(foot,Y,.095),at(foot,Y,.354),.088,.089,[1.14,.334,.094],LAMP,6);
+  }
+  lathe([0,2.617,0],[[.189,0],[.156,.157],[.067,.196],[.117,.313],[.085,.423],[0,.551]],8,black,IRON);
+  tube([0,2.934,0],[0,2.966,0],.121,.116,brass,BRASS,8,true);
+  light(1.41,1.71,.718,[.864,.35,.099],3.6);
+}
+
+// An abandoned clinker hull on the inland track. Half the facing planks
+// are missing, exposing the ribs. Sample the same cross-section for the
+// cradle, the thwarts, and both skins of the hull.
+function boatCradle(ground,base){
+  base(0,0,4.756,1.746,1.393);
+  const oak=tint(0x674933),tar=tint(0x383333),blue=tint(0x455265);
+  const bone=tint(0xb5a584),iron=tint(0x514745);
+  const hull=(i,j,d,offset=0)=>{
+    const t=(i-6)/6,x=2.333*t,h=j*.2;
+    const width=(.086+.745*(1-t*t))*(.199+.801*sin(h*1.513));
+    return [x,.364+.89*h+.372*t*t,d*(width+offset)];
+  };
+  for(let i=0;i<12;i++){
+    const a=hull(i,0,1),b=hull(i+1,0,1);
+    beam([a[0],a[1]-.018,0],[b[0],b[1]-.018,0],.143,.374,tar);
+    for(const d of [-1,1]){
+      beam(hull(i,5,d),hull(i+1,5,d),.103,.119,tar);
+      for(let j=0;j<5;j++){
+        if(d===1&&j>0&&i>=3+(j%3)&&i<=9-j%2)continue;
+        const p=hull(i,j,d),q=hull(i+1,j,d),r=hull(i+1,j+1,d),v=hull(i,j+1,d);
+        const n=mul(norm(cross(sub(q,p),sub(v,p))),d);
+        const col=mul(j===4?blue:oak,rnd(.721,1.068));
+        face(p,q,r,v,n,col,WOOD,.393,.185);
+        const shadow=at(p,n,.018),other=at(q,n,.018);
+        face(shadow,other,at(q,Y,.03),at(p,Y,.03),n,tar,WOOD,.39,.03);
+        if(j===4)face(at(v,n,.009),at(r,n,.009),at(at(r,n,.011),Y,-.079),
+          at(at(v,n,.011),Y,-.079),n,bone,WOOD,.39,.079);
+      }
+    }
+  }
+  for(let i=1;i<12;i++){
+    for(const d of [-1,1]){
+      for(let j=0;j<5;j++){
+        const a=hull(i,j,d,-.028),b=hull(i,j+1,d,-.028);
+        tube(a,b,.044,.044,mul(oak,.669),WOOD,4,false,PI/4);
+      }
+      const p=hull(i,5,d);
+      tube(at(p,Y,.039),at(p,Y,.071),.022,.017,iron,IRON,5,true);
+    }
+    if(i===3||i===8){
+      const a=hull(i,3,-1),b=hull(i,3,1);
+      beam(a,b,.065,.26,oak);
+    }
+  }
+  for(const i of [0,12]){
+    const p=hull(i,0,1),q=hull(i,5,1);
+    post(p[0],(p[1]+q[1])*.5,0,.166,q[1]-p[1]+.352,.189,tar);
+  }
+  for(const i of [3,9]){
+    const keel=hull(i,0,1),x=keel[0];
+    box(x,keel[1]-.135,0,.241,.153,1.814,tar);
+    for(const s of [-1,1]){
+      const z=s*.69,y0=ground(x,z)-.132;
+      post(x,(keel[1]-.192+y0)*.5,z,.254,keel[1]-.192-y0,.258,tar);
+      const p=[x,keel[1]-.11,.796*s],q=hull(i,2,s,.04);
+      beam(p,q,.107,.161,mul(oak,.8));
+    }
+  }
+  // A lone oar caught between the thwarts. Align the blade with the
+  // shaft rather than lowering it through the keel.
+  const a=at(hull(3,3,-1),Z,.343),b=at(hull(8,3,1),Z,-.367);
+  const o=at(a,Y,.079),p=at(b,Y,.079),axis=norm(sub(p,o));
+  const end=at(p,axis,.151);
+  tube(at(o,axis,-.282),end,.027,.042,bone,WOOD,7,true);
+  const tip=at(end,axis,.645);
+  beam(end,tip,.067,.157,oak);
+  beam(lerp(end,tip,.725),lerp(end,tip,.844),.076,.159,blue);
+}
+
+// A discharged anchor hangs in the high-water mark frame. Each fluke
+// has its own pointed palm, and the stock passes through the shank.
+function tideMarker(ground,base){
+  const wood=tint(0x524238),iron=tint(0x3c3940),bronze=tint(0xb68e64);
+  const stone=tint(0x76716b),copper=tint(0x617876);
+  const wall={o:[0,0,0],u:X,n:Z};
+  base(0,0,2.67,1.176,2.885);
+  box(0,-.036,0,2.701,.584,1.283,stone,ROCK);
+  box(0,.262,0,2.819,.116,1.338,mul(stone,.767),SLATE);
+  for(const s of [-1,1]){
+    const x=1.132*s;
+    post(x,1.617,0,.246,2.763,.266,wood);
+    for(const y of [.361,.553,2.434,2.919])box(x,y,0,.277,.087,.291,iron,IRON);
+    lathe([x,2.983,0],[[.196,0],[.093,.164],[.116,.224],[0,.492]],6,copper,BRASS);
+    beam([x,2.283,0],[.699*s,2.69,0],.105,.114,wood);
+    for(let j=0;j<13;j++){
+      const y=.844+j*.109;
+      box(x,y,.138,j%4===0?.177:.087,.019,.022,bronze,BRASS);
+    }
+  }
+  box(0,2.692,0,2.943,.272,.245,wood);
+  box(0,2.834,0,2.973,.048,.27,copper,BRASS);
+  const eye=[0,2.332,0];
+  tube([0,2.73,0],eye,.022,.022,iron,IRON,6);
+  wire(Array.from({length:13},(_,i)=>at(eye,[cos(i*PI/6),sin(i*PI/6),0],.151)),.042,bronze,BRASS,5);
+  tube([0,2.227,0],[0,.618,0],.069,.091,iron,IRON,8,true);
+  box(0,2.018,0,1.369,.126,.119,copper,BRASS);
+  for(const s of [-1,1]){
+    const arm=[[.009,.58],[.345,.675],[.578,.862],[.742,1.113]];
+    const top=(v,dy=0)=>[v[0]*s,v[1]+dy];
+    for(let i=1;i<arm.length;i++){
+      const a=arm[i-1],b=arm[i];
+      villagePlate(wall,[top(a),top(b),top(b,.127),top(a,.127)],.082,-.082,iron,IRON);
+    }
+    villagePlate(wall,[[s*.478,1.157],[s*.793,1.431],[s*.862,1.001]],.094,-.094,copper,BRASS);
+    box(.643*s,2.019,0,.053,.14,.142,bronze,BRASS);
+    const a=[s*1.129,2.094,.13],b=[s*.551,2.016,.062];
+    const rope=[];
+    for(let j=0;j<=7;j++){
+      const t=j/7;
+      rope.push(at(lerp(a,b,t),Y,-.382*4*t*(1-t)));
+    }
+    wire(rope,.017,bronze,BRASS,4);
+  }
+}
+
+// A roof for travellers walking to the halt. The train never comes.
+// The opening faces the track. Keep the floor earth, and register the
+// bench separately so the player can step in under the overhang.
+function porterShelter(ground,base,light){
+  const slate=tint(0x4a4750),oak=tint(0x5b4739),wood=tint(0x433933);
+  const iron=tint(0x342d31),brass=tint(0xc3935a),paper=tint(0xbbac86);
+  const W={o:[0,0,0],u:X,n:Z};
+  base(0,-.871,3.724,.23,2.607);
+  base(0,-.402,3.232,.508,.61);
+  for(const z of [-1.105,1.105]){
+    post(0,2.827,z,.084,.941,.114,oak);
+    box(0,2.385,z,3.485,.147,.171,oak);
+  }
+  for(const z of [-.566,-.313])box(0,.542,z,3.192,.076,.241,oak);
+  for(let i=0;i<19;i++){
+    const x=(i-9)*.177;
+    post(x,1.054,-.884,.173,2.743-.31*abs(x),.081,mul(oak,rnd(.81,1.107)));
+  }
+  for(const d of [-1,1]){
+    const x=1.742*d;
+    base(x,0,.258,1.928,2.39);
+    for(const z of [-.871,.867]){
+      const foot=ground(x,z);
+      box(x,foot+.077,z,.434,.573,.419,slate,SLATE);
+      post(x,1.438+foot*.5,z,.177,2.367-foot,.194,wood);
+      for(const y of [foot+.379,2.114,2.433])box(x,y,z,.194,.087,.206,iron,IRON);
+      beam([x,1.794,z],[1.082*d,2.392,z],.099,.103,oak);
+    }
+    box(x,2.374,0,.242,.21,2.388,wood);
+    for(let j=0;j<3;j++)block([x,.478+j*.257,0],[0,0,1.771],[0,.251,0],[.089,0,0],oak);
+    block([x,1.139,0],[0,0,1.759],[0,.097,0],[.191,0,0],wood);
+    for(let j=0;j<6;j++){
+      const z=-.629+.252*j;
+      const y0=ground(x,z)-.106;
+      post(x,(.364+y0)*.5,z,.073,.364-y0,.079,iron,IRON);
+      post(x,1.739,z,.064,1.11,.064,wood);
+    }
+    for(const z of [-1.105,1.105]){
+      beam([0,3.306,z],[2.128*d,2.293,z],.151,.12,wood);
+    }
+    villageSlates([0,3.377,-1.234],[0,3.377,1.234],[2.183*d,2.341,-1.234],[2.183*d,2.341,1.234],slate,1);
+    // Cast brackets and the seat below the timetable.
+    for(const z of [-.566,-.313]){
+      const q=1.375*d,y0=ground(q,z)-.143;
+      post(q,(.463+y0)*.5,z,.084,.463-y0,.088,iron,IRON);
+      box(q,.469,z,.132,.114,.242,iron,IRON);
+    }
+  }
+  tube([0,3.346,-1.273],[0,3.346,1.273],.066,.066,iron,IRON,6,true);
+  villageHangingLantern([0,2.334,1.105],.311);
+  light(0,1.984,.942,[1.039,.594,.276],3.8);
+  // An old timetable with an engraved line diagram on its other half.
+  villageBlock(W,0,1.629,-.791,1.277,1.198,.138,wood);
+  villageBlock(W,0,1.629,-.708,1.152,1.073,.041,paper,CLOTH);
+  for(let j=0;j<12;j++){
+    const y=1.237+j*.067;
+    villageBlock(W,-.282,y,-.687,rnd(.252,.445),.016,.012,iron,IRON);
+    if(j%3===0)villageBlock(W,.299,y,-.688,.311,.012,.014,slate,SLATE);
+  }
+  wire([[.133,1.198,-.668],[.291,1.482,-.668],[.273,1.834,-.668],[.466,2.044,-.668]],.018,tint(0x801e28),CLOTH,4);
+  for(const [x,y] of [[.133,1.198],[.291,1.482],[.273,1.834],[.466,2.044]]){
+    tube([x,y,-.686],[x,y,-.654],.039,.037,brass,BRASS,6,true);
+  }
+  // Luggage with corner guards and a bent leather handle.
+  const leather=tint(0x71392c);
+  box(-.65,.841,-.456,.896,.53,.408,leather,CLOTH);
+  for(const s of [-1,1]){
+    box(-.65+s*.292,.84,-.456,.052,.542,.426,wood);
+    box(-.65+s*.292,.844,-.231,.079,.097,.031,brass,BRASS);
+    for(const y of [.611,1.073])box(-.65+s*.419,y,-.265,.079,.084,.077,brass,BRASS);
+  }
+  wire([[-.815,1.099,-.467],[-.747,1.196,-.467],[-.549,1.196,-.467],[-.486,1.099,-.467]],.025,wood,CLOTH,6);
+}
+
 // ---- The country: lamps along the paths, trees wherever the sites leave room, stones,
 // brush, fallen wood and frost grass.
 function country(){
   const {clear,reserve}=countrySpacing();
+  reserve(...burntFountain,1.681);
   const lampLit=farLampKit(true),lampDark=farLampKit(false);
   const lamps=[];
   const lamp=(x,z,lit=true)=>{
@@ -1520,6 +2126,8 @@ function country(){
     }
   }
   for(const site of vigilSites)aside(farSeed('vigil/'+site[0]),()=>waysideVigil(site,clear,reserve));
+  funeralRoad(reserve);
+  burialPlots(reserve);
   // Trees: five kinds of dead tree in two tones, scattered on a jittered grid wherever
   // the ground is not kept open, thicker toward the hills and in the low woods.
   const bark=tint(0x3b3631),ash=tint(0x504a44);
