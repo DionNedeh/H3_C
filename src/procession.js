@@ -29,7 +29,17 @@ function deadLetters(ground,base,light){
     }
     wire(arm,.022,iron,IRON,6);
     tube([x,seat-.038,.116],[x,seat+.22,.128],.024,.019,iron,IRON,6);
-    tube(joint,[x,seat+.225,.184],.034,.03,oak,WOOD,7,true);
+    // Run the wooden grip along the crown of the scroll. A single
+    // straight rod cut through the elbow and left two exposed ends.
+    tube(arm[1],arm[2],.034,.03,oak,WOOD,7,true);
+    aside(farSeed('bench/grip'+s),()=>{
+      for(const k of [.017,.917])tube(lerp(arm[1],arm[2],k),lerp(arm[1],arm[2],k+.063),.037,.035,gold,BRASS,7,true);
+      beam([x,seat-.176,-.244],[x,seat-.176,.244],.048,.041,iron,IRON);
+      for(const z of [-.237,.237]){
+        const p=[x,seat-.216,z];
+        tube(p,at(p,X,s*.049),.024,.019,gold,BRASS,6,true);
+      }
+    });
   }
   box(0,seat+.104,-.293,2.192,.106,.05,oak);
   // Pierced fan back. Keep the crown and all eleven ribs on one curve.
@@ -54,7 +64,9 @@ function deadLetters(ground,base,light){
   tube(villageAt(W,0,0,.036),villageAt(W,0,0,.053),.051,.047,gold,BRASS,12,true);
   lump(villageAt(W,0,0,.054),[.023,.043,.014],red,GARNET,8,4,0);
   // A folded parasol, ten scalloped gores gathered under a brass band.
-  const shaft=(x,y=0,z=0)=>[x-.113,seat+.092+.043*x+y,.039+x*.121+z];
+  // The first and last folds rest on the seat. The crook has room
+  // to clear the timber and the sealed letter beside it.
+  const shaft=(x,y=0,z=0)=>[x-.113,seat+.078+.096*x+y,.039+x*.121+z];
   tube(shaft(-.662),shaft(.471),.012,.017,gold,BRASS,7,true);
   const hook=[shaft(.46)];
   for(let k=0;k<=14;k++){
@@ -74,11 +86,25 @@ function deadLetters(ground,base,light){
     if(j===2)tube(c,d,.006,.006,gold,BRASS,4);
   }
   tube(shaft(.044),shaft(.094),.048,.051,gold,BRASS,9);
+  aside(farSeed('bench/parasol'),()=>{
+    tube(shaft(-.664),shaft(-.596),.014,.019,iron,IRON,7,true);
+    for(let i=0;i<20;i+=2){
+      const rim=fold(i,3);
+      wire([rim,at(rim,X,-.026),lerp(rim,fold(i,2),.308)],.003,iron,IRON,4);
+    }
+    for(const x of [.031,.096])tube(shaft(x),shaft(x+.007),.051,.052,iron,IRON,9);
+  });
   // Cream paper, two visible folds meeting the wax seal.
   villageIn(villageFrame(.704,-.033,seat,.286),()=>{
     box(0,.006,0,.241,.009,.16,paper,CLOTH);
     for(const s of [-1,1])tube([s*.119,.011,-.078],[0,.011,.016],.002,.002,oak,CLOTH,3);
     lathe([0,.011,.018],[[.021,0],[.023,.006],[.018,.011],[0,.011]],9,red,GARNET);
+    aside(farSeed('bench/seal'),()=>{
+      for(const s of [-1,1]){
+        tube([s*.114,.011,.074],[s*.059,.011,-.026],.0016,.001,oak,CLOTH,3);
+        wire([[-.014,.0226,.018],[0,.0226,.018+s*.007],[.014,.0226,.018]],.0017,oak,BRASS,4);
+      }
+    });
   });
   // Fluted pillar box with a rain hood above the letter slot.
   const x=-1.708,z=.057,y=ground(x,z);
@@ -86,7 +112,9 @@ function deadLetters(ground,base,light){
   lathe([x,y,z],[[.309,-.21],[.314,.15],[.267,.207],[.236,.274],[.221,1.39],
     [.311,1.418],[.291,1.472],[.137,1.537],[.053,1.626],[0,1.677]],12,red);
   for(const [h,r] of [[.18,.307],[.297,.25],[1.336,.239],[1.448,.321]]){
-    tube([x,y+h,z],[x,y+h+.024,z],r,r-.008,gold,BRASS,12);
+    // Stepped cast lips turn back to the taper of the pillar.
+    lathe([x,y+h,z],[[r-.038,0],[r,.004],[r-.006,.025],[r-.043,.028]],12,gold,BRASS);
+    skip(2);
   }
   for(let i=0;i<12;i++){
     const d=dir(TAU*i/12);
@@ -98,6 +126,24 @@ function deadLetters(ground,base,light){
   box(x,y+.882,z+.215,.188,.249,.045,gold,BRASS);
   box(x,y+.887,z+.242,.149,.206,.014,paper,CLOTH);
   for(let i=0;i<5;i++)box(x,y+.948-i*.033,z+.252,i%2?.117:.078,.009,.007,iron,IRON);
+  aside(farSeed('bench/post'),()=>{
+    // Recess the mouth between two cast cheeks and key the small
+    // collection door to the fluted shaft with two strap hinges.
+    for(const s of [-1,1]){
+      box(x+.174*s,y+1.149,z+.293,.03,.112,.025,iron,IRON);
+      tube([x+.171*s,y+1.148,z+.3],[x+.171*s,y+1.148,z+.316],.013,.009,gold,BRASS,6,true);
+      box(x,y+1.146+s*.044,z+.298,.337,.016,.012,gold,BRASS);
+    }
+    const W={o:[x,y+.875,z+.184],u:X,n:Z};
+    villagePlate(W,[[.133,.157],[.09,.198],[-.093,.198],[-.134,.157],
+      [-.133,-.15],[.133,-.15]],.045,-.056,mul(red,.55),IRON);
+    for(const h of [.77,1.009]){
+      const p=[x-.131,y+h,z+.221];
+      tube(at(p,Y,-.031),at(p,Y,.032),.019,.019,iron,IRON,6,true);
+    }
+    tube([x+.116,y+.909,z+.219],[x+.116,y+.909,z+.243],.016,.015,gold,BRASS,7,true);
+    lathe([x,y+1.555,z],[[.135,0],[.058,.083],[.075,.113],[.035,.157],[0,.175]],9,iron,IRON);
+  });
   // A squat glass lantern on a stone pier at the other end of the seat.
   const g=ground(1.488,0),p=[1.488,g,0];
   base(p[0],0,.604,.604,1.41);
@@ -143,7 +189,10 @@ function windHarp(ground,base,light){
     const y=chord(s<0?0:1)[1];
     lathe([x,0,0],[[.193,.451],[.172,.578],[.111,.642],[.147,.667],[.105,.849],
       [.076,y-.29],[.121,y-.181],[.159,y-.079],[.091,y+.058],[0,y+.329]],9,iron);
-    for(const h of [.612,.758,y-.197])tube([x,h,0],[x,h+.041,0],.143,.139,gold,BRASS,9);
+    for(const h of [.612,.758,y-.197]){
+      lathe([x,h,0],[[.096,0],[.147,.007],[.147,.03],[.102,.045]],9,gold,BRASS);
+      skip(2);
+    }
     for(const k of [-1,1]){
       const foot=[s*.39,.457,k*.18];
       beam(foot,at(soundBoard(.5+s*.19),Z,k*.051),.086,.09,iron,IRON);
@@ -159,15 +208,18 @@ function windHarp(ground,base,light){
   for(let i=1;i<24;i++){
     const t=i/24,a=soundBoard(t),b=chord(t);
     if(i===8||i===9||i===17){
-      wire([b,at(b,Y,-.307),add(b,[.045,-.533,.069]),add(b,[.156,-.571,.088]),
-        add(b,[.188,-.508,.073])],.006,gold,BRASS,4);
+      // The three slipped ends curl behind the tensioned strings.
+      // A long tail in front crossed the stone in the eye.
+      const side=i<12?-1:1;
+      wire([b,add(b,[0,-.307,-.044]),add(b,[.021*side,-.533,-.129]),
+        add(b,[.113*side,-.571,-.158]),add(b,[.163*side,-.498,-.145])],.006,gold,BRASS,4);
     }else tube(a,b,i%3?.005:.009,.005,i%3?gold:marble,BRASS,4);
     tube(b,at(b,Z,.143),.026,.022,iron,IRON,5,true);
     lump(at(b,Z,.144),[.024,.024,.017],i%3?gold:glass,i%3?BRASS:LAMP,6,3,0);
   }
   // A pale drop hangs on the middle string, matched to the cabin sign.
-  const pendant=[0,1.654,.073];
-  tube([0,1.778,0],pendant,.012,.012,gold,BRASS,5);
+  const pendant=[0,1.654,.105];
+  tube([0,1.778,0],at(pendant,Y,.139),.012,.012,gold,BRASS,5);
   // Individually tinted facets keep the drop readable in the mist.
   const gem=i=>at(pendant,dir(i*TAU/9),.092);
   for(let i=0;i<9;i++)for(const s of [-1,1]){
@@ -176,10 +228,31 @@ function windHarp(ground,base,light){
     const tinting=mul(glass,(s>0?1.29:.82)*(.92+.36*sin(i*1.49)));
     for(const v of s>0?[a,tip,b]:[a,b,tip])V(v,mul(n,-s),v[0],v[1],tinting,LAMP);
   }
-  tube(at(pendant,Y,-.017),at(pendant,Y,.012),.093,.094,gold,BRASS,9);
+  lathe(pendant,[[.081,-.019],[.096,-.012],[.096,.011],[.079,.018]],9,gold,BRASS);
+  skip(2);
+  // Solder the jewel to the upper rim and bind each real string
+  // to its hitch pin. Leave the shattered section open.
+  aside(farSeed('harp/pins'),()=>{
+    const bead=at(pendant,Y,.139);
+    tube(bead,at(pendant,Y,.224),.016,.011,gold,BRASS,6,true);
+    lathe(bead,[[.011,-.019],[.031,.006],[.017,.023]],7,copper,BRASS);
+    for(let i=1;i<24;i++){
+      if(i===8||i===9||i===17)continue;
+      const p=soundBoard(i/24);
+      tube(at(p,Z,.095),at(p,Z,.14),.019,.016,gold,BRASS,5,true);
+      tube(at(p,Y,.054),at(p,Y,.128),.014,.009,copper,BRASS,4);
+    }
+    for(const s of [-1,1]){
+      const p=soundBoard((s<0?8:9)/24);
+      for(let j=-1;j<2;j++){
+        const start=add(p,[0,.036*j,.053*j]);
+        tube(start,add(start,[-s*rnd(.018,.051),.007,.013]),.017,.002,tint(0x937556),WOOD,4);
+      }
+    }
+  });
   for(const s of [-1,1]){
-    tube([.484*s,1.654,0],[.506*s,1.654,.097],.023,.027,copper,BRASS,6,true);
-    tube([0,1.654+s*.221,0],[0,1.654+s*.221,.092],.014,.018,copper,BRASS,6);
+    tube([.484*s,1.654,0],[.506*s,1.654,.138],.023,.027,copper,BRASS,6,true);
+    tube([0,1.654+s*.221,0],[0,1.654+s*.221,.124],.014,.018,copper,BRASS,6);
     const arc=[];
     for(let i=0;i<=16;i++){
       const a=i*PI/16;
@@ -235,7 +308,9 @@ function burialPlot({frame,name,sources},ground){
     villagePlate(W,shape(1,.26),.154,-.172,j?stone:mul(stone,1.18),ROCK);
     villagePlate(W,shape(.827,.331),.177,.15,slate,SLATE);
     villagePlate(W,shape(.764,.357),.192,.169,mul(stone,.69),ROCK);
-    const p=(a,b,d=.211)=>[x+a,y+b,z+d];
+    // Seat the relief in the front slab. The anchor projects farther
+    // so a real turn of line can pass behind its shank.
+    const p=(a,b,d=water&&!j?.256:.201)=>[x+a,y+b,z+d];
     const inner=cap(.953),outer=cap(1.153);
     for(let k=1;k<inner.length;k++){
       // Mitred joints follow the same spring line, including the crown.
@@ -264,7 +339,8 @@ function burialPlot({frame,name,sources},ground){
       for(const s of [-1,1]){
         line([0,1.169],[s*.153,1.219],.028);
         line([s*.153,1.219],[s*.292,1.36],.026);
-        villagePlate(W,[[s*.311,1.451],[s*.184,1.342],[s*.323,1.302]],.236,.199,metal,BRASS);
+        villagePlate(W,[[s*.311,1.451],[s*.184,1.342],[s*.323,1.302]],.271,.185,metal,BRASS);
+        tube(p(.203*s,1.663,.184),p(.203*s,1.663,.271),.023,.016,metal,BRASS,6,true);
       }
     }else if(woodland){
       line([0,1.001],[0,1.718],.027,pale);
@@ -305,9 +381,9 @@ function burialPlot({frame,name,sources},ground){
       const rope=[];
       for(let k=0;k<=28;k++){
         const t=k/28,theta=TAU*t*2.4;
-        rope.push(p(.051*cos(theta),1.622-.39*t,.214+.049*sin(theta)));
+        rope.push(p(.046*cos(theta),1.622-.39*t,.256+.046*sin(theta)));
       }
-      rope.push(p(-.137,1.088,.221),p(-.203,1.115,.214),p(-.249,1.217,.212));
+      rope.push(p(-.137,1.088,.263),p(-.203,1.115,.237),p(-.249,1.217,.199));
       wire(rope,.012,tint(0xb29c79),BARK,5);
     }else if(!j&&woodland){
       for(const s of [-1,1])for(let i=0;i<3;i++){
@@ -331,6 +407,16 @@ function burialPlot({frame,name,sources},ground){
     // These exact three socket positions are where the corpse lights start.
     const pos=p(j?-.13*j:.29,.343,.442);
     beam(p(pos[0]-x,.329,.14),at(pos,Y,-.014),.046,.113,iron,IRON);
+    aside(farSeed('plot/sconces'+name+j),()=>{
+      // A returned scroll below the oil cup with a pair of rivets
+      // driven through the bracket into the stone socle.
+      const a=pos[0]-x;
+      wire([p(a,.146,.24),p(a,.186,.318),p(a,.292,.392),p(a,.322,.445)],.017,iron,IRON,5);
+      for(const s of [-1,1]){
+        tube(p(a+s*.042,.272,.227),p(a+s*.042,.272,.279),.017,.011,metal,BRASS,6,true);
+      }
+      box(pos[0],y+.265,z+.247,.149,.105,.031,iron,IRON);
+    });
     lathe(pos,[[.033,-.024],[.078,.027],[.113,.048],[.109,.077],
       [.076,.058],[.012,.053],[.014,.108]],8,metal,BRASS);
     const tip=at(pos,Y,.11);
@@ -339,13 +425,18 @@ function burialPlot({frame,name,sources},ground){
     // Heaved earth, flat edging stones and dead seed stems on the grave.
     const curb=(a,b)=>{
       const q=([u,v])=>[x+u,ground(x+u,z+v)+.027,z+v];
-      beam(q(a),q(b),.146,.099,mul(stone,.71),ROCK);
+      // Step the edging with the slope so the middle never spans
+      // an open hollow in the bank.
+      const mid=lerp(q(a),q(b),.5);
+      mid[1]=min(mid[1]+.029,ground(mid[0],mid[2])+.026);
+      beam(q(a),mid,.146,.099,mul(stone,.71),ROCK);
+      aside(farSeed('plot/edging'+a),()=>beam(mid,q(b),.146,.099,mul(stone,.71),ROCK));
     };
     const width=w*.86;
     for(const s of [-1,1])curb([s*width,.246],[s*width,1.263]);
     curb([-width,1.263],[width,1.263]);
     const soil=ground(x,z+.8);
-    lump([x,soil-.039,z+.8],[width-.044,.143,.432],mul(slate,.59),ROCK,8,4,.1);
+    lump([x,soil-.039,z+.8],[width-.044,.143,.432],tint(0x44352e),SOIL,8,4,.1);
     for(let i=0;i<3;i++){
       const a=x+rnd(-.17,.17),b=z+1.224+rnd(.12,.22);
       const root=[a,ground(a,b)-.034,b],seed=add(root,[rnd(-.095,.095),rnd(.193,.403),.025]);

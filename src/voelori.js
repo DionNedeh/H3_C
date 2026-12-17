@@ -45,8 +45,49 @@ function wallEyes(gl,program){
     walls.push([[0,0,-.135],[-1,0,0],[0,0,-1]]);
     addEye(4,0,2.17,.92,8.85,.025);fill(4,-.48,.48,.95,2.98);
     list.sort((a,b)=>a.birth-b.birth);
+    // The seed gives the position, size and cue for each growth. Fit their
+    // footprints into the exposed bays once, after scheduling. That keeps
+    // the same progression even when a window or beam moves.
+    // Each bay is [left, right, bottom, top, optional depth off the wall].
+    const seat=(wall,bays,accept=()=>true)=>{
+      const placed=[];
+      for(const a of list){
+        if(a.wall!==wall||!accept(a))continue;
+        let best=Infinity,position;
+        for(const [lo,hi,bottom,top,lift=0] of bays){
+          if(best===0)break;
+          if((clamp(a.u,lo,hi)-a.u)**2+(clamp(a.y,bottom,top)-a.y)**2>=best)continue;
+          // First try the original position. For crowded bays search
+          // outwards, favouring the larger marks and the earlier cues.
+          const width=min(a.w,(hi-lo)/1.03,(top-bottom)/.754);
+          for(let i=0;i<64;i++){
+            const w=width*(1-.007*i),r=.031*(i%24);
+            const u=clamp(a.u+r*cos(i*2.4),lo+.51*w,hi-.51*w);
+            const y=clamp(a.y+r*sin(i*2.4),bottom+.414*w,top-.336*w);
+            const score=(u-a.u)**2+(y-a.y)**2+4*(a.w-w)**2;
+            if(score>=best||placed.some(p=>abs(p.u-u)<.517*(p.w+w)&&abs(p.y-y)<.325*(p.w+w)))continue;
+            best=score;position={u,y,w,lift};
+            if(!score)break;
+          }
+        }
+        if(position)Object.assign(a,position);
+        placed.push(a);
+      }
+    };
+    // Back wall above the mirror crest and the barred door, then the
+    // clock wall. The lower back boards and the door leaf already fit.
+    seat(0,[[-3.139,-1.354,3.071,3.847],[-1.19,1.283,2.833,3.859]],a=>a.y>2.94&&a.u<1.3);
+    seat(1,[[.47,.888,.97,3.34],[1.01,1.99,.97,3.34],[2.35,3.52,3,3.84],
+      [2.33,3.47,.97,1.55],[3.56,3.79,.97,2.13],[4.031,4.892,.97,2.446],[4.095,4.88,2.28,3.82]]);
+    // The right window is boarded over. Set those marks just proud of
+    // the crossboards, between the battens. Stop others short of the loft.
+    seat(2,[[-5.414,-5.121,.97,3.82],[-4.84,-4.27,1.409,2.732,.04],[-4.991,-4.27,.97,1.295],
+      [-4.992,-4.27,2.84,3.82],[-4.26,-2.81,3.03,3.82],[-2.69,-2.075,3.05,3.82],
+      [-2.066,-1.16,3.02,3.35],[-1.062,-.462,.97,3.35]]);
+    seat(3,[[-1.298,-.717,.98,3.36],[.717,1.298,.98,3.36],
+      [-3.043,-1.782,3.066,3.353],[1.782,3.043,3.066,3.353]]);
     for(const a of list){
-      const [base,U]=walls[a.wall],p=at(at(base,U,a.u),Y,a.y);
+      const [base,U,N]=walls[a.wall],p=at(at(at(base,U,a.u),Y,a.y),N,a.lift||0);
       for(const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]])
         marks.vertex(p,U,i,j,[a.w,a.birth,a.tilt],a.birth===9?1:0);
     }

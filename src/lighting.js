@@ -822,12 +822,15 @@ uniform highp sampler2DShadow farShadow;
 uniform mat4 farShadowVP;
 uniform vec4 farLightPos[12],farLightColor[12];
 uniform int farLightCount,farRoomCount;
-uniform vec3 farRoomLo[4],farRoomHi[4];
+uniform vec3 farRoomLo[4],farRoomHi[4],farRoomPitch[4];
 uniform sampler2D farCover;
 uniform vec4 farBounds;
 uniform vec4 farPrints[28],farPrintBox;
 bool farIndoors(vec3 p){
-  for(int i=0;i<farRoomCount;i++)if(all(greaterThan(p,farRoomLo[i]))&&all(lessThan(p,farRoomHi[i])))return true;
+  for(int i=0;i<farRoomCount;i++){
+    if(all(greaterThan(p,farRoomLo[i]))&&all(lessThan(p,farRoomHi[i]))&&
+       p.y+abs(dot(vec3(p.xz,1.),farRoomPitch[i]))<farRoomHi[i].y)return true;
+  }
   return false;
 }
 float farPrinted(vec2 q){

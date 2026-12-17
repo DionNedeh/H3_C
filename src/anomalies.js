@@ -216,9 +216,9 @@ const clockSamples=[pendulumBob,add(pendulumBob,[0,0,.05]),add(pendulumBob,[0,0,
 for(const y of [-.13,0,.13])for(const z of [-.13,0,.13])clockSamples.push(add(clockFace,[.004,y,z]));
 // Points on the front door's leaf at a given swing angle (0 is shut).
 function doorSamples(angle){
-  const out=[];
+  const out=[],axis=doorAxis(angle);
   for(const f of [.05,.5,.95])for(const y of [.85,1.95,3.05])
-    out.push([doorHinge[0]-cos(angle)*1.11*f,y,doorHinge[2]-sin(angle)*1.11*f]);
+    out.push([axis[0]-cos(angle)*doorSwing.length*f,y,axis[2]-sin(angle)*doorSwing.length*f]);
   return out;
 }
 const doorShut=turnAbout(doorHinge,-doorRest);

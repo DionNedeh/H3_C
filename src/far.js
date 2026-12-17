@@ -141,7 +141,13 @@ function farWall(ax,az,bx,bz,thick,y0=-1e4,y1=1e4){
 }
 function farBox(x0,x1,z0,z1,y0=-1e4,y1=1e4){far.colliders.push({kind:2,x0,x1,z0,z1,y0,y1,box:[x0,x1,z0,z1]})}
 // An indoor volume: the sky's light and the haze fade inside it.
-function farRoom(lo,hi){far.rooms.push({lo,hi})}
+// For a pitched ceiling hi.y is the ridge. Project the distance from the
+// centre onto the roof gradient in world space. Bake the offset once so
+// each gable still takes just one of the four room slots.
+function farRoom(lo,hi,[sx,sz]=[0,0]){
+  const pitch=[sx,sz,-.5*((lo[0]+hi[0])*sx+(lo[2]+hi[2])*sz)];
+  far.rooms.push({lo,hi,pitch});
+}
 // Runs build with batch pointed at the far side's window glass.
 function farGlass(build){const saved=batch;batch=far.glassTiles;build();batch=saved}
 
@@ -848,6 +854,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
   const lightPos=new Float32Array(48),lightColor=new Float32Array(48);
   const airPos=new Float32Array(48),airColor=new Float32Array(48);
   const roomLo=new Float32Array(12).fill(1e5),roomHi=new Float32Array(12).fill(1e5);
+  const roomPitch=new Float32Array(12);
   // Cover texels are centred on grid vertices, including both boundary rows.
   const bounds=[FIELD.x0-FIELD.step*.5,FIELD.z0-FIELD.step*.5,1/(n*FIELD.step),1/(n*FIELD.step)];
   const unlit={farMoon,farAirCount:0,'farAirPos[0]':airPos,'farAirColor[0]':airColor};
@@ -895,13 +902,16 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
     rooms.sort((a,b)=>a[0]-b[0]);
     if(rooms.length>4)rooms.length=4;
     roomLo.fill(1e5);roomHi.fill(1e5);
-    for(let i=0;i<rooms.length;i++){roomLo.set(rooms[i][1].lo,i*3);roomHi.set(rooms[i][1].hi,i*3)}
+    for(let i=0;i<rooms.length;i++){
+      const r=rooms[i][1];
+      roomLo.set(r.lo,i*3);roomHi.set(r.hi,i*3);roomPitch.set(r.pitch,i*3);
+    }
     return {farMoon,farCover:coverMap,groundShade:contactMap,farBounds:bounds,farHeight:heightMap,
       farShadow:shadowMap.depth,farShadowVP:shadowVP,
       farLightCount:lights.length,farRoomCount:rooms.length,farAirCount:airCount,
       'farLightPos[0]':lightPos,'farLightColor[0]':lightColor,
       'farAirPos[0]':airPos,'farAirColor[0]':airColor,
-      'farRoomLo[0]':roomLo,'farRoomHi[0]':roomHi};
+      'farRoomLo[0]':roomLo,'farRoomHi[0]':roomHi,'farRoomPitch[0]':roomPitch};
   }
   // What one pass draws of the far side's opaque geometry, grouped by cutout, mirror-plane
   // crossing, and back-face cullability so pure-opaque closed geometry stays at peak speed.

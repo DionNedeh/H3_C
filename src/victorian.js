@@ -65,8 +65,8 @@ function paintDamask(c,h){
 function chalice(p){
   lathe(p,[[.058,0],[.059,.008],[.024,.019],[.009,.044],[.009,.081],
     [.021,.097],[.009,.112],[.012,.129],[.048,.15],[.066,.206],[.062,.216],
-    [.056,.214],[.055,.195]],14,agedGold,BRASS);
-  tube(at(p,Y,.2),at(p,Y,.202),.057,.057,claret,GARNET,16,true);
+    [.056,.214],[.055,.195]],20,agedGold,BRASS);
+  tube(at(p,Y,.2),at(p,Y,.202),.057,.057,claret,GARNET,20,true);
   for(let i=0;i<6;i++){
     const d=dir(i*TAU/6);
     tube(at(at(p,Y,.138),d,.028),at(at(p,Y,.196),d,.063),.004,.002,agedGold,BRASS,4);
@@ -190,9 +190,10 @@ function porchIron(){
       for(const y of [1.76,1.825,2.39])box(a,y,1.837,.172,.024,.194,agedGold,BRASS);
     }
     // A climbing cane trained around the outer post, still bearing a few blooms.
-    let last=[s*3.46,.3,2];
+    let last=[s*3.46,ground(s*3.46,2.11)-.063,2.11];
     for(let j=0;j<21;j++){
-      const tip=[s*(3.46+.128*cos(j*.58)),.44+j*.138,1.986+.036*sin(j*.58)];
+      const z=1.986+.036*sin(j*.58)+.107*(1-smooth(3,5,j));
+      const tip=[s*(3.46+.128*cos(j*.58)),.44+j*.138,z];
       tube(last,tip,.015,.01,tar,BARK,5);
       const end=add(tip,[s*(j%2?.087:-.073),.063,.027]);
       tube(tip,end,.009,.001,tar,BARK,4);
@@ -290,17 +291,32 @@ function victorianCabin(){
     const points=[];
     for(let i=0;i<=12;i++){
       const t=i/12;
-      points.push([.25+s*.327*(1-t),2.59+.152*(1-cos(t*PI/2)), -5.49]);
+      const rise=.106*t+.042*(1-cos(t*PI));
+      points.push([.25+s*.327*(1-t),2.59+rise,-5.49]);
     }
     wire(points,.016,agedGold,BRASS,5);
     lump([x,2.63,-5.49],[.029,.053,.029],claret,GARNET,7,4,0);
     // Inlaid edging on the entry to the far side.
-    const jamb=-2.3+s*.60;
-    for(const dx of [-.034,.034])tube([jamb+dx,.85,-5.481],[jamb+dx,2.94,-5.481],.007,.007,agedGold,BRASS,4);
-    for(const y of [1.04,2.71,2.91])box(jamb,y,-5.477,.098,.025,.019,agedGold,BRASS);
+    const jamb=s<0?-2.914:-1.7,pitch=s<0?.027:.034;
+    for(const d of [-1,1])tube([jamb+d*pitch,.85,-5.483],[jamb+d*pitch,2.94,-5.483],.007,.007,agedGold,BRASS,4);
+    for(const y of [1.04,2.71,2.91])box(jamb,y,-5.477,s<0?.08:.098,.025,.019,agedGold,BRASS);
   }
   aside(41561,()=>{
-    // Short pins secure the small votive to the case above the glass.
+    // Back the votive in ebonised timber. The crest rises past the
+    // outermost lashes before turning in toward the central finial.
+    box(.25,2.601,-5.517,.644,.029,.052,mul(oak,.36));
+    const crest=tint(0x381d1b);
+    for(let i=0;i<16;i++){
+      const edge=(j,z)=>{
+        const t=1-abs(j-8)/8;
+        return [.25+(j-8)*.04,2.59+.103*t+.039*(1-cos(t*PI)),z];
+      };
+      const a=edge(i,-5.503),b=edge(i+1,-5.503);
+      face([a[0],2.577,a[2]],[b[0],2.577,b[2]],b,a,Z,crest,WOOD);
+      face(a,b,edge(i+1,-5.557),edge(i,-5.557),norm(cross(sub(b,a),mul(Z,-1))),crest,WOOD);
+    }
+    tube([.25,2.671,-5.515],[.25,2.671,-5.482],.046,.04,steel,IRON,12);
+    tube([.25,2.774,-5.502],[.25,2.774,-5.461],.02,.012,agedGold,BRASS,7,true);
     for(const d of [-1,1]){
       const x=.25+d*.118;
       tube([x,2.601,-5.513],[x,2.667,-5.487],.009,.006,agedGold,BRASS,5);
@@ -322,14 +338,22 @@ function victorianCabin(){
     box(.25,1.728,-5.467,.728,.017,.091,agedGold,BRASS);
     lump([.25,1.708,-5.432],[.033,.024,.019],claret,GARNET,8,5,0);
   });
-  // Brass bezel on the clock, and a garnet drop on the moving pendulum.
-  const ring=[];
-  for(let i=0;i<=32;i++)ring.push(add(clockFace,[.002,.127*sin(TAU*i/32),.127*cos(TAU*i/32)]));
-  wire(ring,.007,agedGold,BRASS,5);
+  // One turned bezel, with a dark inside lip and radial shoulders.
+  // Shared ring vertices leave no cracks between the segments at a slant.
+  const profile=[[.121,-.002],[.121,.004],[.126,.009],[.134,.006],[.139,-.003]];
+  const edge=(i,j)=>{
+    const t=TAU*i/36,[r,d]=profile[j];
+    return add(clockFace,[d,r*cos(t),-r*sin(t)]);
+  };
+  for(let i=0;i<36;i++)for(let j=1;j<profile.length;j++){
+    const a=edge(i,j-1),b=edge(i,j),c=edge(i+1,j);
+    face(a,b,c,edge(i+1,j-1),norm(cross(sub(c,b),sub(b,a))),j===1?steel:agedGold,BRASS);
+  }
+  skip(64); // the original 32 wire segments
   batch=actors.pendulum.stream;
-  const pin=(x)=>add(clockFace,[x,-.38,0]);
-  tube(pin(.018),pin(.025),.026,.021,claret,GARNET,12,true);
-  tube(pin(.025),pin(.03),.018,.013,agedGold,BRASS,12,true);
+  const pin=x=>add(pendulumPivot,[x,-.38,0]);
+  tube(pin(.012),pin(.019),.026,.021,claret,GARNET,12,true);
+  tube(pin(.019),pin(.024),.018,.013,agedGold,BRASS,12,true);
   skip(24); // keep the draws of the replaced stone
   batch=solid;
   aside(76121,porchScreen);
@@ -380,7 +404,9 @@ function porchScreen(){
       // On the side facing the door, stop the moulding where the rail
       // socket and the return of the support both meet the post.
       const flank=k<2?-side:side;
-      for(const z of [1.781,1.891]){
+      // The spider's toes reach 65 mm to either side of its run on
+      // this face. Keep both beads at the edges of the post.
+      for(const z of [1.759,1.916]){
         const r=y=>[x+flank*.079,y,z];
         tube(r(1.823),r(2.389),.011,.011,brass,BRASS,5);
       }
@@ -525,7 +551,8 @@ function entranceCarving(){
   // Give the open leaf the same gilt moulding. Everything on it is in
   // leaf space so a closing or reopening door carries all the fittings.
   const u=norm([-.72,0,-.699]),n=cross(Y,u);
-  const p=(w,y,f)=>at(at(at(doorHinge,u,w),Y,y),n,f);
+  const hinge=doorAxis(doorRest);
+  const p=(w,y,f)=>at(at(at(hinge,u,w),Y,y),n,f);
   batch=actors.door.stream;
   for(const d of [-1,1]){
     const x=.554+.342*d;
@@ -556,20 +583,22 @@ function sashJewels(){
   for(const id of [1,2,4]){
     const {p,w,h,side}=windows[id],right=side?mul(Z,-1):X,out=side?X:Z;
     const mid=(h*(side?.247:.326)+h/2-.04)/2;
-    const height=(h/2-.04-mid)*.89;
-    const q=(u,v,d=.034)=>at(at(at(p,right,u),Y,mid+v),out,d);
+    const height=h/2-.04-mid;
+    const q=(u,v,d=.041)=>at(at(at(p,right,u),Y,mid+v),out,d);
     const gem=(x,a,b,color)=>{
       const A=q(x,-b),B=q(x+a,0),C=q(x,b),D=q(x-a,0);
       face(A,B,C,D,out,color,GARNET,a,b);
       // A cushion-cut centre and the gilded tips of the two leaves.
-      carvedLeaf(q(x,-b*.77,.036),q(x,b*.77,.036),mul(right,a*.67),
+      carvedLeaf(q(x,-b*.77,.042),q(x,b*.77,.042),mul(right,a*.67),
         .014,out,mul(color,1.58),GARNET);
       tube(q(x,0,.046),q(x,0,.062),.023,.016,agedGold,BRASS,7,true);
     };
-    if(!side)gem(0,.139,height,garnet);
+    // The edge of each pane fits inside its own lead channel. The side
+    // window has no central diamond, so the two lights need their own ties.
+    if(!side)gem(0,.158,height,garnet);
     for(const d of [-1,1]){
       const x=d*w*(side?.13:.231),wedge=side?.111:.129;
-      gem(x,wedge,height*.93,side?garnet:lapis);
+      gem(x,wedge,height,side?garnet:lapis);
       for(const s of [-1,1]){
         const foot=q(x+wedge*s,0,.044);
         for(const sign of [-1,1]){
@@ -579,10 +608,11 @@ function sashJewels(){
       }
       // Trace the ogee in warm metal across the shoulders of the
       // larger panes. The watcher can still tilt within its clear bay.
-      if(!side){
-        const edge=d*.364*w;
+      if(side){
+        for(const s of [-1,1])
+          tube(q(x+s*wedge,0,.045),q(s===d?d*.25*w:0,0,.045),.009,.009,lead,IRON,5);
+      }else{
         tube(q(x,-height,.05),q(x,height,.05),.005,.005,agedGold,BRASS,4);
-        tube(q(edge,0,.046),q(x+d*wedge,0,.046),.009,.009,lead,IRON,5);
       }
     }
   }

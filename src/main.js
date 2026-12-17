@@ -133,10 +133,10 @@ const landing=(o,d,t,inside)=>t<Infinity&&inside(at(o,d,t))?t:Infinity;
 const touchables={
   // The front door's leaf, wherever it has swung to.
   door(o,d){
-    const a=doorSwing.angle,along=[-cos(a),0,-sin(a)],n=[sin(a),0,-cos(a)];
-    return landing(o,d,rayPlane(o,d,doorHinge,n),p=>{
-      const s=dot(sub(p,doorHinge),along);
-      return s>=0&&s<=doorSwing.length&&p[1]>=.8&&p[1]<=3.1;
+    const a=doorSwing.angle,axis=doorAxis(a),along=[-cos(a),0,-sin(a)],n=[sin(a),0,-cos(a)];
+    return landing(o,d,rayPlane(o,d,axis,n),p=>{
+      const s=dot(sub(p,axis),along);
+      return s>=0&&s<=doorSwing.length&&p[1]>=.84&&p[1]<=3.11;
     });
   },
   // The severed telephone (its receiver and box).

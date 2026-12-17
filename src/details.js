@@ -154,6 +154,17 @@ function cairns(){
         const p=lerp(base,top,.62+i*.07);
         box(p[0]+.012,p[1],p[2],.012,.012,.03,mul(tint(0x2b231d),.8));
       }
+      aside(49826,()=>{
+        // A split backing holds the brass sign between two pins,
+        // rather than balancing the whole span on the narrow stake.
+        const p=(u,v,d)=>add(top,[u,v-.105,d]);
+        beam(p(-.177,0,.009),p(.177,0,.009),.049,.023,dark);
+        for(const d of [-1,1]){
+          const x=.159*d;
+          tube(p(x,0,.016),p(x,0,.038),.013,.009,rust,IRON,6,true);
+        }
+        tube(p(0,0,.014),p(0,0,.026),.035,.027,steel,IRON,8);
+      });
     }
   });
 }
@@ -174,11 +185,11 @@ function perchOn(tree,q){
   let best=null,dist=9;
   for(const [a,b,r] of perches[tree]||[]){
     const d=sub(b,a),t=clamp(dot(sub(q,a),d)/dot(d,d)),c=at(a,d,t),e=hypot(...sub(c,q));
-    if(e<dist){dist=e;best=add(c,[0,r+.012,0])}
+    if(e<dist){dist=e;best={foot:add(c,[0,r+.012,0]),branch:norm(d),radius:r}}
   }
-  return best||q;
+  return best||{foot:q,branch:X,radius:.026};
 }
-function bird(foot,look,col){
+function bird({foot,branch,radius},look,col){
   // Local frame: f ahead (level), s to the side.
   const f=norm([look[0]-foot[0],0,look[2]-foot[2]]),s=cross(Y,f);
   const p=(x,y,z)=>add(foot,add(add(mul(s,x),mul(Y,y)),mul(f,z)));
@@ -213,9 +224,18 @@ function bird(foot,look,col){
         for(const pt of dot(edge,normal)>0?[a,b2,c]:[a,c,b2])V(pt,normal,0,0,col,SHADOW_FIG);
       }
     }
-    const leg=p(.025*d,.002,.007);
+    // Keep the grip on the actual branch as the body turns. On a
+    // sloping twig one straight foot used to miss the perch entirely.
+    const along=dot(s,branch)<0?-1:1;
+    const leg=at(foot,branch,.022*d*along);
     tube(p(.025*d,.058,-.012),leg,.009,.005,col,SHADOW_FIG,5);
-    for(const toe of [-1,1])tube(leg,p(.035*d,-.017,.009+.034*toe),.006,.001,col,SHADOW_FIG,4);
+    const side=norm(cross(Y,branch));
+    for(const toe of [-1,1]){
+      const bend=at(at(leg,side,.64*radius*toe),Y,-.009);
+      const tip=at(at(leg,side,.58*radius*toe),Y,-.012-.62*radius);
+      tube(leg,bend,.006,.004,col,SHADOW_FIG,4);
+      tube(bend,tip,.004,.001,col,SHADOW_FIG,4);
+    }
   }
   for(let j=-2;j<=2;j++){
     const a=.012*j,b=.018*j;
@@ -228,11 +248,11 @@ function bird(foot,look,col){
 function birds(){
   const col=tint(0x0b0a0a);
   birdSpots.forEach(([tree,q],i)=>{
-    const foot=perchOn(tree,q);
+    const perch=perchOn(tree,q);
     for(const [name,look] of [['birds',birdLooks.trail],['birdsTurned',birdLooks.door]]){
       batch=actors[name].stream;
       let center;
-      aside(40411+i*17,()=>{center=bird(foot,look,col)});
+      aside(40411+i*17,()=>{center=bird(perch,look,col)});
       if(name==='birds')birdCenters.push(center);
     }
   });
@@ -276,17 +296,20 @@ function reflectionSpire(){
   batch=actors.reflectionSpire.stream;
   spireAt[1]=ground(spireAt[0],spireAt[2]);
   const col=tint(0x15171a),o=spireAt;
-  const profile=[];
+  const profile=[[1.69,-.8],[1.69,1.4]];
   for(let i=0;i<=14;i++){
     const t=i/14;
     profile.push([(1.35-1.0*t)*rnd(.9,1.1),2+t*31]);
   }
   lathe(o,profile,7,col,SHADOW_FIG);
-  // Weathered ledges and a broken arch at the top: two leaning prongs and a fallen span.
+  // Project the ledges past the taper. The old squared blocks were
+  // narrower than the shaft, so entirely hidden in the reflection.
   for(let i=0;i<5;i++){
-    const y=6+i*5.5+rnd(-.8,.8),r=1.4-i*.2;
-    box(o[0],o[1]+y,o[2],r,.35,r,col,SHADOW_FIG);
+    const y=6+i*5.5+rnd(-.8,.8),r=1.71-(y-2)/31;
+    lathe(at(o,Y,y),[[r-.55,-.35],[r,-.05],[r,.18],[r-.55,.18]],7,col,SHADOW_FIG);
+    skip(2);
   }
+  // Broken arch at the top: two leaning prongs and a fallen span.
   const top=add(o,[0,33,0]);
   tube(add(top,[-.25,0,0]),add(top,[-.75,7,.1]),.3,.12,col,SHADOW_FIG,6);
   tube(add(top,[.25,0,0]),add(top,[.62,5.2,-.1]),.3,.16,col,SHADOW_FIG,6);
