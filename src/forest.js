@@ -268,6 +268,20 @@ function railPost(a,b,side,index){
     }
   });
 }
+// Cut the ends in the plane of the post, regardless of the slope or
+// bend in the rail. Extending ordinary beams past both posts left two
+// exposed ends poking through one another at every turn of the fence.
+function splitBoard(a,b,start,end){
+  const h=rnd(.108,.143),col=mul(oak,rnd(.393,.617)),roll=rnd(-.146,.103);
+  const axis=sub(b,a),upright=[h*sin(roll),h*cos(roll),0];
+  const p=at(a,axis,(start?-.129:.002)/axis[2]);
+  const q=at(b,axis,(end?.132:-.002)/axis[2]);
+  block(lerp(p,q,.5),sub(q,p),upright,[.076,0,0],col);
+}
+function railBolt(u,d){
+  const p=x=>at(u,X,-d*x);
+  aside(seed,()=>tube(p(.028),p(.051),.021,.014,steel,IRON,5,true));
+}
 function splitRail(){
   batch=solid;
   fencePosts.length=0;
@@ -279,11 +293,19 @@ function splitRail(){
       railPost(a,b,d,i);
       if(i===1)aside(34979+d,()=>orchardGate(x,z,d));
       for(let j=0;j<2;j++){
-        let u=lerp(a,b,j?.821:.504);u[0]-=d*.091;
+        let u=lerp(a,b,j?.821:.504);u[0]-=d*.087;
+        railBolt(u,d);
         if(i>0){
           let p=last[j],q=u;
-          if(i===2&&j===1&&d<0) q=[u[0],a[1]+.191,u[2]-.177];
-          if(i!==4||!j)beam(lerp(p,q,-.086),lerp(p,q,1.084),rnd(.108,.143),.069,mul(oak,rnd(.393,.617)),WOOD,Y,rnd(-.146,.103));
+          const fallen=i===2&&j===1&&d<0;
+          if(fallen){
+            // The dropped timber rests in the verge on the path side
+            // of the lower rail, still pinned at the sound end.
+            const x=u[0]+.396,z=u[2]-.256;
+            q=[x,ground(x,z)-.046,z];
+          }
+          const first=i===1||j&&(i===5||d<0&&i===3),lastBoard=fallen||j&&i===3;
+          if(i!==4||!j)splitBoard(p,q,first,lastBoard);
         }
         last[j]=u;
       }
@@ -471,6 +493,11 @@ function coachTrack(x,z){
   const d=max(abs(x-8.64)-.81,abs(z-12.34)-1.16);
   return .19+.81*smooth(0,.79,d);
 }
+// Hold the surrounding herb cards below the cold-frame lid, where
+// only the trained briars come up through the broken lights.
+function frameClearance(x,z){
+  return .21+.79*smooth(0,.73,max(abs(x-5.23)-1.19,z+5.099));
+}
 function brush(surface){
   seed=5977;
   // Soil litter and dry beech leaves.
@@ -481,14 +508,20 @@ function brush(surface){
     let h=ground(x,z);if(h<0)continue;
     const n=dir(rnd(0,TAU));
     if(i%4===0){
-      lump([x,h,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
+      lump([x,surface(x,z)-r*.15,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
     }else fallenLeaf(x,z,r,n,surface);
   }
   for(let i=0;i<269;i++){
     let z=rnd(-6.16,11.827),x=trail(max(3,z))+pick([-1,1])*rnd(2.127,10);
     if(abs(x)<3.88&&z<2.381||road(x,z)<2.41)continue;
     let r=rnd(.084,.637)*coachTrack(x,z),h=r*rnd(.494,1.114);
-    lump([x,ground(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
+    // Keep the same scatter, reducing only the rubble under the
+    // sleepers and along the narrow walk from there to the cold frame.
+    const apron=max(abs(x-4.22)-.48,abs(z+2.55)-1.15);
+    const path=max(abs(x-5.02)-.221,abs(z+4.147)-.502);
+    const scale=min(.04+.96*smooth(0,.56,apron),.33+.67*smooth(0,.37,path));
+    r*=scale;h*=scale;
+    lump([x,surface(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
   }
   // Clumps of bent blades with dark roots.
   batch=plants;
@@ -497,7 +530,8 @@ function brush(surface){
     if(z<2.289&&abs(x)<3.72||road(x,z)<rnd(1.04,2.171))continue;
     let h=ground(x,z);if(h<.045)continue;
     let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*coachTrack(x,z);
-    let base=[x,h-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
+    if(z<-4.36)size*=frameClearance(x,z);
+    let base=[x,surface(x,z)-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
     if(i%7===0){
       for(let j=0;j<4;j++){
         let a=j*1.578+x,top=at(base,dir(a,1.43),size);
@@ -513,7 +547,8 @@ function brush(surface){
   for(let i=0;i<558;i++){
     let z=rnd(-5.65,13.127),x=trail(z)+pick([-1,1])*rnd(2.177,11);
     if(z<2&&abs(x)<3.92)continue;
-    let y=ground(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*coachTrack(x,z);
+    let y=surface(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*coachTrack(x,z);
+    if(z<-4.36)r*=frameClearance(x,z);
     for(let j=0;j<8;j++){
       let a=rnd(0,TAU),p=[x,y-.093,z],end=at(p,dir(a,rnd(.475,1.7)),r*rnd(.561,1.12));
       card(p,end,mul(dir(a+1.57),r),c,SPRIG,norm(dir(a,.835)),1.25);
@@ -555,8 +590,9 @@ function rearFence(){
       let a=[x,ground(x,z)-.22,z],b=add(a,[rnd(-.21,.185),rnd(1.058,1.45),rnd(-.164,.164)]);
       railPost(a,b,d,i);
       for(let j=0;j<2;j++){
-        let u=lerp(a,b,j?.821:.504);u[0]-=d*.091;
-        if(i!==8||!j||d>0)beam(lerp(last[j],u,-.086),lerp(last[j],u,1.084),rnd(.108,.143),.069,mul(oak,rnd(.393,.617)),WOOD,Y,rnd(-.146,.103));
+        let u=lerp(a,b,j?.821:.504);u[0]-=d*.087;
+        railBolt(u,d);
+        if(i!==8||!j||d>0)splitBoard(last[j],u,d<0&&j&&i===9,i===10||j&&d<0&&i===7);
         last[j]=u;
       }
       fencePosts.push([a[0],a[2],d]);
@@ -572,14 +608,14 @@ function rearBrush(surface){
     if(rnd()>.18+d*.263||d<1.234&&r>.058)continue;
     let h=ground(x,z);if(h<0)continue;
     const n=dir(rnd(0,TAU));
-    if(i%4===0)lump([x,h,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
+    if(i%4===0)lump([x,surface(x,z)-r*.15,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
     else fallenLeaf(x,z,r,n,surface);
   }
   for(let i=0;i<130;i++){
     let z=rnd(13.3,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
     if(road(x,z)<2.41)continue;
     let r=rnd(.084,.637)*coachTrack(x,z),h=r*rnd(.494,1.114);
-    lump([x,ground(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
+    lump([x,surface(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
   }
   batch=plants;
   for(let i=0;i<4200;i++){
@@ -597,7 +633,7 @@ function rearBrush(surface){
   }
   for(let i=0;i<300;i++){
     let z=rnd(13.2,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
-    let y=ground(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*coachTrack(x,z);
+    let y=surface(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*coachTrack(x,z);
     for(let j=0;j<8;j++){
       let a=rnd(0,TAU),p=[x,y-.093,z],end=at(p,dir(a,rnd(.475,1.7)),r*rnd(.561,1.12));
       card(p,end,mul(dir(a+1.57),r),c,SPRIG,norm(dir(a,.835)),1.25);
@@ -651,8 +687,8 @@ function driveStrap(points,width,depth,paint=steel){
   }
 }
 
-// The last bend in the drive. The hinge sides line up but one leaf of
-// the gate has settled, leaving the two rosettes just out of register.
+// The last bend in the drive. One hinge has settled slightly, while
+// the two halves of the old sunburst are held together by the lock.
 function carriageGate(surface){
   const z=16.84,x=trail(z),half=2.51;
   const stone=tint(0x776e5e),old=tint(0x575145),bronze=tint(0xb78751);
@@ -660,13 +696,19 @@ function carriageGate(surface){
   const course=(x,z,base,w,H,col)=>{
     const cut=w*.085,ring=[[-.5,-.415],[-.415,-.5],[.415,-.5],[.5,-.415],
       [.5,.415],[.415,.5],[-.415,.5],[-.5,.415]];
-    const vertex=(i,lift)=>[x+ring[i][0]*w,base+lift,z+ring[i][1]*w];
+    const vertex=(i,lift,span=w)=>[x+ring[i][0]*span,base+lift,z+ring[i][1]*span];
     for(let i=0;i<8;i++){
       const j=(i+1)%8,A=vertex(i,0),B=vertex(j,0),C=vertex(j,H),D=vertex(i,H);
       face(A,B,C,D,norm(cross(Y,sub(B,A))),col,MOSS,i%2?w-cut*2:cut*1.41,H,i*.4,base);
+      // Recess each bed joint into the stone core, including the
+      // undersides visible on the climb up to the gate.
+      for(const [a,b,lift] of [[A,B,-.006],[D,C,H+.006]]){
+        const inner=vertex(i,lift,.59);
+        face(a,b,vertex(j,lift,.59),inner,norm(mul(cross(sub(b,a),sub(inner,a)),lift<0?1:-1)),col,MOSS);
+      }
     }
-    // Square capitals cover the bevels at the top and bottom.
   };
+  const hub=h+1.087-.02*half,lock=[x,hub,z+.049];
   for(const s of [-1,1]){
     const cx=x+s*(half+.421),floor=surface(cx,z),rise=h+2.42;
     box(cx,(floor+rise)*.5-.18,z,.595,rise-floor+.36,.595,old,ROCK);
@@ -696,8 +738,8 @@ function carriageGate(surface){
       for(const d of [-1,1])wire([tab(0,v+.175,.03),tab(.086*d,v,.03),tab(0,v-.175,.03)],.012,bronze,BRASS,4);
       tube(tab(0,v,.02),tab(0,v,.065),.041,.023,bronze,BRASS,6,true);
     }
-    const drop=s<0?.108:.017;
-    const q=(u,v,d=0)=>[x+s*(half-u),h+v-u*drop,z+d+u*(s<0?.055:.02)];
+    const drop=s<0?.029:.017;
+    const q=(u,v,d=0)=>[x+s*(half-u),h+v-u*drop,z+d+u*(s<0?.025:.02)];
     const rail=u=>1.36+.64*(1-cos(u*PI/half))*.5-.093*sin(u*TAU/half);
     const span=(a,b,v,w,t,c)=>beam(q(a,v),q(b,v),w,t,c,IRON);
     for(const v of [.174,1.226]){
@@ -721,12 +763,15 @@ function carriageGate(surface){
         continue;
       }
       const crown=y+(i%3===0?.214:.139);
+      const collar=i===12?.039:r*1.79,spear=i===12?.04:r*2.18;
       tube(q(u,.043),q(u,crown),r,r,wrought,IRON,5);
-      tube(q(u,crown-.086),q(u,crown-.054),r*1.79,r*1.71,bronze,BRASS,5,true);
-      tube(q(u,crown-.04),q(u,crown+.034),r*.8,r*2.18,wrought,IRON,5);
-      tube(q(u,crown+.034),q(u,crown+(i%3===0?.261:.154)),r*2.18,0,wrought,IRON,5);
+      tube(q(u,crown-.086),q(u,crown-.054),collar,collar*.96,bronze,BRASS,5,true);
+      tube(q(u,crown-.04),q(u,crown+.034),r*.8,spear,wrought,IRON,5);
+      tube(q(u,crown+.034),q(u,crown+(i%3===0?.261:.154)),spear,0,wrought,IRON,5);
       if(i%3===0){
         for(const d of [-1,1]){
+          // Keep terminal leaves out of the narrow gap above the latch.
+          if(i===12&&d>0)continue;
           const leaf=[q(u,crown-.038),q(u+d*.098,crown+.046),q(u+d*.072,crown+.103)];
           driveStrap(leaf,.032,.027);
         }
@@ -744,7 +789,8 @@ function carriageGate(surface){
           // Start at the shaft, turning inwards in its own half-bay.
           // Approaching the centre first folded the long first strip
           // back on itself where it met the tight end of the curl.
-          const curl=[band(-d*.101,top-.592)];
+          const broken=s<0&&i===5&&d>0;
+          const curl=[band(-d*.101,broken?rail(u-stride)-.194:top-.592)];
           for(let k=0;k<=9;k++){
             const v=k*.55-PI/2,r=.049*(1-.073*k);
             curl.push(band(d*(r*sin(v)-.052),top-.15+r*3.95*cos(v)));
@@ -753,8 +799,11 @@ function carriageGate(surface){
         }
       }
     }
-    // A pair of half sunbursts follows the uneven closing edges.
-    const rosette=(r,a)=>q(half-.044-r*cos(a),1.087+r*sin(a),-.068);
+    // Mount the facing halves level on the two slightly skew leaves.
+    const rosette=(r,a)=>{
+      const u=half-.041-r*cos(a);
+      return q(u,hub-h+u*drop+r*sin(a),-.068);
+    };
     for(const r of [.346,.425]){
       const path=[];
       for(let k=0;k<=14;k++)path.push(rosette(r,(k/14-.5)*PI));
@@ -766,9 +815,21 @@ function carriageGate(surface){
       const b=rosette(.393,a);
       tube(b,at(b,Z,-.037),.031,.015,bronze,BRASS,5,true);
     }
-    const stud=q(half-.062,1.087);
-    tube(stud,at(stud,Z,-.128),.123,.071,wrought,IRON,8,true);
-    tube(at(stud,Z,-.125),at(stud,Z,-.164),.063,.032,bronze,BRASS,7,true);
+    skip(4); // the two old hub studs
+    aside(53810+s,()=>{
+      for(const d of [-1,1]){
+        const p=rosette(.425,d*PI/2);
+        tube(at(p,Z,.063),at(p,Z,-.022),.025,.021,bronze,BRASS,6,true);
+        beam(p,at(p,X,-.041*s),.025,.026,wrought,IRON);
+      }
+      // Hinges are bedded into the pier. A small shoulder on each
+      // band connects the sliding pin to the shaft.
+      for(const v of [.174,1.226]){
+        tube(q(-.01,v-.117),q(-.01,v-.087),.036,.063,bronze,BRASS,7,true);
+        tube(q(-.01,v+.087),q(-.01,v+.122),.063,.024,bronze,BRASS,7,true);
+        box(...q(-.098,v),.052,.176,.128,wrought,IRON);
+      }
+    });
     // A low return ties each pier to the ragged bank beyond the timber rail.
     for(let i=0;i<5;i++){
       const ax=cx+s*(.69+i*.548),az=z+.182*i,ay=surface(ax,az);
@@ -777,6 +838,20 @@ function carriageGate(surface){
       box(ax,ay+H+.021,az,.55,.108,.569,mul(stone,rnd(.6,.95)),MOSS);
     }
   }
+  aside(53812,()=>{
+    // One shared escutcheon bridges the seam. The rays terminate
+    // under its iron backplate, clear of the brass keyway.
+    const p=(dy,d)=>add(lock,[0,dy,-d]);
+    tube(p(0,.007),p(0,.087),.142,.139,wrought,IRON,14,true);
+    tube(p(0,.086),p(0,.113),.132,.117,bronze,BRASS,14,true);
+    tube(p(0,.112),p(0,.126),.095,.086,rust,IRON,14,true);
+    tube(p(.028,.124),p(.028,.13),.028,.027,tar,IRON,9,true);
+    box(...p(-.022,.128),.027,.074,.005,tar,IRON);
+    for(let i=0;i<8;i++){
+      const a=i*TAU/8,q=add(lock,[.106*cos(a),.106*sin(a),-.112]);
+      tube(q,at(q,Z,-.009),.009,.007,bronze,BRASS,5,true);
+    }
+  });
 }
 
 // A branch forks wherever it puts out a leaf. The two halves of the
@@ -944,6 +1019,24 @@ function coldFrame(surface){
   }
   box(...q(0,-.18),1.997,.553,.896,tint(0x382a24),MOSS);
   const panel=(u,t,lift=0)=>q(u,.504-.311*t+lift,-.459+.919*t);
+  const glassNormal=norm([0,1,.311/.919]);
+  aside(11631,()=>{
+    // Fill the triangular cheeks under the rake. The square ends of
+    // the masonry stop well below the old hinged lid at the back.
+    for(const d of [-1,1]){
+      const u=d*1.017;
+      face(panel(u,0),panel(u,1),q(u,.085,.46),q(u,.085,-.46),mul(X,d),iron,IRON);
+      beam(panel(u,.003,-.026),panel(u,.997,-.026),.053,.078,copper,IRON);
+      for(const t of [.16,.63])
+        tube(q(u,.084,t*.919-.459),panel(u,t),.018,.018,copper,BRASS,5);
+    }
+    // Three shards retained in the putty where the briar broke through.
+    for(const [u,t,s] of [[-.69,.513,1],[.009,.016,1],[.691,.482,-1]]){
+      const a=panel(u,t),b=panel(u+.121*s,t),c=panel(u+.012*s,t+.131*s);
+      for(const v of [a,c,b])V(v,glassNormal,v[0],v[2],tint(0x445860),GLASS);
+      tube(b,c,.003,.002,tint(0x889799),IRON,4);
+    }
+  });
   for(let i=0;i<=6;i++){
     const a=(i-3)*.35;
     beam(panel(a,-.04),panel(a,1.051),.037,.042,iron,IRON);
@@ -953,8 +1046,8 @@ function coldFrame(surface){
       const t=j*.5;
       if((i===3||i===4)&&j===0||i===1&&j===1)continue;
       const c=mul(tint(0x709196),rnd(.41,.77));
-      face(panel(a,t),panel(b,t),panel(b,t+.5),panel(a,t+.5),norm([0,1,.339]),c,GLASS,.35,.49);
-      beam(panel(a,t+.477,.004),panel(b,t+.477,.004),.012,.011,trim,WOOD);
+      face(panel(a,t),panel(b,t),panel(b,t+.5),panel(a,t+.5),glassNormal,c,GLASS,.35,.49);
+      beam(panel(a,t+.47,.004),panel(b,t+.47,.004),.012,.014,trim,WOOD);
     }
     const j=i%2===0?.375:.655;
     if(i===1||i===4||i===3)continue;
@@ -962,10 +1055,20 @@ function coldFrame(surface){
   }
   beam(panel(-1.105,.5),panel(1.105,.5),.03,.054,iron,IRON);
   for(const d of [-1,1]){
-    const u=d*.82;
+    const u=d*.7;
     beam(panel(u,-.045,.017),panel(u,.097,.017),.018,.089,copper,BRASS);
     tube(panel(u-.071,.01,.037),panel(u+.071,.01,.037),.024,.024,iron,IRON,6,true);
-    wire([panel(u-.063,.815),panel(u-.063,.81,.062),panel(u+.063,.81,.062),panel(u+.063,.815)],.013,copper,BRASS);
+    // Lift handles sit on the framed front rail, never on the glass.
+    const handle=(s,h)=>panel(u+s*.079,1,h);
+    wire([handle(-1,.012),handle(-1,.083),handle(1,.083),handle(1,.012)],.013,copper,BRASS,7);
+    aside(11632,()=>{
+      for(const s of [-1,1]){
+        tube(handle(s,.002),handle(s,.021),.032,.024,iron,IRON,7,true);
+        tube(handle(s,.073),handle(s,.095),.019,.013,copper,BRASS,7,true);
+        tube(panel(u+s*.026,.067,.021),panel(u+s*.026,.067,.032),.008,.007,iron,IRON,6,true);
+      }
+      tube(panel(u-.081,1,.083),panel(u+.081,1,.083),.018,.018,iron,IRON,7);
+    });
   }
   for(let i=0;i<4;i++){
     const points=[];
@@ -979,7 +1082,7 @@ function coldFrame(surface){
   const points=[];
   for(let i=0;i<=26;i++){
     const f=i/26;
-    points.push(q(1.18*cos(PI*f),.124+.118*sin(f*9)-pow(abs(f-.5)*2,5)*.89,.58+.04*sin(f*17)));
+    points.push(q(1.18*cos(PI*f),.063+.072*sin(f*9)-pow(abs(f-.5)*2,5)*.89,.58+.04*sin(f*17)));
   }
   briar(points,.018);
   // A nested pair of clay pots beside the frame.
@@ -1060,6 +1163,14 @@ function passingBell(surface){
         slab(a[j],a[k],b[k],b[j],j===3?shade:col);
       }
       slab(...a,shade);slab(...b,shade);
+      // Recessed joints. Without a bed of mortar the sky shone
+      // straight through the radial cuts between the voussoirs.
+      const bed=t=>[arch(t,.979,.212),arch(t,1.256,.212),arch(t,1.256,-.212),arch(t,.979,-.212)];
+      const lo=bed((i+.973)/9),hi=bed(i===8?1:(i+1.027)/9);
+      for(let j=0;j<4;j++){
+        const k=(j+1)%4;
+        slab(lo[j],lo[k],hi[k],hi[j],shade);
+      }
       // The inner roll follows the underside of the arch, including
       // the last joint. A long metal pin crosses each pair of blocks.
       tube(arch(i/9,1.013,.231),arch((i+1)/9,1.013,.231),.026,.026,green,IRON,6);
@@ -1097,7 +1208,17 @@ function passingBell(surface){
   }
   // A torn pull rope trails down one side. The short ends unravel
   // just above the brambles. The rest has vanished into the trees.
-  const pull=[p(-.48,2.11,.074),p(-.461,1.824,.127),p(-.408,1.612,.17),
+  aside(33881,()=>{
+    tube(p(-.49,2.068,.095),p(-.49,2.068,.148),.013,.016,steel,IRON,6,true);
+    for(const s of [-1,1]){
+      tube(p(-.49,2.068,.143),p(-.49+s*.037,2.015,.143),.01,.01,copper,BRASS,5);
+      tube(p(-.49+s*.037,2.015,.143),p(-.49,1.989,.143),.01,.01,copper,BRASS,5);
+      blockAt(.122*s,2.084,.092,.039,.148,.028,green,IRON);
+      tube(p(.122*s,2.084,.101),p(.122*s,2.084,.123),.016,.013,copper,BRASS,6,true);
+    }
+    tube(p(-.49,1.945,.143),p(-.49,1.985,.143),.027,.029,trim,CLOTH,7,true);
+  });
+  const pull=[p(-.49,1.991,.143),p(-.461,1.824,.127),p(-.408,1.612,.17),
     p(-.423,1.294,.218),p(-.402,1.075,.212)];
   wire(pull,.017,tint(0xab8154),CLOTH,6);
   for(let k=0;k<6;k++)tube(pull.at(-1),p(-.459+k*.022,rnd(.877,.982),.213),.007,.001,trim,CLOTH,4);
@@ -1160,15 +1281,25 @@ function gardenSphere(surface){
     }
   }
   hoop(right,Y,.61,.051,.022,green,IRON,48,4);
-  hoop(east,faceDir,.622,.021,.036,bronze,BRASS,36);
-  hoop(axis,faceDir,.508,.023,.016,green,IRON,32);
+  // Concentric tracks, with a little daylight between each pair.
+  // Cant the polar hoop so its front arc clears the face of the moon.
+  hoop(east,faceDir,.521,.021,.036,bronze,BRASS,36);
+  hoop(axis,add(mul(east,.6),mul(faceDir,.8)),.451,.023,.016,green,IRON,32);
   hoop(east,norm(at(faceDir,axis,.688)),.374,.017,.025,bronze,BRASS,24);
   const anchor=y=>at(mid,axis,y);
   tube(anchor(-.719),anchor(.822),.018,.016,bronze,BRASS,8,true);
   for(const s of [-1,1]){
     tube(anchor(.653*s),anchor(.699*s),.065,.049,agedGold,BRASS,8,true);
-    tube(anchor(.489*s),anchor(.533*s),.043,.041,bronze,BRASS,8,true);
+    tube(anchor(.424*s),anchor(.477*s),.043,.041,bronze,BRASS,8,true);
     const q=at(mid,east,s*.61);
+    // The tilted inner orbit and equator turn on the same east-west
+    // pins, each seated inside a bearing on the main meridian.
+    aside(11648,()=>{
+      const pin=r=>at(mid,east,s*r);
+      tube(pin(.354),pin(.613),.012,.012,green,IRON,7,true);
+      for(const r of [.374,.52])
+        tube(pin(r-.025),pin(r+.024),.026,.031,agedGold,BRASS,7,true);
+    });
     tube(at(q,faceDir,-.035),at(q,faceDir,.054),.054,.037,bronze,BRASS,8,true);
     lump(at(q,faceDir,.049),[.031,.031,.031],claret,GARNET,7,4,0);
   }
@@ -1179,7 +1310,7 @@ function gardenSphere(surface){
   for(let i=0;i<8;i++){
     const a=i*PI/4;
     const n=add(mul(right,cos(a)),mul(Y,sin(a)));
-    tube(at(mid,n,.171),at(mid,n,i%2?.233:.294),.016,0,agedGold,BRASS,6);
+    tube(at(mid,n,.143),at(mid,n,i%2?.233:.294),.016,0,agedGold,BRASS,6);
   }
   // Three broken fragments from the circular footpath are still
   // visible under the ivy on the houseward side of the instrument.
@@ -1263,6 +1394,22 @@ function funeralCart(surface){
     tube(p(x,.528,1.562),p(x,.528,1.613),.038,.043,brass,BRASS,7,true);
   }
   plank(0,.621,0,.847,.072,2.277,wood);
+  aside(39779,()=>{
+    // A brake on the downhill wheel, attached to the forward corner
+    // post. The shoe follows the outside radius of the tyre.
+    const shoe=t=>wheel(-.576,.74,t,.399);
+    for(let j=0;j<4;j++)
+      beam(shoe(.872+j*.112),shoe(.984+j*.112),.081,.039,black,WOOD,axle);
+    tube(p(-.41,.556,1.102),shoe(1.12),.025,.018,steel,IRON,7,true);
+    tube(p(-.513,.556,1.102),p(-.484,.872,1.127),.016,.009,steel,IRON,7);
+    tube(p(-.489,.812,1.122),p(-.477,.918,1.131),.024,.031,wood,WOOD,7,true);
+    for(const d of [-1,1]){
+      plank(.32*d,.53,1.139,.107,.119,.072,steel,IRON);
+      plank(.32*d,.53,1.193,.085,.085,.023,brass,BRASS);
+      for(const s of [-1,1])
+        tube(p(.443*d,.632,1.089*s),p(.469*d,.632,1.089*s),.027,.018,brass,BRASS,7,true);
+    }
+  });
   // A narrow pall folds out of the hearse between the wheels, with a
   // gilt lower edge. Leave air between the scallops and both tyres.
   plank(0,.661,0,.921,.011,.596,claret,BROCADE);
@@ -1315,6 +1462,25 @@ function funeralCart(surface){
       }
     }
   }
+  aside(51443,()=>{
+    // Match the latch to the sloping side and to its lifted mate on
+    // the lid. Bolt the opposite pair of hinge barrels into the lining.
+    const edge=norm(sub(rim(2,1,1),rim(1,1,1))),out=norm(cross(edge,up));
+    const point=(h,v)=>at(lerp(rim(1,h,1),rim(2,h,1),.459),out,v);
+    block(point(.943,.006),mul(edge,.084),mul(up,.127),mul(out,.023),brass,BRASS);
+    tube(point(.939,.016),point(.939,.032),.021,.018,steel,IRON,7,true);
+    block(point(.916,.02),mul(edge,.013),mul(up,.047),mul(out,.011),steel,IRON);
+    block(lift(point(1.057,.008)),turn(mul(edge,.083)),turn(mul(up,.101)),
+      turn(mul(out,.032)),brass,BRASS);
+    for(const t of [.215,.695]){
+      const pin=lerp(pivot,rim(3,1.013,1),t),across=norm(cross(axis,up));
+      const lower=at(pin,up,-.091),upper=at(at(pin,turn(across),.089),inside,.014);
+      for(const [from,normal] of [[lower,mul(across,-1)],[upper,inside]]){
+        tube(from,pin,.019,.016,steel,IRON,6);
+        tube(from,at(from,normal,.018),.017,.012,brass,BRASS,6,true);
+      }
+    }
+  });
   // A long brass cross is pressed into the damask on the lid.
   const gilt=(x,z)=>lift(p(x,.991,z));
   block(gilt(0,-.078),turn(mul(bed,1.09)),mul(inside,.022),turn(mul(axle,.041)),brass,BRASS);

@@ -133,14 +133,46 @@ function test(){
   mouse(2,0);advance(1/60);assert(dot(direction,shown.forward)>.9999);
   advance(1.5);assert(dot(direction,shown.forward)>.9999);
   document.pointerLockElement=null;events.pointerlockchange();
+  // Rays from either side should land on the moving leaf, including
+  // near the latch. A point below its raised bottom edge hits no door.
+  {
+    const previous=doorSwing.angle;
+    for(const angle of [0,doorRest,doorSwing.open]){
+      doorSwing.angle=angle;
+      const target=transformPoint(turnAbout(doorHinge,angle),[-.49,1.94,-.026]);
+      for(const sign of [-1,1]){
+        const d=mul([sin(angle),0,-cos(angle)],sign),eye=at(target,d,-.69);
+        assert(abs(touchables.door(eye,d)-.69)<1e-5,'Door prompt off the moving leaf');
+        assert.equal(touchables.door([eye[0],.829,eye[2]],d),Infinity);
+      }
+    }
+    doorSwing.angle=previous;
+  }
   const from=[-1.52,2.24,-3.45],ray=[from,norm(sub(journalAt,from))];
   assert.equal(reachFor(...ray),'journal');reach(ray);assert.equal(look.at,journalAt);
   reach(ray);assert.equal(look.hold,0);
-  // Read birth times from the generated quad vertices before GPU upload.
+  // Check the generated wall-space footprints and timings before upload.
   const births=[],upload=Stream.prototype.upload;
   Stream.prototype.upload=function(){
     const data=this.merged();
-    for(let i=9;i<data.length;i+=72)births.push(data[i]);
+    const marks=[];
+    let boarded=0;
+    for(let i=0;i<data.length;i+=72){
+      const [x,y,z,dx,,dz,,,w,birth]=data.subarray(i,i+10);
+      const u=x*dx+z*dz;
+      births.push(birth);
+      for(const p of marks){
+        if(p.dx!==dx||p.dz!==dz)continue;
+        assert(abs(u-p.u)>=.489*(w+p.w)||abs(y-p.y)>=.319*(w+p.w),'Intersecting eye marks');
+      }
+      marks.push({u,y,dx,dz,w});
+      if(dz===1&&z< -4.25&&z> -4.98&&y>1.32&&y<2.75){
+        assert(x<3.22&&x>3.208,'Eye behind or floating off the window boards');
+        assert(z-w/2> -4.859&&z+w/2< -4.24&&y-.4*w>1.32&&y+.33*w<2.75,'Eye spans a batten or board edge');
+        boarded++;
+      }
+    }
+    assert(boarded>0,'Missing eyes on the boarded window');
   };
   wallEyes(null,()=>{});
   Stream.prototype.upload=upload;

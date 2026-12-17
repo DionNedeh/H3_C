@@ -48,7 +48,9 @@ const doorSwing={angle:doorRest,open:doorRest+.86,length:1.11,pushed:null};
 const BARRED_OPEN=1.48,BARRED_LENGTH=1.08;
 const barredSwing={angle:0,lift:0,want:false};
 function barredTip(angle){return [barredHinge[0]+cos(angle)*BARRED_LENGTH,barredHinge[2]+sin(angle)*BARRED_LENGTH]}
-function doorTip(angle){return [doorHinge[0]-cos(angle)*doorSwing.length,doorHinge[2]-sin(angle)*doorSwing.length]}
+function doorTip(angle,axis=doorAxis(angle)){
+  return [axis[0]-cos(angle)*doorSwing.length,axis[2]-sin(angle)*doorSwing.length];
+}
 // The posts of each fence, left and right, in order from the cabin outward.
 let fences=null;
 const fenceLines=()=>fences??=[-1,1].map(d=>fencePosts.filter(p=>p[2]===d).sort((p,q)=>p[1]-q[1]));
@@ -65,8 +67,8 @@ function blocked(x,z,doorAngle=doorSwing.angle,barredAngle=barredSwing.angle){
     const [bx,bz]=barredTip(barredAngle);
     if(segmentDistance(x,z,barredHinge[0],barredHinge[2],bx,bz)<.05+BODY)return true;
   }
-  const [tx,tz]=doorTip(doorAngle);
-  return segmentDistance(x,z,doorHinge[0],doorHinge[2],tx,tz)<.06+BODY;
+  const axis=doorAxis(doorAngle),[tx,tz]=doorTip(doorAngle,axis);
+  return segmentDistance(x,z,axis[0],axis[2],tx,tz)<.06+BODY;
 }
 const standable=(x,z)=>walkZones.some(inside=>inside(x,z))&&!blocked(x,z);
 // Move by (dx, dz), sliding along whatever stops the full step.

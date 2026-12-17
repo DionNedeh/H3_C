@@ -48,14 +48,53 @@ function check(){
       assert(built[Math.round((b-z0)/step)*n+Math.round((a-x0)/step)]>128);
     }
   }
-  // Trace sightlines against actual solid timber, including the header
-  // and projecting trim. Check the iris and both lid tips from a standing
-  // position rather than just checking a model-space box.
+  // Reuse the solid cabin mesh for fittings, moving parts and sightlines.
   const timber=solid.merged();
+  // The front leaf has to clear both sills and the return of each
+  // jamb. Sample the actual moving mesh through the entire sweep.
+  {
+    const leaf=actors.door.stream.merged();
+    assert(leaf.length>0);
+    for(let j=0;j<=16;j++){
+      const a=j*doorSwing.open/16,m=turnAbout(doorHinge,a-doorRest);
+      const axis=doorAxis(a),[tx,tz]=doorTip(a,axis);
+      const tip=transformPoint(m,at(doorAxis(doorRest),norm([-.72,0,-.699]),doorSwing.length));
+      assert(hypot(tx-tip[0],tz-tip[2])<.0001,'Picking plane lost the door');
+      for(let i=0;i<leaf.length;i+=12){
+        const [x,y,z]=transformPoint(m,[leaf[i],leaf[i+1],leaf[i+2]]);
+        assert(y>.842&&y<3.115,'Front door clips sill or lintel');
+        if(z<-.39||hypot(x-doorHinge[0],z-doorHinge[2])<.023)continue;
+        assert(abs(x)<.576,'Front door clips jamb');
+        if(z>=.074&&z<=.112)assert(abs(x)<.531,'Leaf cuts through door stop');
+      }
+    }
+  }
+  // The enamel must end inside its bezel. The pendulum should clear
+  // the dial and follow the bob used by the anomaly director.
+  {
+    const [x,y,z]=clockFace;
+    let rim=0;
+    for(let i=0;i<timber.length;i+=12){
+      if(timber[i+11]!==PAPER||abs(timber[i]-x)>.001)continue;
+      const r=hypot(timber[i+1]-y,timber[i+2]-z);
+      if(r>.21)continue;
+      assert(r<.126,'Square backing protrudes beyond clock bezel');
+      if(r>.12)rim++;
+    }
+    assert(rim>=48,'Missing cabin clock dial');
+    const pendulum=actors.pendulum.stream.merged();
+    let bob=false;
+    for(let i=0;i<pendulum.length;i+=12){
+      assert(pendulum[i+1]<y-.14&&pendulum[i+1]>2.35,'Pendulum clips bezel or sill');
+      if(hypot(pendulum[i+1]-pendulumBob[1],pendulum[i+2]-pendulumBob[2])<.001)bob=true;
+    }
+    assert(bob,'Clock bob and observation target diverged');
+  }
   function clearRay(a,b,label,data=timber){
-    const ray=sub(b,a),z0=min(a[2],b[2]),z1=max(a[2],b[2]);
+    const ray=sub(b,a),z0=min(a[2],b[2]),z1=max(a[2],b[2]),y0=min(a[1],b[1]),y1=max(a[1],b[1]);
     for(let i=0;i<data.length;i+=36){
       if(max(data[i+2],data[i+14],data[i+26])<z0||min(data[i+2],data[i+14],data[i+26])>z1)continue;
+      if(max(data[i+1],data[i+13],data[i+25])<y0||min(data[i+1],data[i+13],data[i+25])>y1)continue;
       const p=j=>[data[i+j],data[i+j+1],data[i+j+2]];
       const origin=p(0),e=sub(p(12),origin),f=sub(p(24),origin);
       const h=cross(ray,f),det=dot(e,h);
@@ -68,10 +107,32 @@ function check(){
       if(t>0&&t<1)assert.fail(label+' obstructed at '+at(a,ray,t).join(', '));
     }
   }
+  // Test both ends and the centre of the door ornament against the
+  // actual header and projecting trim from three standing positions.
   for(const x of [-.28,0,.28]){
     const eye=[x,2.247,1.34];
     assert(standable(x,eye[2]));
     for(const u of [-.29,0,.29])clearRay(eye,[u,3.404,.275],'Door sign');
+  }
+  // Project through the centre and both sides of each grown eye toward
+  // the nearest trim. Use the same rotation and wall normal as eyeVS.
+  {
+    let marks;
+    const upload=Stream.prototype.upload;
+    try{
+      Stream.prototype.upload=function(){marks=this.merged()};
+      wallEyes(null,()=>{});
+    }finally{Stream.prototype.upload=upload}
+    assert.equal(marks.length,160*72);
+    for(let i=0;i<marks.length;i+=72){
+      const [x,y,z,u,,v,,,width,,tilt]=marks.subarray(i,i+11);
+      const along=[u,0,v],out=cross(along,Y);
+      for(const fraction of [-.34,0,.34]){
+        const d=width*fraction;
+        const target=at([x,y+d*sin(tilt),z],along,d*cos(tilt));
+        clearRay(at(target,out,.26),target,'Wall eye '+i/72);
+      }
+    }
   }
   // The full bezel must clear both flanking buttresses and the projecting
   // sanctuary lamp when seen from the path, including off-centre views.
@@ -111,6 +172,141 @@ function check(){
     }
   }
   let samples=0;
+  // Follow the visible side of each outside chimney up from the street.
+  // A gap between the breast, its shoulder and the stack used to leave
+  // the weaver's stonework hanging six centimetres clear of the base.
+  for(const house of villageHouses)for(const {side} of house.chimneys||[]){
+    if(!side)continue;
+    const spans=[],saved=batch;
+    try{
+      let tri=[];
+      batch={vertex(p,n){
+        tri.push([p,n]);
+        if(tri.length<3)return;
+        if(tri.every(([q,v])=>v[0]*side>.9999&&q[0]*side>house.w/2+.1)){
+          const ys=tri.map(([q])=>q[1]);
+          spans.push([min(...ys),max(...ys)]);
+        }
+        tri=[];
+      }};
+      aside(37,()=>villageChimneys(house,0));
+    }finally{batch=saved}
+    let h=0;
+    for(const [lo,hi] of spans.sort((a,b)=>a[0]-b[0])){
+      if(lo>h+.002)break;
+      h=max(h,hi);
+    }
+    assert(h>=villageRoofShape(house).R,house.name+' outside chimney has a gap at '+h);
+  }
+  // Even on the last step, the spindles must run from solid timber into
+  // the sloping grip. Sample the diagonal normals of the round shafts to
+  // recover their centre lines, ignoring the rectangular collars.
+  for(const house of villageHouses.filter(h=>h.open)){
+    const {name,F0,F1}=house;
+    const {stairX:x,stairTop:top,stairZ:[z0,z1],risers:n,going:g}=name==='hall'?villageHallPlan:villageCottagePlan;
+    const d=Math.sign(top-x),rise=(F1-F0)/n,foot=x-d*.04,pins=new Map(),saved=batch;
+    try{
+      batch={vertex(p,normal){
+        if(abs(normal[1])>.0001||abs(normal[0]*normal[2])<.01)return;
+        const [u,y,v]=at(p,normal,-.016),key=Math.round(u*1000);
+        const pin=pins.get(key)??{u,v,lo:y,hi:y};
+        pin.lo=min(pin.lo,y);pin.hi=max(pin.hi,y);pins.set(key,pin);
+      }};
+      aside(17,()=>villageStairs(x,d,z0,z1,F0,n,rise,g,villageWood.oak(),z1));
+    }finally{batch=saved}
+    assert.equal(pins.size,2*(n-1),name+' stair spindle count');
+    for(const {u,v,lo,hi} of pins.values()){
+      const tread=F0+(1+floor((u-x)*d/g))*rise;
+      const grip=mix(F0+1.02,F1+.9,(u-foot)/(top-foot));
+      assert(v>z0+.016&&v<z1-.016&&lo<=tread&&lo>tread-.036,name+' spindle off tread');
+      assert(abs(hi-grip)<.025,name+' spindle misses handrail');
+    }
+  }
+  // Follow the moored boat's real heel and trim. A loose floe in
+  // the hull used to show through the thwarts above a flooded bilge.
+  {
+    const {x,z}=farMere.mooring,L=farMere.level;
+    const moored=p=>p.x===x&&p.z===z;
+    const boat=far.kits.find(k=>k.places.some(moored));
+    assert(boat,'Missing boat at the jetty');
+    const r=boat.places.find(moored).rows,a=boat.lods[0].stream.merged();
+    let ice=0;
+    for(let i=0;i<a.length;i+=12)if(a[i+11]===ICE){
+      const y=a[i]*r[4]+a[i+1]*r[5]+a[i+2]*r[6]+r[7];
+      assert(y>L+.015,'Water showing through the bilge');
+      ice++;
+    }
+    assert(ice,'Missing bilge ice');
+    for(const c of far.tiles.cells.values()){
+      if(c.lo[0]>x+.3||c.hi[0]<x-.3||c.lo[2]>z+1.55||c.hi[2]<z-1.55)continue;
+      for(const d of [-1.45,-.73,0,.73,1.45])
+        clearRay([x,L+.101,z+d],[x,L+.003,z+d],'Ice inside the moored boat',c.stream.merged());
+    }
+  }
+  // The two abutment caps must stay under the deck, including at
+  // the centre of the track where the rails leave an unobstructed gap.
+  for(const x of [114,142]){
+    const z=farRail.lineZ(x),y=farRail.bed(x)+.06;
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<=x&&c.hi[0]>=x&&c.lo[2]<=z&&c.hi[2]>=z);
+    assert(cells.length);
+    for(const c of cells)clearRay([x,y+.135,z],[x,y+.003,z],'Trestle abutment',c.stream.merged());
+  }
+  // Walk every nosing in both directions. Check the real mesh as well as
+  // the collision ring so a misplaced handrail or lamp cannot span the stair.
+  {
+    const S=farSpire,F=S.floor,G=S.gallery;
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<S.x+2&&c.hi[0]>S.x-2&&
+      c.lo[2]<S.z+3&&c.hi[2]>S.z-6);
+    function shaftRay(a,b,name){
+      for(const c of cells)if(min(a[1],b[1])<=c.hi[1]&&max(a[1],b[1])>=c.lo[1])
+        clearRay(a,b,name,c.stream.merged());
+    }
+    for(const up of [true,false]){
+      let feet=up?F:G;
+      for(let i=0;i<S.steps*3;i++){
+        const j=up?i:S.steps*3-1-i;
+        const [x,,z]=spirePolar(.887,S.start+(j+.5)*120/S.perTurn,0);
+        assert(farStandable(x,z,feet),'Spire stair blocked');
+        feet=farFloorAt(x,z,feet);
+        assert(abs(feet-F-S.rise*(1+floor(j/3)))<.001,'Spire tread height');
+        if(up&&j%3===1)shaftRay([x,feet+.235,z],[x,feet+1.78,z],'Stair headroom');
+        samples++;
+      }
+    }
+    for(const k of [2,6])for(const s of [-.309,0,.309]){
+      const h=(k===2?F:G)+1.52;
+      shaftRay(spireFace(k,1.37,s,h),spireFace(k,2.81,s,h),'Spire passage');
+    }
+    const eye=spireFace(6,2.47,0,G+1.6);
+    shaftRay(eye,at(eye,farMoon,3.1),'Armillary sight line');
+  }
+  // Check the ceiling at the eave and ridge separately. A flat volume
+  // extending to ridge height darkened the snow above the little window.
+  {
+    const [x,z]=PW.shelter;
+    const roof=far.rooms.find(r=>x>r.lo[0]&&x<r.hi[0]&&z>r.lo[2]&&z<r.hi[2]);
+    const ceiling=d=>roof.hi[1]-abs(dot([x,z+d,1],roof.pitch));
+    const F=farFloorAt(x,z,1e3);
+    assert(abs(ceiling(0)-(F+3.01))<.005);
+    for(const side of [-1,1])assert(abs(ceiling(side*1.8)-(F+1.86))<.005);
+    for(const room of far.rooms)assert(room.pitch.length===3&&room.pitch.every(Number.isFinite));
+  }
+  // Sample the edge of the spring and confirm that the actual ice lip
+  // is exposed all around the pool, including on the bank by the pail.
+  {
+    const [x,z]=PW.spring,y=farGround(x,z);
+    let lip=0;
+    for(const c of far.tiles.cells.values()){
+      if(c.lo[0]>x+1||c.hi[0]<x-1||c.lo[2]>z+1||c.hi[2]<z-1)continue;
+      const a=c.stream.merged();
+      for(let j=0;j<a.length;j+=12){
+        if(a[j+11]!==ICE||hypot(a[j]-x,a[j+2]-z)>.94||a[j+1]-y>.41)continue;
+        assert(a[j+1]>farGround(a[j],a[j+2]),'Buried ice at spring');
+        lip++;
+      }
+    }
+    assert(lip>128,'Missing spring lip');
+  }
   doorSwing.angle=doorSwing.open;
   const inside=[[0,1.34],[0,-2.21],[1.2,-2.18],[1.22,-3.86],[.94,-4.19],[.25,-5.23]];
   for(let i=1;i<inside.length;i++)for(let k=0;k<=48;k++){

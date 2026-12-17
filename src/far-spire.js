@@ -144,14 +144,14 @@ function spireBuild(){
   aside(farSeed('spire/clock'),()=>spireDial(F));
   aside(farSeed('spire/arcade'),()=>spireArcade(F));
   aside(farSeed('spire/crescent'),()=>spireLunarPanel(F));
-  spireStair(F,G);
-  aside(farSeed('spire/missal'),()=>spireStairTrim(F,G));
+  spireStair(F,G,ops);
+  aside(farSeed('spire/missal'),()=>spireStairTrim(F,ops));
   spireGallery(F,G);
   aside(farSeed('spire/armillary'),()=>spireArmillary(G));
   spireCrown(F,G);
   spireRing();
   spireFallen(F,G);
-  spireLamps(F,G);
+  spireLamps(F,G,ops);
   spireBounds(F,G);
 }
 
@@ -183,6 +183,13 @@ function spireOpenings(F,G){
 // from the tower's foot to the kerb, and on the floor inside.
 function spirePodium(F){
   const T=spireTone,cut=(a,s)=>clamp(s,-a*SPIRE_T,a*SPIRE_T);
+  // Mortar bed under the open joints, including the mitred corners.
+  // Narrow seams should never show a slice of the ground far below.
+  const centre=[farSpire.x,F-.074,farSpire.z];
+  for(let k=0;k<8;k++){
+    const end=s=>spireFace(k,4.95,4.95*SPIRE_T*s,F-.074);
+    spireTri(centre,end(-1),end(1),Y,T.core,SLATE);
+  }
   for(const [a,top] of [[5.8,F-.6],[5.4,F-.3],[5,F]])for(let k=0;k<8;k++){
     const L=a*SPIRE_T,inner=a-.9;
     for(let s=-L;s<L-.01;){
@@ -530,7 +537,7 @@ function spireLunarPanel(F){
   const point=(i,k)=>{
     const f=i*PI/s;
     return P(.183-.609*sin(f)*(k===1?.329:k===2?.877:1),
-      .499*cos(f),.126+(k===2?.085:0)*sin(f));
+      .499*cos(f),.114+(k===2?.097:0)*sin(f));
   };
   // A raised fold along the convex edge of the crescent.
   const strip=(a,b,c,col)=>{
@@ -552,7 +559,7 @@ function spireLunarPanel(F){
     const edge=([u,v])=>P(x+u,y+v,d);
     for(let i=0;i<8;i++)strip(p,edge(tips[i]),edge(tips[(i+1)%8]),col);
   };
-  star(.277,.044,.163,.266,.119,tint(0xdac197));
+  star(.277,.044,.163,.266,.114,tint(0xdac197));
   for(const side of [-1,1]){
     const x=.681*side;
     wire([P(x,-1.316,.029),P(x,.553,.029),P(.464*side,.825,.029),P(0,1.367,.029)],
@@ -616,7 +623,7 @@ function spireBand(y,a0,a1,icy){
 function spireIcicles(k,a,y,count,longest){
   const L=a*SPIRE_T*.9;
   for(let i=0;i<count;i++){
-    const s=rnd(-L,L),len=rnd(.08,longest)*rnd(.4,1),top=spireFace(k,a,s,y);
+    const s=rnd(-L,L),len=rnd(.08,longest)*rnd(.4,1),top=spireFace(k,a,s,y+.027);
     tube(top,at(top,[rnd(-.01,.01),-1,rnd(-.01,.01)],len),rnd(.012,.026),.002,spireTone.ice,ICE,5);
   }
 }
@@ -782,8 +789,13 @@ function spireFlyers(F){
 
 // Narrow bronze inlays rise along the stair. They follow the nosing
 // of individual treads so they still read correctly from above.
-function spireStairTrim(F,G){
+function spireStairTrim(F,ops){
   const S=farSpire,T=spireTone,brass=tint(0x9e7d4f);
+  for(let j=0;j<=S.steps;j+=S.perTurn){
+    const p=[S.x,F+S.rise*j,S.z];
+    lathe(p,[[.194,.009],[.228,.036],[.228,.074],[.206,.093],[.197,.176]],10,T.stone,SLATE);
+    lathe(p,[[.226,.048],[.231,.058],[.226,.067]],10,brass,BRASS);
+  }
   for(let j=0;j<S.steps;j++){
     const a=S.start+22.5*j,top=F+S.rise*(j+1);
     const P=(r,d)=>spirePolar(r,a+d,top+.004);
@@ -796,7 +808,7 @@ function spireStairTrim(F,G){
   }
   // Enclose the exposed slits of the stair in light bronze casements.
   // Set them back into the splay to leave the handrail clear.
-  for(const o of spireOpenings(F,G).filter(o=>o.slit)){
+  for(const o of ops.filter(o=>o.slit)){
     const P=(x,y)=>spireFace(o.k,1.555,x,o.y0+y);
     const tinting=o.y0>F+10?mul(brass,.8):brass;
     for(const side of [-1,1]){
@@ -804,8 +816,10 @@ function spireStairTrim(F,G){
       wire([P(x,-.244),P(x,.644),P(0,.981)],.015,T.iron,IRON,5);
       tube(P(x,.589),P(x,.691),.032,.032,tinting,BRASS,5,true);
       tube(P(0,.981),P(x,1.123),.011,.011,T.iron,IRON,4);
+      // Let the casement into the stone on both sides of the splay.
+      for(const h of [-.116,.642])tube(P(x,h),P(side*.282,h),.013,.015,T.iron,IRON,4);
     }
-    tube(P(0,.946),P(0,.851),.044,0,tinting,BRASS,6,true);
+    tube(P(0,.989),P(0,.851),.044,0,tinting,BRASS,6,true);
   }
   // A forgotten missal on the stone bench. The gilt clasps, folded
   // ribbon and wax stubs are lit by the existing lobby lantern.
@@ -915,9 +929,9 @@ function spireOpening(o,F,G){
   if(o.door&&o.y0<G){
     // The threshold, worn hollow, and the pintles the door hung on, one strap still on.
     block(P(2.05,s,F+.01),mul(u,w+.1),mul(Y,.04),mul(n,1.18),mul(T.stone,.75),SLATE);
-    for(const y of [F+.35,F+1.45])tube(P(2.2,x0+.02,y),P(2.2,x0-.05,y),.02,.02,T.iron,IRON,5);
-    beam(P(2.22,x0+.03,F+1.42),P(2.22,x0+.32,F+.98),.05,.012,T.iron,IRON);
+    skip(6);
   }
+  if(o.door)aside(farSeed('spire/reveal'+k),()=>spirePassage(o,ao,ai,F));
   if(o.door&&o.y0>=G)aside(farSeed('spire/threshold'),()=>{
     // Bridge the reveal between the end of the landing and the outside slab.
     block(P(1.71,s,G-.1),mul(u,w+.06),mul(Y,.218),mul(n,.47),mul(T.stone,.82),SLATE);
@@ -928,6 +942,18 @@ function spireOpening(o,F,G){
       // Forged tracery above two long diamonds in the moonlit lancets.
       const point=(x,y)=>P(1.72,s+x,o.ys+y),brass=tint(0x947044);
       for(const side of [-1,1]){
+        // The cutters leave the full arch width down to the sill.
+        // Fill that chase with dressed jambs instead of a stripe of core.
+        const lip=side*(w/2+.057);
+        for(let j=0;j<5;j++){
+          const a=mix(o.y0,o.ys,j/5),b=mix(o.y0,o.ys,(j+1)/5);
+          block(P(ao+.018,s+side*(w/2+.15),(a+b)/2),mul(u,.292),mul(Y,b-a-.009),
+            mul(n,.097),mul(T.stone,j%2?.82:.97),SLATE);
+        }
+        tube(P(ao+.067,s+lip,o.y0),P(ao+.067,s+lip,o.ys),.042,.042,T.stone,SLATE,7);
+        for(const h of [o.y0+.037,o.ys-.04]){
+          block(P(ao+.049,s+side*(w/2+.127),h),mul(u,.263),mul(Y,.078),mul(n,.147),T.stone,SLATE);
+        }
         const x=side*.11;
         for(const h of [-1.03,-.33])wire([point(0,h-.35),point(x,h),point(0,h+.35)],.01,T.iron,IRON,4);
         wire([point(x,-.14),point(side*.22,0),point(x,.15),point(0,.22)],.013,T.iron,IRON,4);
@@ -940,10 +966,58 @@ function spireOpening(o,F,G){
   if(!o.door)block(P(ao+.07,s,o.y0-.06),mul(u,w+.16),mul(Y,.12),mul(n,.2),mul(T.stone,.9),SLATE);
 }
 
+// Return the ashlar through the thickness of each pointed doorway.
+// Each bed meets the arch above, with the dark core left in the joints.
+function spirePassage(o,ao,ai,F){
+  const {k,w,ys,y0}=o,T=spireTone,u=spireU(k),n=spireN(k),P=(a,x,y)=>spireFace(k,a,x,y);
+  const bronze=tint(0x947042),rows=6;
+  for(const sign of [-1,1]){
+    const x=sign*w/2;
+    for(let j=0;j<rows;j++){
+      const low=mix(y0,ys,j/rows),high=mix(y0,ys,(j+1)/rows);
+      const cut=mix(ai,ao,j%2?.38:.62);
+      for(const [a,b] of [[ai,cut],[cut,ao]]){
+        const width=rnd(.029,.039);
+        block(P((a+b)/2,x,(low+high)/2),mul(n,b-a-.009),mul(Y,high-low-.011),mul(u,width),
+          mul(T.stone,rnd(.73,1)),SLATE);
+      }
+    }
+    // The springing stones sit on a projecting impost, followed by
+    // shallow vault blocks on the same two centres as the outer arch.
+    block(P((ai+ao)/2,x,ys-.057),mul(n,ao-ai+.06),mul(Y,.099),mul(u,.096),T.stone,SLATE);
+    const arc=(a,f)=>P(a,sign*((w-.018)*cos(f)-w/2),ys+(w-.018)*sin(f));
+    const angle=Math.acos(.5*w/(w-.018))/9;
+    for(let i=0;i<9;i++){
+      const a=(i+.026)*angle,b=(i+.974)*angle;
+      const p=[arc(ai,a),arc(ao,a),arc(ao,b),arc(ai,b)];
+      const back=norm([sign*u[0]*cos((a+b)*.5),sin((a+b)*.5),sign*u[2]*cos((a+b)*.5)]);
+      spireSlab(p.map(q=>at(q,back,.028)),mul(back,-1),.028,mul(T.stone,rnd(.68,.91)));
+    }
+  }
+  if(y0!==F)return;
+  // The remaining door strap hangs from a rolled eye in the upper
+  // pintle. Keep the entire forging within a hand's breadth of the jamb.
+  const H=(h,a=0,d=.039)=>P(2.159+a,-w/2+d,F+h);
+  for(const h of [.35,1.45]){
+    block(H(h,0,.018),mul(Y,.181),mul(n,.123),mul(u,.027),T.iron,IRON);
+    tube(H(h,0,.021),H(h,0,.093),.029,.024,T.iron,IRON,7,true);
+    for(const s of [-1,1])tube(H(h+s*.062,0,.029),H(h+s*.062,0,.042),.012,.008,bronze,BRASS,6,true);
+    tube(H(h-.046,0,.083),H(h+.063,0,.083),.017,.016,bronze,BRASS,7,true);
+  }
+  tube(H(1.408,-.047,.083),H(1.408,.047,.083),.029,.029,T.iron,IRON,7,true);
+  const p=H(1.405,0,.083),q=H(.973,-.054,.053);
+  beam(p,q,.018,.059,T.iron,IRON,u);
+  for(const t of [.144,.54,.894]){
+    const r=lerp(p,q,t);
+    tube(r,at(r,u,.017),.014,.01,bronze,BRASS,6,true);
+  }
+  tube(q,at(q,Y,-.093),.039,.004,T.iron,IRON,4,true);
+}
+
 // ---- The stair: monolithic steps from the newel to the wall, the lowest eleven solid to
 // the floor, the rest with a soffit stepped below; a drum of newel to each step, an iron
 // handrail on brackets along the wall, and the landing at the top.
-function spireStair(F,G){
+function spireStair(F,G,ops){
   const S=farSpire,T=spireTone,st=S.start,P=spirePolar;
   for(let j=0;j<S.steps;j++){
     const a0=st+22.5*j,a1=a0+22.5,top=F+S.rise*(j+1),bot=j<=10?F:top-.3;
@@ -974,10 +1048,25 @@ function spireStair(F,G){
     // A thin brass ferrule at each full turn, catching the light of the niches.
     for(let i=0;i<rail.length-1;i+=32)tube(rail[i],lerp(rail[i],rail[i+1],.22),.032,.032,trim,BRASS,6,true);
   });
+  // Bolt to solid masonry. A bracket on a face centre would stand
+  // unsupported across every single window on the climb.
   for(let deg=Math.ceil((st+8)/45)*45;deg<=end;deg+=45){
-    const p=railAt(deg);
-    tube(p,P(spireReach(1.5,deg),deg,p[1]),.014,.014,T.iron,IRON,4);
+    const k=deg/45%8,y=railAt(deg)[1];
+    const slit=ops.some(o=>o.k===k&&o.slit&&y>o.y0i-.16&&y<o.y1i+.16);
+    const p=railAt(deg+(slit?16:0)),off=slit?.403:0;
+    const base=spireFace(k,1.501,off,p[1]-.063);
+    tube(p,base,.016,.02,T.iron,IRON,5);
+    aside(farSeed('spire/foot'+deg),()=>{
+      const plate=at(base,spireN(k),-.059);
+      tube(base,plate,.058,.043,T.iron,IRON,6,true);
+      tube(plate,at(plate,spireN(k),-.014),.024,.016,tint(0x956e40),BRASS,5,true);
+    });
   }
+  // Return the handrail into the masonry just before the gallery.
+  aside(farSeed('spire/return'),()=>{
+    const tip=rail.at(-1);
+    wire([tip,at(tip,Y,-.068),P(1.524,end,tip[1]-.099)],.022,T.iron,IRON,5);
+  });
   // The landing at the gallery: one slab from the last step round to the railing.
   const ring=[225,247.5,270,292.5,315].map(d=>P(spireReach(1.52,d),d,G));
   const inner=[P(.16,225,G),P(.16,315,G)],col=mul(T.stone,.85);
@@ -1011,6 +1100,10 @@ function spireGallery(F,G){
       block(at(at(base,vdir,rv+out/2-.1),Y,(y0+y1)/2),mul(vdir,out+.2),mul(Y,y1-y0-.012),mul(vt,.34),mul(T.stone,rnd(.7,1)),SLATE);
     // The slab: three stones to a face from the lantern's foot out over the corbels.
     const LS=3.35*SPIRE_T;
+    // Bed the flags on the corbels. Keep daylight out of the vertical
+    // joints without filling any of the broken parapet bays.
+    const bed=(a,side)=>spireFace(k,a,side*a*SPIRE_T,G-.067);
+    face(bed(1.9,-1),bed(1.9,1),bed(3.34,1),bed(3.34,-1),Y,T.core,SLATE,2.74,1.44);
     for(let i=0;i<3;i++){
       const p=-LS+2*LS*i/3+.006,q=-LS+2*LS*(i+1)/3-.006;
       spirePrism([spireFace(k,1.9,cut(1.9,p),G),spireFace(k,1.9,cut(1.9,q),G),spireFace(k,3.35,cut(3.35,q),G),spireFace(k,3.35,cut(3.35,p),G)],
@@ -1028,12 +1121,26 @@ function spireGallery(F,G){
       let h=.65;
       if(gone(s))h=rnd(.08,.28);
       const c=spireFace(k,3.25,cut(3.25,s),G+.2+h/2);
-      block(c,mul(spireU(k),wd),mul(Y,h),mul(spireN(k),.16),mul(T.stone,rnd(.75,1)),SLATE);
+      const col=mul(T.stone,rnd(.75,1));
+      // Adjacent faces share one octagonal pier, instead of two
+      // intersecting square posts at the same corner.
+      if(!edge)block(c,mul(spireU(k),wd),mul(Y,h),mul(spireN(k),.16),col,SLATE);
+      else if(i===0)skip(2);
+      else tube(at(c,Y,-h/2-.025),at(c,Y,1.02-.2-h/2),.139,.116,col,SLATE,8);
+      if(gone(s))aside(farSeed('spire/stub'+i),()=>{
+        const p=(a,b,dy)=>at(at(at(c,spireU(k),a*.045),spireN(k),b*.08),Y,h/2+dy);
+        const edge=[p(-1,-1,.037),p(1,-1,.013),p(1,1,.045),p(-1,1,.079)],tip=p(-.34,.18,.094);
+        for(let j=0;j<4;j++){
+          const a=edge[j],b=edge[(j+1)%4],low=q=>at(q,Y,c[1]+h/2-.004-q[1]);
+          spireQuad(low(a),low(b),b,a,col,SLATE,c,true);
+          spireTri(a,b,tip,norm(cross(sub(b,a),sub(tip,a))),mul(col,1.4),SLATE);
+        }
+      });
       // A pointed head over each bay.
-      if(i<posts&&!gone(s+LP/posts)){
+      if(i<posts&&!gone(s)&&!gone(s+2*LP/posts)){
         const m=s+LP/posts,half=LP/posts-.045,yh=G+.85;
         for(const sd of [-1,1])spireStone(spireFace(k,3.25,m+sd*half,yh-.14),spireFace(k,3.25,m,yh-.01),.07,.14,spireN(k),mul(T.stone,.85));
-      }
+      }else if(i<posts&&!gone(s+LP/posts))skip(4);
     }
     for(let i=0;i<4;i++){
       const p=-LP*1.05+2.1*LP*i/4,q=-LP*1.05+2.1*LP*(i+1)/4;
@@ -1042,19 +1149,17 @@ function spireGallery(F,G){
         spireFace(k,3.42,cut(3.42,q-.005),G+1.0),spireFace(k,3.42,cut(3.42,p+.005),G+1.0)],.18,mul(T.stone,rnd(.78,1.05)));
     }
     // A pinnacle at the corner, two of them broken off.
-    const pc=at(at(base,vdir,3.3/cos(PI/8)-.12),Y,G+1.03),stub=[3,6].includes(k);
-    block(at(pc,Y,.16),mul(vdir,.3),mul(Y,.32),mul(vt,.3),mul(T.stone,.9),SLATE);
+    const pc=at(at(base,vdir,3.25/cos(PI/8)),Y,G+1.03),stub=[3,6].includes(k);
+    block(at(pc,Y,.136),mul(vdir,.3),mul(Y,.332),mul(vt,.3),mul(T.stone,.9),SLATE);
+    lathe(pc,[[.122,-.263],[.181,-.205],[.209,-.147],[.209,-.044],[.233,-.014],[.233,.03],[.131,.071]],8,T.stone,SLATE);
     if(stub){
       // Keep the old rubble's draws so the icicles below stay put.
       skip(13);
       aside(farSeed('spire/pin'+k),()=>spirePinSocket(pc,vdir,vt));
       continue;
     }
-    const lean=k===7?[.1,0,.06]:[0,0,0],top=add(at(pc,Y,.85),lean);
-    beam(at(pc,Y,.32),top,.22,.22,mul(T.stone,.92),SLATE);
-    lathe(top,[[.17,0],[.13,.08],[0,.62]],4,mul(T.stone,.95),SLATE);
-    for(let i=0;i<4;i++){const f=i*PI/2+PI/4;lump(add(top,[cos(f)*.11,.28,sin(f)*.11]),[.05,.04,.05],mul(T.stone,.9),SLATE,5,3,.2)}
-    lump(at(top,Y,.66),[.06,.06,.06],mul(T.stone,.9),SLATE,6,3,.1);
+    skip(59); // Preserve the sequence of broken bays and hanging ice.
+    aside(farSeed('spire/spike'+k),()=>spirePinnacle(pc,vdir,vt,k===7));
   }
   // The cornice over the lantern, with dentils under it.
   for(let k=0;k<8;k++){
@@ -1070,10 +1175,45 @@ function spireGallery(F,G){
   const hang=P(.95,340,G+2.48);
   spireBell(at(hang,Y,-.55));
   tube(at(hang,Y,-.05),at(hang,Y,.13),.05,.05,T.iron,IRON,6);
+  // A forged saddle follows the headstock. Tie its cheeks through
+  // the timber and let the crown of the bell into a bronze socket.
+  aside(farSeed('spire/headstock'),()=>{
+    const u=dir(340*PI/180),v=cross(Y,u),bronze=tint(0x9e7d4f);
+    const q=(x,y,z)=>at(at(at(hang,u,x),v,z),Y,y);
+    lathe(hang,[[.068,-.019],[.089,-.01],[.084,.009],[.056,.024],[.05,.051]],10,bronze,BRASS);
+    for(const s of [-1,1]){
+      block(q(0,.121,s*.104),mul(u,.133),mul(Y,.173),mul(v,.018),T.iron,IRON);
+      beam(q(0,.046,s*.104),q(0,.026,s*.039),.018,.133,T.iron,IRON);
+      for(const y of [.087,.161])tube(q(0,y,s*.1),q(0,y,s*.126),.027,.018,bronze,BRASS,7,true);
+    }
+    block(q(0,.205,0),mul(u,.134),mul(Y,.018),mul(v,.227),T.iron,IRON);
+    // A binding around the rope just below the clapper.
+    lathe(at(hang,Y,-.728),[[.013,0],[.024,.008],[.023,.062],[.013,.072]],7,bronze,BRASS);
+  });
   tube(at(hang,Y,-.015),at(hang,Y,-.54),.014,.018,T.iron,IRON,5);
   lump(at(hang,Y,-.58),[.061,.072,.061],T.iron,IRON,6,3,.05);
   wire([at(hang,Y,-.61),add(hang,[.02,-1.2,.01]),add(hang,[-.03,-1.9,.04]),add(hang,[.01,-2.22,.02])],.014,T.rope,CLOTH,4);
   for(let i=0;i<5;i++){const e=add(hang,[.01,-2.22,.02]);tube(e,add(e,[rnd(-.06,.06),-rnd(.08,.16),rnd(-.06,.06)]),.004,.001,T.rope,CLOTH,3)}
+}
+
+// Both the good and broken corners carry the same square plinth.
+// Above the ledge a battered octagonal shaft steps into a lead cap.
+// Keep the leaning shaft seated inside both collars.
+function spirePinnacle(o,u,v,lean){
+  const T=spireTone,pale=mul(T.stone,1.24),brass=tint(0x91704c);
+  const base=at(o,Y,.322),head=add(at(o,Y,.846),lean?[.1,0,.06]:[0,0,0]);
+  for(const [y,h,w,col] of [[.264,.048,.334,T.stone],[.31,.056,.361,pale]]){
+    block(at(o,Y,y),mul(u,w),mul(Y,h),mul(v,w),col,SLATE);
+  }
+  lathe(base,[[.173,0],[.136,.074],[.137,.107],[.105,.137]],8,T.stone,SLATE);
+  tube(base,head,.13,.101,T.stone,SLATE,8,false,PI/8);
+  lathe(head,[[.096,-.112],[.141,-.065],[.149,-.019],[.186,-.001],[.186,.043],
+    [.137,.089],[.104,.128],[.029,.548],[0,.613]],8,T.stone,SLATE);
+  for(const axis of [u,v])for(const s of [-1,1]){
+    const p=at(at(head,axis,.068*s),Y,.219);
+    tube(p,at(at(p,Y,.104),axis,.061*s),.045,.018,pale,SLATE,5,true);
+  }
+  lathe(at(head,Y,.514),[[.032,0],[.052,.041],[.033,.081],[.062,.129],[.041,.181],[0,.237]],7,brass,BRASS);
 }
 
 // Above the gallery these two fractures are at eye level. The shank
@@ -1238,7 +1378,7 @@ function spireCrown(F,G){
       pts.push(add(p,mul(bow,sin(PI*t))));
     }
     for(let i=0;i<count;i++){
-      const w=mix(w0,w1,i/count),a=lerp(pts[i],pts[i+1],.012),b=lerp(pts[i],pts[i+1],.988);
+      const w=mix(w0,w1,i/count),a=lerp(pts[i],pts[i+1],-.014),b=lerp(pts[i],pts[i+1],1.014);
       const shift=[rnd(-.025,.025),0,rnd(-.025,.025)];
       beam(add(a,shift),add(b,shift),w,w*.9,spireStain(mul(T.stone,rnd(.7,1)),a),SLATE);
       if(i%2===1&&i<count-1)lump(add(pts[i],mul(norm(bow),w*.6)),[.09,.07,.09],mul(T.stone,.9),SLATE,6,3,.2);
@@ -1251,7 +1391,7 @@ function spireCrown(F,G){
   // The springing of the arch between them, broken a little short of the middle, and an
   // iron rod bent down from it.
   const from=left[8],span=[from,add(from,[.5,.42,-.02]),add(from,[.95,.62,-.04]),add(from,[1.18,.66,-.05])];
-  for(let i=1;i<span.length;i++)beam(lerp(span[i-1],span[i],.03),lerp(span[i-1],span[i],.97),.38-.05*i,.35-.05*i,mul(T.stone,rnd(.75,.95)),SLATE);
+  for(let i=1;i<span.length;i++)beam(span[i-1],span[i],.38-.05*i,.35-.05*i,mul(T.stone,rnd(.75,.95)),SLATE);
   wire([span[3],add(span[3],[.15,.1,0]),add(span[3],[.3,-.35,.05]),add(span[3],[.22,-.95,.1])],.02,T.iron,IRON,4);
 }
 
@@ -1327,7 +1467,10 @@ function spireRing(){
           lump(at(p,Y,-.009),[.07,.02,.07],mul(sh.col,.45),ROCK,7,2,.05);
         }
         const cup=at(lerp(crown.mid,crown.rim[0],.4),Y,-.009);
-        lathe(cup,[[0,0],[.07,0],[.09,.08],[.08,.09]],9,T.iron,IRON);
+        lathe(cup,[[0,-.022],[.079,-.022],[.078,.013],[.054,.023],[.09,.08],
+          [.08,.09],[.07,.087],[.063,.063],[0,.063]],10,T.iron,IRON);
+        lathe(cup,[[.088,.076],[.094,.079],[.091,.086],[.08,.088]],10,tint(0xac905a),BRASS);
+        lathe(cup,[[.013,.06],[.008,.089],[0,.091]],6,T.wood,CHAR);
         lump(at(cup,Y,.11),[.035,.06,.035],T.flame,LAMP,6,3,.1);
         farLight(at(cup,Y,.2),[.5,.8,1.25],3.6);
       } else farPillar(x,z,max(W,D)*.85,g-1,g+H);
@@ -1497,7 +1640,7 @@ function spireFallen(F,G){
     if(abs(((deg-90+540)%360)-180)<18)continue;
     const a=rnd(3.7,4.7),p=P(spireReach(a,deg),deg,F+.06);
     if(rnd()<.55)chunk(p,[rnd(.2,.55),rnd(.15,.3),rnd(.2,.4)],mul(T.stone,rnd(.55,.95)));
-    else lump(p,[rnd(.05,.16),rnd(.03,.08),rnd(.05,.14)],mul(T.stone,rnd(.5,.9)),SLATE,5,3,.28);
+    else lump(at(p,Y,-.038),[rnd(.05,.16),rnd(.03,.08),rnd(.05,.14)],mul(T.stone,rnd(.5,.9)),SLATE,5,3,.28);
   }
   // Down round the podium's foot, thicker under the gallery's fallen stretch (west).
   for(let i=0;i<46;i++){
@@ -1516,18 +1659,29 @@ function spireFallen(F,G){
   }
   // A pinnacle, fallen from the parapet's corner and broken in two.
   {
-    const p=P(9.6,203,0);p[1]=farGround(p[0],p[2])+.12;
+    const p=P(9.6,203,0);p[1]=farGround(p[0],p[2])+.095;
     const d=dir(rnd(0,TAU));
-    beam(p,at(p,d,.75),.22,.22,mul(T.stone,.85),SLATE);
-    const q=at(at(p,d,1.05),Y,.02);
-    lathe(q,[[.17,0],[.13,.08],[0,.62]],4,mul(T.stone,.85),SLATE);
+    const grounded=(s,h)=>{
+      const q=at(p,d,s);q[1]=farGround(q[0],q[2])+h;return q;
+    };
+    beam(p,grounded(.75,.088),.22,.22,mul(T.stone,.85),SLATE);
+    aside(farSeed('spire/down'),()=>{
+      // The head snapped off and lies on its side. Its point and
+      // the broad shoulder both bed into the slope.
+      const a=grounded(.976,.128),b=grounded(1.594,-.009);
+      const cut=t=>lerp(a,b,t);
+      tube(a,cut(.184),.168,.143,T.stone,SLATE,8,true);
+      tube(cut(.18),b,.137,.027,mul(T.stone,.85),SLATE,8,true);
+      tube(cut(.099),cut(.144),.184,.183,mul(T.stone,1.2),SLATE,8,true);
+      tube(grounded(.694,.091),grounded(.824,.112),.026,.013,T.iron,IRON,6,true);
+    });
     farPillar(p[0]+d[0]*.5,p[2]+d[2]*.5,.55,p[1]-1,p[1]+.3);
   }
   // A length of one of the crown's prongs, nose down in the ground east of the podium.
   {
     const p=P(10.4,14,0);p[1]=farGround(p[0],p[2]);
     const up=norm([.35,1,.18]);
-    for(let i=0;i<3;i++){const a=at(at(p,up,-.4+i*.62),[0,0,1],0),b=at(a,up,.6);beam(a,b,.42-i*.04,.38-i*.04,spireStain(mul(T.stone,rnd(.7,.95)),a),SLATE)}
+    for(let i=0;i<3;i++){const a=at(p,up,-.4+i*.62),b=at(a,up,.628);beam(a,b,.42-i*.04,.38-i*.04,spireStain(mul(T.stone,rnd(.7,.95)),a),SLATE)}
     lump(at(p,Y,.05),[.7,.2,.6],mul(T.core,1.5),SOIL,8,3,.25);
     farPillar(p[0],p[2],.55);
   }
@@ -1545,6 +1699,14 @@ function spireFallen(F,G){
       const a=at(at(low,t,o),n,.075),b=at(at(high,t,o),n,.075);
       beam(lerp(a,b,.04),lerp(a,b,.96),.05,.1,mul(T.wood,.8),CHAR,n);
       beam(at(lerp(a,b,.06),n,.031),at(lerp(a,b,.9),n,.031),.012,.07,T.iron,IRON,n);
+      aside(farSeed('spire/hinge'+o),()=>{
+        for(const f of [.1,.288,.62,.862]){
+          const bolt=at(lerp(a,b,f),n,.034);
+          tube(bolt,at(bolt,n,.022),.016,.01,T.bronze,BRASS,6,true);
+        }
+        const eye=at(lerp(a,b,.057),n,.042);
+        tube(at(eye,t,-.046),at(eye,t,.046),.031,.031,T.iron,IRON,7,true);
+      });
     }
     // One board split away and lying apart.
     const loose=at(P(7.6,deg+9,0),Y,0);loose[1]=farGround(loose[0],loose[2])+.03;
@@ -1567,17 +1729,27 @@ function spireFallen(F,G){
 
 // ---- Light: a cold lantern hung out over the north parapet, toward the ruin; a lamp at
 // the stair's foot and one in each niche up the stair.
-function spireLamps(F,G){
+function spireLampBody(p,size){
+  const T=spireTone,brass=tint(0xb09661),h=t=>at(p,Y,t*size);
+  const profile=(rows,col,m)=>lathe(p,rows.map(([r,y])=>[r*size,y*size]),6,col,m);
+  profile([[0,-1.34],[.21,-1.09],[.134,-1.009],[.673,-.837],[.683,-.734],[.445,-.71]],T.iron,IRON);
+  profile([[.47,-.761],[.583,.698]],T.glass,LAMP);
+  for(let i=0;i<6;i++){
+    const d=dir(i*TAU/6);
+    tube(at(h(-.763),d,size*.484),at(h(.702),d,size*.594),size*.062,size*.076,T.iron,IRON,4);
+  }
+  profile([[.583,.63],[.81,.664],[.774,.757],[.551,.81],[.19,1.113],[.152,1.229],[0,1.261]],T.iron,IRON);
+  for(const y of [-.53,.484]){
+    const r=.553+.078*y;
+    profile([[r-.038,y-.04],[r,y-.04],[r+.006,y+.037],[r-.029,y+.037]],brass,BRASS);
+  }
+  profile([[.676,-.848],[.696,-.79]],brass,BRASS);
+}
+
+function spireLamps(F,G,ops){
   const T=spireTone,lantern=(p,size)=>{
-    box(p[0],p[1]-size*.855,p[2],size*1.4,size*.13,size*1.4,T.iron,IRON);
-    box(p[0],p[1],p[2],size,size*1.6,size,T.glass,LAMP);
-    for(const [dx,dz] of [[-1,-1],[1,-1],[1,1],[-1,1]])box(p[0]+dx*size*.55,p[1],p[2]+dz*size*.55,size*.12,size*1.75,size*.12,T.iron,IRON);
-    tube(at(p,Y,size*.79),at(p,Y,size*1.13),size*1.02,.012,T.iron,IRON,4,true,PI/4);
-    aside(farSeed('spire/lantern'),()=>{
-      const brass=tint(0xa0885c);
-      for(const f of [-.48,.48])box(...at(p,Y,size*f),size*1.18,.008,size*1.18,brass,BRASS);
-      lathe(at(p,Y,-size*1.38),[[0,0],[.028,.028],[.016,.046],[size*.48,size*.48]],6,T.iron);
-    });
+    skip(14); // Old square lantern.
+    aside(farSeed('spire/lantern'),()=>spireLampBody(p,size));
   };
   // The gallery lantern: an iron post on the coping, an arm out, a short chain.
   const post=spireFace(2,3.26,0,G+1.03),arm=spireFace(2,3.86,0,G+1.95),lamp=spireFace(2,3.86,0,G+1.38);
@@ -1587,18 +1759,44 @@ function spireLamps(F,G){
   wire([arm,at(arm,Y,-.2),at(lamp,Y,.19)],.008,T.iron,IRON,4);
   lantern(lamp,.17);
   farLight(lamp,[2.5,3.25,4.4],9.5);
+  const brass=tint(0xab8150);
+  lathe(at(post,Y,-.041),[[.126,0],[.13,.044],[.068,.078],[.047,.199],[.026,.22]],8,T.iron);
+  lathe(at(post,Y,.916),[[.041,0],[.061,.049],[.032,.105],[.048,.136],[0,.262]],7,brass,BRASS);
   // The stair's foot, on the lobby wall.
   const foot=spireFace(1,1.3,0,F+1.75);
   tube(spireFace(1,1.52,0,F+1.95),at(foot,Y,.2),.015,.015,T.iron,IRON,4);
   aside(farSeed('spire/hook'),()=>tube(at(foot,Y,.2),at(foot,Y,.11),.01,.01,T.iron,IRON,4));
   lantern(foot,.1);
   farLight(foot,[.95,1.25,1.7],5);
-  for(const o of spireOpenings(F,G).filter(o=>o.lamp)){
+  for(const o of ops.filter(o=>o.lamp)){
     const p=spireFace(o.k,1.62,0,o.y0+.14);
     lathe(at(p,Y,-.14),[[.058,0],[.061,.025],[.044,.035],[.07,.09],[.06,.13],[0,.13]],8,T.iron,IRON);
     lump(at(p,Y,.02),[.03,.07,.03],T.flame,LAMP,6,3,.1);
     farLight(at(p,Y,.1),[.7,.95,1.35],4.3);
   }
+  // Stagger the wall brackets between the slits and existing niches.
+  // Short pools of light pick out the nosings, leaving the exterior dark.
+  aside(farSeed('spire/watchlights'),()=>{
+    const S=farSpire;
+    for(const step of [14,28,54,68,94,108]){
+      const k=Math.round((S.start+22.5*(step+1))/45)%8;
+      const top=F+S.rise*(step+1),Q=(d,y)=>spireFace(k,d,0,top+y);
+      const p=Q(1.237,1.737);
+      tube(Q(1.514,1.764),Q(1.437,1.764),.099,.085,T.iron,IRON,8,true);
+      tube(Q(1.452,1.764),Q(1.413,1.764),.062,.036,brass,BRASS,7,true);
+      wire([Q(1.446,1.764),Q(1.351,1.906),Q(1.237,1.906),Q(1.237,1.835)],.014,T.iron,IRON,5);
+      spireLampBody(p,.092);
+      farLight(at(p,spireN(k),-.126),[.696,.878,1.23],4.22);
+    }
+    // The last bracket looks back onto the crack in the bell. Its
+    // stubby arm is fastened above the guard across the stairwell.
+    const p=spireFace(7,1.235,0,G+1.88),arm=at(p,Y,.175);
+    tube(spireFace(7,1.52,0,arm[1]),arm,.025,.018,T.iron,IRON,6);
+    tube(arm,at(p,Y,.109),.012,.012,brass,BRASS,6);
+    tube(spireFace(7,1.503,0,arm[1]),spireFace(7,1.432,0,arm[1]),.097,.055,T.iron,IRON,8,true);
+    spireLampBody(p,.112);
+    farLight(at(p,spireN(7),-.089),[.671,.469,.316],3.57);
+  });
 }
 
 // ---- Where one may stand and what is in the way.
