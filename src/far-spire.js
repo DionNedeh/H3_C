@@ -147,6 +147,7 @@ function spireBuild(){
   spireStair(F,G);
   aside(farSeed('spire/missal'),()=>spireStairTrim(F,G));
   spireGallery(F,G);
+  aside(farSeed('spire/armillary'),()=>spireArmillary(G));
   spireCrown(F,G);
   spireRing();
   spireFallen(F,G);
@@ -1020,10 +1021,15 @@ function spireGallery(F,G){
       spirePrism([spireFace(k,3.1,cut(3.1,p+.005),G+1.03),spireFace(k,3.1,cut(3.1,q-.005),G+1.03),
         spireFace(k,3.42,cut(3.42,q-.005),G+1.0),spireFace(k,3.42,cut(3.42,p+.005),G+1.0)],.18,mul(T.stone,rnd(.78,1.05)));
     }
-    // A pinnacle at the corner, three of them broken off.
+    // A pinnacle at the corner, two of them broken off.
     const pc=at(at(base,vdir,3.3/cos(PI/8)-.12),Y,G+1.03),stub=[3,6].includes(k);
     block(at(pc,Y,.16),mul(vdir,.3),mul(Y,.32),mul(vt,.3),mul(T.stone,.9),SLATE);
-    if(stub){lump(at(pc,Y,.42),[.14,.12,.14],mul(T.stone,.8),SLATE,6,3,.25);continue}
+    if(stub){
+      // Keep the old rubble's draws so the icicles below stay put.
+      skip(13);
+      aside(farSeed('spire/pin'+k),()=>spirePinSocket(pc,vdir,vt));
+      continue;
+    }
     const lean=k===7?[.1,0,.06]:[0,0,0],top=add(at(pc,Y,.85),lean);
     beam(at(pc,Y,.32),top,.22,.22,mul(T.stone,.92),SLATE);
     lathe(top,[[.17,0],[.13,.08],[0,.62]],4,mul(T.stone,.95),SLATE);
@@ -1048,6 +1054,88 @@ function spireGallery(F,G){
   lump(at(hang,Y,-.58),[.061,.072,.061],T.iron,IRON,6,3,.05);
   wire([at(hang,Y,-.61),add(hang,[.02,-1.2,.01]),add(hang,[-.03,-1.9,.04]),add(hang,[.01,-2.22,.02])],.014,T.rope,CLOTH,4);
   for(let i=0;i<5;i++){const e=add(hang,[.01,-2.22,.02]);tube(e,add(e,[rnd(-.06,.06),-rnd(.08,.16),rnd(-.06,.06)]),.004,.001,T.rope,CLOTH,3)}
+}
+
+// Above the gallery these two fractures are at eye level. The shank
+// of each old pinnacle ends in a ragged edge round a bent iron fixing.
+function spirePinSocket(o,u,v){
+  const stone=tint(0x6c6760),cut=tint(0x9b9483),iron=tint(0x634339);
+  const p=(x,y,z)=>at(at(at(o,u,x),Y,y),v,z);
+  for(const [y,h,w,c] of [[.26,.043,.343,stone],[.319,.073,.366,cut],[.365,.029,.302,stone]]){
+    block(p(0,y,0),mul(u,w),mul(Y,h),mul(v,w),c,SLATE);
+  }
+  const corners=[[-1,-.74],[-.74,-1],[.08,-1],[.74,-1],[1,-.74],[1,.159],
+    [1,.74],[.74,1],[-.24,1],[-.74,1],[-1,.74],[-1,-.217]];
+  const edge=corners.map(([x,z])=>p(.126*x,rnd(.419,.541)+x*.026,.126*z));
+  const centre=p(0,.411,0);
+  for(let i=0;i<edge.length;i++){
+    const a=edge[i],b=edge[(i+1)%edge.length];
+    const side=norm(cross(Y,sub(b,a)));
+    const foot=q=>at(q,Y,o[1]+.374-q[1]);
+    face(foot(a),foot(b),b,a,side,stone,SLATE,hypot(...sub(a,b)),.12);
+    const n=norm(cross(sub(b,centre),sub(a,centre)));
+    spireTri(centre,b,a,n,mul(cut,rnd(.68,1.04)),SLATE);
+  }
+  const pin=p(.012,.542,.021),tip=p(-.068,.593,.022);
+  tube(p(.014,.388,.027),pin,.017,.014,iron,IRON,6);
+  tube(pin,tip,.014,.012,iron,IRON,6,true);
+  for(const s of [-1,1]){
+    tube(p(.017,.178,s*.146),p(.017,.178,s*.177),.046,.039,iron,IRON,7,true);
+  }
+}
+
+// A bronze armillary, fixed to the outer face of the coping across from
+// the landing. Looking through its clear centre from the middle of the
+// gallery lines it up with the eye in the sky. The sight line comes from
+// the same direction as the moon itself, without a second sky or sprite.
+function spireArmillary(G){
+  const brass=tint(0xc79a5e),iron=tint(0x373334),verdigris=tint(0x5c7262);
+  const N=farMoon,U=norm(cross(N,Y)),V=norm(cross(U,N));
+  const mid=at(spireFace(6,2.47,0,G+1.6),N,1.37);
+  const point=(x,y,d=0)=>at(at(at(mid,U,x),V,y),N,d);
+  const radius=.418;
+  const ring=(r,tilt,turn,thick,colour,k=28)=>{
+    const a=at(mul(U,cos(turn)),V,sin(turn));
+    const b=at(mul(cross(a,N),cos(tilt)),N,sin(tilt));
+    const path=[];
+    for(let i=0;i<=k;i++){
+      const t=i*TAU/k;
+      path.push(at(at(mid,a,r*cos(t)),b,r*sin(t)));
+    }
+    wire(path,thick,colour,BRASS,4);
+    if(tilt)for(const s of [-1,1]){
+      const p=at(mid,a,r*s);
+      tube(p,at(mid,a,.442*s),.016,.021,brass,BRASS,6,true);
+    }
+  };
+  // Both oblique rings leave the pupil unobstructed.
+  ring(radius,0,0,.021,brass);
+  ring(.382,.987,.382,.015,verdigris,24);
+  ring(.355,-1.079,-1.189,.013,brass,24);
+  for(let j=0;j<24;j++){
+    const a=j*PI/12,mark=(r,d)=>point(cos(a)*r,sin(a)*r,d);
+    const long=j%3===0;
+    tube(mark(radius+.013,0),mark(long?.348:.382,0),long?.014:.009,.004,brass,BRASS,5);
+    if(long){
+      tube(mark(radius,-.041),mark(radius,.039),.023,.025,iron,IRON,6,true);
+      tube(mark(radius,-.043),mark(radius,-.051),.019,.014,[.081,.24,.281],LAMP,6,true);
+    }
+  }
+  // Saddle let into the real slope of the parapet. Its two stays meet
+  // the ring below the equator, clear of the walkway and far from the
+  // viewing point. Rivets follow the slope rather than floating on it.
+  for(const s of [-1,1]){
+    const x=mid[0]-farSpire.x+s*.292;
+    const q=(a,h=0)=>spireFace(6,a,x,G+1.03-.03*(a-3.1)/.32+h);
+    const end=point(s*.292,-.299);
+    beam(q(3.106,.018),q(3.747,.018),.066,.123,iron,IRON);
+    beam(q(3.348,-.364),q(3.747,.018),.051,.088,iron,IRON);
+    beam(q(3.745,.024),end,.059,.067,verdigris,BRASS);
+    wire([q(3.424,.036),lerp(q(3.554,.199),end,.137),end],.021,brass,BRASS,5);
+    for(const a of [3.161,3.372]){
+      tube(q(a,.043),q(a,.082),.035,.024,brass,BRASS,6,true);
+    }
+  }
 }
 
 // A hollow casting, split on the side facing the stair. The seam wanders
@@ -1440,7 +1528,11 @@ function spireFallen(F,G){
     }
     // One board split away and lying apart.
     const loose=at(P(7.6,deg+9,0),Y,0);loose[1]=farGround(loose[0],loose[2])+.03;
-    block(loose,mul(dir(rnd(0,TAU)),1.3),[0,.05,0],mul(dir(rnd(0,TAU)),.18),mul(T.wood,.7),CHAR);
+    const axis=dir(rnd(0,TAU));
+    const a=at(loose,axis,-.65),b=at(loose,axis,.65);
+    a[1]=farGround(a[0],a[2])+.016;
+    b[1]=farGround(b[0],b[2])+.016;
+    beam(a,b,.05,.18,mul(T.wood,.7),CHAR,Y,rnd(-.071,.071));
     const m=lerp(low,high,.5);
     farWall(m[0]-t[0]*1.15,m[2]-t[2]*1.15,m[0]+t[0]*1.15,m[2]+t[2]*1.15,1.1,low[1]-1,high[1]+.1);
   }

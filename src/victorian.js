@@ -101,13 +101,10 @@ function journal(){
     }
     for(const s of [-1,1])for(const t of [-1,1]){
       const a=q(.129*s,.063,.154*t),b=q(.077*s,.063,.154*t),c=q(.129*s,.063,.102*t);
-      for(const pt of [a,b,c])V(pt,Y,pt[0],pt[2],agedGold,BRASS);
+      for(const pt of s*t<0?[a,b,c]:[a,c,b])V(pt,Y,pt[0],pt[2],agedGold,BRASS);
       // A little pressed leaf on each side of the centre plaque.
-      const p=q(.074*s,.063,.052*t),m=q(.087*s,.065,.081*t),e=q(.084*s,.063,.112*t);
-      for(const d of [-1,1]){
-        const r=at(m,u,d*.007);
-        face(p,r,e,m,Y,agedGold,BRASS);
-      }
+      const p=q(.074*s,.063,.052*t),m=q(.08*s,.065,.081*t),e=q(.084*s,.063,.112*t);
+      face(p,at(m,u,-.007),e,at(m,u,.007),Y,agedGold,BRASS);
     }
     plate(.115,.064,0,.041,.004,.031,agedGold,BRASS);
     plate(.134,.04,0,.005,.049,.031,agedGold,BRASS);
@@ -302,6 +299,14 @@ function victorianCabin(){
     for(const dx of [-.034,.034])tube([jamb+dx,.85,-5.481],[jamb+dx,2.94,-5.481],.007,.007,agedGold,BRASS,4);
     for(const y of [1.04,2.71,2.91])box(jamb,y,-5.477,.098,.025,.019,agedGold,BRASS);
   }
+  aside(41561,()=>{
+    // Short pins secure the small votive to the case above the glass.
+    for(const d of [-1,1]){
+      const x=.25+d*.118;
+      tube([x,2.601,-5.513],[x,2.667,-5.487],.009,.006,agedGold,BRASS,5);
+      tube([x,2.664,-5.492],[x,2.673,-5.478],.011,.008,agedGold,BRASS,6,true);
+    }
+  });
   aside(41560,()=>{
     // Narrow fillets on the edges of the silver and a stepped sill below
     // it. Keep every point beyond the rectangular reflection aperture.
@@ -322,7 +327,10 @@ function victorianCabin(){
   for(let i=0;i<=32;i++)ring.push(add(clockFace,[.002,.127*sin(TAU*i/32),.127*cos(TAU*i/32)]));
   wire(ring,.007,agedGold,BRASS,5);
   batch=actors.pendulum.stream;
-  lump(add(clockFace,[.022,-.38,0]),[.007,.025,.025],claret,GARNET,9,4,0);
+  const pin=(x)=>add(clockFace,[x,-.38,0]);
+  tube(pin(.018),pin(.025),.026,.021,claret,GARNET,12,true);
+  tube(pin(.025),pin(.03),.018,.013,agedGold,BRASS,12,true);
+  skip(24); // keep the draws of the replaced stone
   batch=solid;
   aside(76121,porchScreen);
   aside(76122,entranceCarving);
@@ -411,9 +419,56 @@ function porchScreen(){
   }
 }
 
-// A carved canopy for the existing sign and a pair of narrow pilasters
-// on the boards either side of the front door. The sign itself comes
-// through the open space between the two volutes.
+// The clapboards step forward beneath the arch. Seat a carved mounting
+// block in them, bringing the entire sign out past even the gilt lip
+// (z=.219). The points of all five almond-shaped rims meet cleanly.
+function doorMedallion(){
+  const walnut=tint(0x48231e),bronze=tint(0x7f4226),gilt=tint(0xeec579);
+  const p=(x,y,z)=>[x,3.404+y,z],steps=32;
+  // The flat tops and pointed ends use the same parameter on each
+  // course. Joining whole rings gives the rolled edges a closed return
+  // even when looking almost straight along the wall.
+  const course=(w,h,z,round)=>Array.from({length:steps},(_,j)=>{
+    const f=j*2/steps,x=round?cos(f*PI):abs(1-f)*2-1;
+    return p(x*w,h*(round?sin(f*PI):(f<1?1:-1)*(1-x*x)),z);
+  });
+  let row=course(.372,.154,.025);
+  const band=(w,h,z,c,mat,round=false)=>{
+    const next=course(w,h,z,round);
+    for(let i=0;i<steps;i++){
+      const k=(i+1)%steps,a=row[i],b=row[k],d=next[i],e=next[k];
+      const n=norm(cross(sub(b,a),sub(d,a)));
+      face(a,b,e,d,n,Array.isArray(c[0])?c[i%c.length]:c,mat,hypot(...sub(b,a)),hypot(...sub(d,a)));
+    }
+    row=next;
+  };
+  band(.372,.154,.171,walnut,WOOD);
+  band(.352,.145,.207,bronze,BRASS);
+  band(.344,.143,.222,tar,IRON);
+  band(.325,.131,.236,gilt,BRASS);
+  band(.311,.122,.226,agedGold,BRASS);
+  // Ivory nacre around the iris, slightly dished against the lid.
+  band(.113,.113,.231,tint(0xd7af79),GARNET,true);
+  band(.107,.107,.239,bronze,BRASS,true);
+  band(.097,.097,.242,gilt,BRASS,true);
+  band(.09,.09,.241,tar,IRON,true);
+  // Radial cloisonné: garnet over a very thin ring of blue enamel.
+  band(.059,.059,.25,[[.26,.021,.023],[.57,.057,.049],[.35,.028,.046],[.62,.087,.033]],GLOW,true);
+  band(.049,.049,.252,[.057,.22,.218],GLOW,true);
+  votiveLens(p(0,0,.25),[.051,.051,.018],tint(0x140f1a),GARNET,16,6);
+  votiveLens(p(-.019,.022,.265),[.009,.009,.004],[1.44,.87,.57],GLOW,8,4);
+  // The drops hang from the rim itself, clear of the lintel moulding.
+  for(let j=-2;j<=2;j++){
+    const x=j*.108,u=x/.325,h=.131*(1-u*u),drop=.055-.012*abs(j);
+    const foot=p(x,-h-drop,.235);
+    tube(p(x,-h,.232),foot,.004,.003,gilt,BRASS,5);
+    carvedLeaf(at(foot,Y,.004),at(foot,Y,-.027),mul(X,.012),.008,Z,gilt);
+    tube(p(x,h,.231),p(x*1.07,h+drop,.228),.011,0,gilt,BRASS,6);
+  }
+}
+
+// A carved canopy for the sign and a pair of narrow pilasters
+// on the boards either side of the front door.
 function entranceCarving(){
   const leaf=tint(0xbb914f),bronze=tint(0x946440),burl=tint(0x5b2c21);
   const paint=tint(0x491b24);
@@ -536,10 +591,42 @@ function sashJewels(){
 // Braided coir on the landing. The mat ends well clear of the threshold,
 // with a frayed corner where it has gradually worn through to the planks.
 function porchMat(){
-  const p=(x,z)=>[x,.806,z];
-  const mesh=tint(0x5a2824),fiber=tint(0xaa804d);
-  box(0,.792,.659,1.236,.026,.805,tar,CLOTH);
-  face(p(-.617,.256),p(.617,.256),p(.617,1.062),p(-.617,1.062),Y,mesh,BROCADE);
+  const p=(x,z,h=0)=>[x,.806+h,z];
+  const mesh=tint(0x5a2824),fiber=tint(0xaa804d),cord=tint(0x895632);
+  // One upper sheet and four hems. A second full-size top less than a
+  // millimetre below the weave could break through at shallow angles.
+  const rim=[p(-.617,.256),p(.617,.256),p(.617,1.062),p(-.617,1.062)];
+  face(...rim,Y,mesh,BROCADE);
+  skip(2);
+  for(let i=0;i<4;i++){
+    const a=rim[i],b=rim[(i+1)%4];
+    face(a,b,at(b,Y,-.034),at(a,Y,-.034),norm(cross(Y,sub(b,a))),tar,CLOTH);
+  }
+  // Braided border with alternating knots and a worn centre lozenge.
+  // The frayed ends meet the binding and fold down over the edge.
+  const strip=(x,z,w,l,c)=>face(p(x,z,.0011),p(x+w,z,.0011),
+    p(x+w,z+l,.0011),p(x,z+l,.0011),Y,c,CLOTH);
+  for(const d of [-1,1]){
+    for(const [f,w,c] of [[.018,.018,cord],[.041,.006,fiber],[.093,.006,cord]]){
+      strip(-.617+f,.659+d*(.403-f),1.234-2*f,-d*w,c);
+      strip(d*(.617-f),.256+f+w,-d*w,.806-2*(f+w),c);
+    }
+    const knot=(x,z,r,t,c)=>{
+      const q=(u,v)=>p(x+r*u,z+t*v,.0012);
+      face(q(-1,0),q(0,1),q(1,0),q(0,-1),Y,c,CLOTH);
+    };
+    for(let j=-8;j<=8;j++)knot(.061*j,.659+.333*d,.026,.015,j%2?fiber:cord);
+    for(let j=-5;j<=5;j++)knot(.547*d,.659+.059*j,.015,.023,j%2?cord:fiber);
+    for(let j=1;j<=5;j++){
+      for(const sign of [-1,1]){
+        const q=(t,r)=>p(.263*r*d*t,.659+sign*r*.163*(1-t),.0016);
+        const a=(j-1)/5,b=j/5;
+        face(q(a,1),q(b,1),q(b,.9),q(a,.9),Y,j%2?cord:fiber,CLOTH);
+      }
+    }
+    knot(.32*d,.659,.061,.026,cord);
+    if(d>0)knot(0,.659,.138,.067,cord);
+  }
   for(const d of [-1,1]){
     for(let i=0;i<36;i++){
       const z=.27+i*.022;

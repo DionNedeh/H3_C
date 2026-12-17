@@ -64,10 +64,16 @@ let closedDepth=0;
 class Stream {
   constructor(){
     this.parts=[];this.count=0;this.offset=0;this.cutout=false;this.cullable=true;
-    this.page=new Float32Array(12*32768);
+    // Most prop, distant LOD and glass streams are small. Reserve large
+    // pages only for the meshes that have actually grown to that size.
+    this.page=new Float32Array(12*512);
   }
   vertex(p,n,u,v,c,m){
-    if(this.offset===this.page.length){ this.parts.push(this.page);this.page=new Float32Array(this.offset);this.offset=0 }
+    if(this.offset===this.page.length){
+      this.parts.push(this.page);
+      this.page=new Float32Array(min(this.offset*2,12*32768));
+      this.offset=0;
+    }
     if(m>=13&&m<=16)this.cutout=true;
     if(!closedDepth)this.cullable=false;
     let a=this.page, i=this.offset;
@@ -81,7 +87,10 @@ class Stream {
   upload(gl){
     this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);
     const n=this.count,src=this.merged(),words=new Uint32Array(src.buffer,src.byteOffset,n*12);
-    const index=new Uint32Array(n),kept=new Uint32Array(n*12);
+    // Compact in place. The next distinct record u never overtakes v,
+    // and the original CPU stream is released immediately after upload.
+    // Leave 0xffff unused (fixed-index primitive restart in WebGL 2).
+    const short=n<=65535,index=short?new Uint16Array(n):new Uint32Array(n);
     let size=16;while(size<n*2)size*=2;
     const table=new Int32Array(size).fill(-1),mask=size-1;
     let u=0;
@@ -95,26 +104,31 @@ class Stream {
         const t=table[s];
         if(t<0){
           table[s]=u;
-          for(let k=0,d=u*12;k<12;k++)kept[d+k]=words[o+k];
+          if(u!==v)for(let k=0,d=u*12;k<12;k++)words[d+k]=words[o+k];
           index[v]=u++;break;
         }
         let k=0;
-        while(k<12&&kept[t*12+k]===words[o+k])k++;
+        while(k<12&&words[t*12+k]===words[o+k])k++;
         if(k===12){index[v]=t;break}
       }
     }
     this.distinct=u;
+    // Shared edges can also pull a longer stream below the 16-bit limit.
+    const elements=!short&&u<=65535?new Uint16Array(index):index;
+    this.indexBytes=elements.BYTES_PER_ELEMENT;
+    this.indexType=this.indexBytes===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT;
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer=gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(kept.buffer,0,u*12),gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER,src.subarray(0,u*12),gl.STATIC_DRAW);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,index,gl.STATIC_DRAW);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,elements,gl.STATIC_DRAW);
     this.parts=null;this.page=null;
     for(const [i,size,start] of [[0,3,0],[1,3,3],[2,2,6],[3,4,8]]){
       gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,48,start*4);
     }
     gl.bindVertexArray(null);
   }
-  draw(gl){gl.bindVertexArray(this.vao);gl.drawElements(gl.TRIANGLES,this.count,gl.UNSIGNED_INT,0)}
+  draw(gl){gl.bindVertexArray(this.vao);gl.drawElements(gl.TRIANGLES,this.count,this.indexType,0)}
+  drawInstances(gl,n){gl.drawElementsInstanced(gl.TRIANGLES,this.count,this.indexType,0,n)}
   // Everything written so far as one array, which becomes the stream's only part. Only
   // before upload.
   merged(){
@@ -192,80 +206,59 @@ class Stream {
       this.groups.push(g);
     }
   }
-  // The stretches of the buffer, [first, count, first, count, …], that may show inside
-  // planes (as farFrustum gives them). Stretches less than gap vertices apart are joined:
-  // the few triangles between them cost the card less than another draw costs the page.
-  // Without planes, or before the stream is cut, the whole of it.
-  visible(planes,gap=4096){
-    if(!planes||!this.groups)return [0,this.count];
-    const out=[];
+  // Cull once and keep buffer order for colour. Depth sorts those same
+  // runs into three distance bands. Joining independently in each band
+  // could draw a strip twice or bypass the mirror's clipping shader.
+  // Each list holds pairs [first, count, ...] in index units.
+  visiblePass(planes,axis=-1,minVal=-Infinity,eye=null,gap=4096){
+    const colour=[],pure=[],clip=[];
+    if(!planes||!this.groups){
+      const all=[0,this.count];
+      return axis<0?[all,all,clip]:[all,pure,all];
+    }
+    const bins=eye?[[pure,[],[]],[clip,[],[]]]:[[pure],[clip]];
+    let start=-1,end=0,band=2,crossing=false,blocked=false;
+    const flush=()=>{
+      const n=colour.length;
+      if(n&&colour[n-2]+colour[n-1]===start)colour[n-1]=end-colour[n-2];
+      else colour.push(start,end-start);
+      bins[+crossing][eye?band:0].push(start,end-start);
+    };
     const take=c=>{
-      const n=out.length;
-      if(n&&c.first-(out[n-2]+out[n-1])<=gap)out[n-1]=c.first+c.count-out[n-2];
-      else out.push(c.first,c.count);
+      const cut=axis>=0&&c.lo[axis]<minVal;
+      // Small islands between clipped runs are cheaper to clip together
+      // than to break into separate draws. A skipped gap may also contain
+      // vertices behind the glass, even with safe chunks on both sides.
+      const join=start>=0&&c.first-end<=gap&&(
+        (!cut&&!blocked&&!crossing)||(crossing||end-start<=1536)&&(cut||c.count<=1536));
+      if(!join){
+        if(start>=0)flush();
+        start=c.first;band=2;crossing=cut;
+      }else if(cut||blocked)crossing=true;
+      blocked=false;
+      end=c.first+c.count;
+      if(eye&&band){
+        const d=farBoxDistance(eye,c.lo,c.hi);
+        band=min(band,d<8?0:d<20?1:2);
+      }
     };
     for(const g of this.groups){
-      if(farOutside(planes,g.lo,g.hi))continue;
-      if(farInside(planes,g.lo,g.hi)){take(g);continue}
-      for(const c of g.kids)if(!farOutside(planes,c.lo,c.hi))take(c);
-    }
-    return out;
-  }
-  // Returns [safe, cross] stretches grouped into 3 coarse distance buckets (near/mid/far)
-  // while preserving buffer order inside each bucket so runs merge into few draw calls
-  // and close occluders populate Hi-Z before distant geometry.
-  visibleFrontToBack(planes,eye,axis=-1,minVal=-Infinity,gap=4096){
-    if(!planes||!this.groups)return [[0,this.count],[]];
-    const sb=[[],[],[]],cb=[[],[],[]];
-    const take=(out,c)=>{
-      const n=out.length;
-      if(n&&c.first-(out[n-2]+out[n-1])<=gap)out[n-1]=c.first+c.count-out[n-2];
-      else out.push(c.first,c.count);
-    };
-    const add=(buckets,c)=>{
-      const d=farBoxDistance(eye,c.lo,c.hi);
-      take(buckets[d<8?0:d<20?1:2],c);
-    };
-    for(let i=0;i<this.groups.length;i++){
-      const g=this.groups[i];
-      if(farOutside(planes,g.lo,g.hi))continue;
-      if(farInside(planes,g.lo,g.hi)&&(axis<0||g.lo[axis]>=minVal)){
-        add(sb,g);continue;
-      }
-      const kids=g.kids;
-      for(let j=0;j<kids.length;j++){
-        const c=kids[j];
-        if(farOutside(planes,c.lo,c.hi))continue;
-        add(axis<0||c.lo[axis]>=minVal?sb:cb,c);
-      }
-    }
-    return [[...sb[0],...sb[1],...sb[2]],axis<0?[]:[...cb[0],...cb[1],...cb[2]]];
-  }
-  // Splits visible stretches into [safe, cross] about a clip plane p[axis] >= minVal:
-  // safe runs lie strictly on the kept side and need no per-fragment plane discard.
-  visibleSplit(planes,axis,minVal,gap=4096){
-    if(!planes||!this.groups)return [[],[0,this.count]];
-    const safe=[],cross=[];
-    const take=(out,c)=>{
-      const n=out.length;
-      if(n&&c.first-(out[n-2]+out[n-1])<=gap)out[n-1]=c.first+c.count-out[n-2];
-      else out.push(c.first,c.count);
-    };
-    for(const g of this.groups){
-      if(farOutside(planes,g.lo,g.hi))continue;
-      if(farInside(planes,g.lo,g.hi)&&g.lo[axis]>=minVal){take(safe,g);continue}
+      const clear=axis<0||g.lo[axis]>=minVal;
+      if(farOutside(planes,g.lo,g.hi)){if(!clear)blocked=true;continue}
+      if(clear&&farInside(planes,g.lo,g.hi)){take(g);continue}
       for(const c of g.kids){
-        if(farOutside(planes,c.lo,c.hi))continue;
-        take(c.lo[axis]>=minVal?safe:cross,c);
+        if(!farOutside(planes,c.lo,c.hi))take(c);
+        else if(!clear&&c.lo[axis]<minVal)blocked=true;
       }
     }
-    return [safe,cross];
+    if(start>=0)flush();
+    if(!eye)return [colour,pure,clip];
+    return [colour,pure.concat(bins[0][1],bins[0][2]),clip.concat(bins[1][1],bins[1][2])];
   }
-  // Draws stretches as visible gives them.
   drawSome(gl,list){
     if(!list.length)return;
     gl.bindVertexArray(this.vao);
-    for(let i=0;i<list.length;i+=2)gl.drawElements(gl.TRIANGLES,list[i+1],gl.UNSIGNED_INT,list[i]*4);
+    for(let i=0;i<list.length;i+=2)gl.drawElements(gl.TRIANGLES,list[i+1],this.indexType,list[i]*this.indexBytes);
   }
   // Where these triangles reach down to height y, within bounds [x0, x1, z0, z1]: the
   // extent of those triangles, gathered by squares of the ground size metres across, as
@@ -304,6 +297,35 @@ class Actor {
     this.stream=new Stream();this.model=turnAbout([0,0,0],0);
     this.drawInMain=true;this.drawInMirror=true;this.drawInRoomMirror=true;this.castShadow=true;
     this.translucent=false;this.roomModel=null;this.region=0;
+  }
+  upload(gl){
+    const data=this.stream.merged(),pad=[0,0,0];
+    this.lo=[Infinity,Infinity,Infinity];this.hi=[-Infinity,-Infinity,-Infinity];
+    for(let i=0;i<data.length;i+=12){
+      if(!this.region)swayReach(data,i,pad);
+      for(let j=0;j<3;j++){
+        this.lo[j]=min(this.lo[j],data[i+j]-pad[j]-.003);
+        this.hi[j]=max(this.hi[j],data[i+j]+pad[j]+.003);
+      }
+    }
+    this.stream.upload(gl);
+  }
+  // Transform the local bounds for this particular pass. The room mirror
+  // can use a different door pose than the viewer sees directly.
+  visible(planes,m=this.model){
+    if(!this.stream.count)return false;
+    if(!planes)return true;
+    const low=this.worldLow??=[0,0,0],high=this.worldHigh??=[0,0,0];
+    for(let i=0;i<3;i++){
+      let a=m[12+i],b=a;
+      for(let j=0;j<3;j++){
+        const k=m[j*4+i];
+        a+=k*(k<0?this.hi[j]:this.lo[j]);
+        b+=k*(k<0?this.lo[j]:this.hi[j]);
+      }
+      low[i]=a;high[i]=b;
+    }
+    return !farOutside(planes,low,high);
   }
 }
 const actors={};

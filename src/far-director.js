@@ -1,8 +1,7 @@
 'use strict';
 // Phase 8: the far side's anomalies (PLAN-FAR-SIDE.md section 7).
-// This file belongs to that phase alone: the far side's own quiet anomalies, hung off
-// far.onFrame and one far-side actor (region 1), under the front's rule: nothing changes
-// while it, or the place it changes to, could be seen.
+// The director changes the scenery only out of sight. The procession is
+// an animated encounter with a visible beginning and end, once per walk.
 //   The lamps along the paths go out behind the viewer and are lit again ahead.
 //   A figure stands once, far off in the village lane. Once it has been seen it is gone the
 //   first moment it is out of view, and it never waits for anyone to come close.
@@ -351,6 +350,7 @@ function farSignalUpdate(c,s){
 // ---- Everything back as it was built, on a camera cut. Says whether anything changed.
 function farDirectorReset(){
   let changed=false;
+  if(resetProcession())changed=true;
   if(farLampsOut.lamps)for(const m of farLampsOut.lamps)if(m.dark){m.light.gain=m.gain;m.dark=false;m.out=0;changed=true}
   farLampsOut.wait=0;
   if(farFigure.state===1){farFigureHide();farFigure.state=0;changed=true}
@@ -382,6 +382,7 @@ far.onFrame.push(c=>{
       // A new visit: the way starts again, and the room may show empty once more.
       farTrail.crumbs.length=0;farTrail.arc=0;D.visit=0;
       farEmpty.done=false;farPrintState.count=0;
+      resetProcession();
     }
     D.visit+=c.dt;
     farTrailStep(c.eye);
@@ -389,7 +390,7 @@ far.onFrame.push(c=>{
   D.region=c.region;
   const s=farSightOf(c);
   const ctx={eye:c.eye,dt:c.dt,region:c.region,visit:D.visit,walked:farTrail.arc,heading:farHeading()};
-  for(const update of [farLampsUpdate,farFigureUpdate,farPrintsUpdate,farEmptyUpdate,farSignalUpdate])
+  for(const update of [farLampsUpdate,farFigureUpdate,farPrintsUpdate,farEmptyUpdate,farSignalUpdate,processionUpdate])
     if(update(ctx,s))changed=true;
   return changed;
 });

@@ -575,15 +575,40 @@ function birchLogKit(name,L,R){
 function birchStumpKit(name,sawn){
   const build=lod=>aside(farSeed('pale-wood:'+name),()=>{
     const R=rnd(.14,.24),h=sawn?rnd(.28,.45):rnd(.6,1.3),ar=rnd(0,40);
-    birchTube([0,-.2,0],[0,h,0],R*1.3,R,pwBark(rnd(.85,1)),lod?5:10,0,h+.2,ar);
-    const K=lod?5:10,top=[0,h,0],heart=tint(sawn?0x9a8466:0x372922),rim=tint(0x7a6650);
+    const bark=pwBark(rnd(.85,1)),heart=tint(sawn?0x9a8466:0x372922),rim=tint(0x988267);
+    // Carry the bark right up to the fracture. The ridges run up one
+    // side of the break and fold inward around a dark, recessed core.
+    const K=lod?8:24,base=h-(sawn?.035:.19),top=[0,h-(sawn?0:.095),0];
+    birchTube([0,-.23,0],[0,base,0],R*1.34,R,bark,K,.27,base+.5,ar);
+    const fracture=[.032,.136,.17,.092,.048,.023,.016,.011,.007,.062,.051,.023,
+      .003,.026,.012,.064,.16,.031,.14,.11,.259,.246,.089,.024];
+    const rings=Array.from({length:K},(_,i)=>{
+      const j=i*24/K,a=i*TAU/K,d=dir(a);
+      const y=sawn?h:h+fracture[j]-.049+.053*cos(a+.62);
+      const r=sawn?R:R*(.97+.033*sin(7*a));
+      return {d,root:at([0,base,0],d,R),edge:at([0,y,0],d,r),
+        lip:at([0,y-(sawn?0:.019),0],d,.83*r),
+        core:at([0,sawn?h:h-.079,0],d,.59*r)};
+    });
     for(let i=0;i<K;i++){
-      const a0=i/K*TAU,a1=(i+1)/K*TAU,ring=a=>[cos(a)*R,h,sin(a)*R];
-      V(top,Y,0,0,heart,END_GRAIN);
-      for(const q of [ring(a1),ring(a0)])V(q,Y,q[0],q[2],rim,END_GRAIN);
+      const a=rings[i],b=rings[(i+1)%K],u=ar+i*R*TAU/K,v=ar+(i+1)*R*TAU/K;
+      const skin=(p,n,t)=>V(p,n,p[1]+.5,t,bark,BIRCH);
+      skin(a.root,a.d,u);skin(a.edge,a.d,u);skin(b.edge,b.d,v);
+      skin(a.root,a.d,u);skin(b.edge,b.d,v);skin(b.root,b.d,v);
+      const cut=(p,q,r,c)=>{
+        const n=norm(cross(sub(q,p),sub(r,p)));
+        for(const k of [p,q,r])V(k,n,k[0],k[2],c,END_GRAIN);
+      };
+      cut(a.edge,a.lip,b.edge,rim);cut(a.lip,b.lip,b.edge,rim);
+      const grain=sawn?heart:mul(rim,.54+.31*sin(i*7));
+      cut(a.lip,a.core,b.lip,grain);cut(a.core,b.core,b.lip,grain);
+      cut(top,b.core,a.core,heart);
     }
-    if(!sawn&&!lod)for(let j=0;j<6;j++){const f=j/6*TAU+rnd(-.2,.2),o=[cos(f)*R*.55,h,sin(f)*R*.55];tube(o,add(o,[cos(f)*.03,rnd(.06,.35),sin(f)*.03]),R*.3,.006,tint(0x6f5a44),WOOD,3)}
-    if(!lod)for(let j=0;j<3;j++){const f=j/3*TAU+rnd(-.4,.4);tube([0,.05,0],[cos(f)*R*2.6,-.1,sin(f)*R*2.6],R*.35,.02,pwTwig,BARK,4)}
+    if(!lod)for(let j=0;j<5;j++){
+      const d=dir(j/5*TAU+rnd(-.33,.33)),knee=at([0,.015,0],d,R*1.49);
+      tube(at([0,.14,0],d,R*.72),knee,R*.39,R*.22,pwTwig,BARK,5);
+      tube(knee,at([0,-.146,0],d,R*rnd(2.1,3.4)),R*.23,.02,pwTwig,BARK,5);
+    }
   });
   return farKit([[build,30],[build,Infinity]]);
 }
@@ -752,6 +777,7 @@ function woodBuild(){
   // Fallen birches and stumps.
   const logs=[birchLogKit('log-a',5,.17),birchLogKit('log-b',8,.22)];
   const stumps=[birchStumpKit('stump-snapped',false),birchStumpKit('stump-sawn',true)];
+  const fallen=[];
   let placed=0;
   for(let i=0;i<200&&placed<26;i++){
     const x=rnd(-56,30),z=rnd(-205,-146),k=rnd()<.55?0:1,turn=rnd(0,TAU),size=rnd(.8,1.2);
@@ -759,7 +785,10 @@ function woodBuild(){
     if(pwDensity(x,z)<.35||keep(x,z)<L+.8||!pwClear(x,z,L)||stands.some(([a,b])=>segmentDistance(a,b,x-dx,z-dz,x+dx,z+dz)<.6))continue;
     const ya=farGround(x-dx,z-dz),yb=farGround(x+dx,z+dz);
     // The model runs along +X. Match the tested footprint and settle both ends on the slope.
-    const pitch=atan2(ya-yb,2*L);
+    // farPlace's first lean raises the local +X end for positive angles.
+    // Reversing these two heights left the downhill end in mid-air.
+    const pitch=atan2(yb-ya,2*L);
+    fallen.push([x-dx,z-dz,x+dx,z+dz]);
     farPlace(logs[k],x,z,{y:(ya+yb)/2-.04,turn,scale:[size/cos(pitch),size,size],lean:[pitch,0]});
     if(farWalkable(x,z))farWall(x-dx,z-dz,x+dx,z+dz,[.17,.22][k]*size*2,min(ya,yb)-1,max(ya,yb)+.45*size);
     placed++;
@@ -767,13 +796,16 @@ function woodBuild(){
   for(let i=0;i<60;i++){
     const x=rnd(-58,30),z=rnd(-206,-146),sawn=hypot(x-PW.shelter[0],z-PW.shelter[1])<16&&rnd()<.7,turn=rnd(0,TAU),size=rnd(.8,1.25);
     if(pwDensity(x,z)<.3||keep(x,z)<1.4||!pwClear(x,z,.3))continue;
+    if(stands.some(([a,b])=>hypot(a-x,b-z)<.72)||fallen.some(log=>segmentDistance(x,z,...log)<.605))continue;
     farPlace(stumps[sawn?1:0],x,z,{turn,scale:size});
+    stands.push([x,z]);
+    if(farWalkable(x,z))farPillar(x,z,.222*size);
   }
   // A few grey boulders the wood grew round.
   const rocks=[pwSeeded('rock-a',farRockKit([.9,.55,.75],tint(0x5f5c57))),pwSeeded('rock-b',farRockKit([.45,.3,.5],tint(0x67635c)))];
   for(let i=0;i<70;i++){
     const x=rnd(-60,32),z=rnd(-210,-144),k=rnd()<.4?0:1,turn=rnd(0,TAU),size=rnd(.7,1.4);
-    if(keep(x,z)<2||!pwClear(x,z,1))continue;
+    if(keep(x,z)<2||!pwClear(x,z,1)||stands.some(([a,b])=>hypot(a-x,b-z)<(k?.46:.85)*size+.214))continue;
     farPlace(rocks[k],x,z,{y:farGround(x,z)-.1*size,turn,scale:size});
     if(k===0&&farWalkable(x,z))farPillar(x,z,.8*size);
   }
@@ -786,6 +818,13 @@ function woodBuild(){
   woodSignpost();
   pwShelter();
   pwHighSeat();
+  aside(farSeed('wood/antlers'),pwStag);
+  aside(farSeed('wood/bier'),pwBier);
+  // The two turns away from the footbridge have matching sentries.
+  aside(farSeed('wood/crows'),()=>{
+    pwCrow(-31.394,-196.326,-.595);
+    pwCrow(3.783,-190.255,-2.68);
+  });
 }
 
 // ---- Shared pieces for the built things.
@@ -804,6 +843,214 @@ function pwFrameFloor(F,s0,s1,l0,l1,fn){
 }
 // The x, z of a point in frame F and its world position at height y.
 const pwP=(F,s,lat,y)=>{const [x,z]=pwAt(F,s,lat);return [x,y,z]};
+
+// A stag's skull strapped to a peeled pole. Look through the antlers
+// on the way into the wood. The knockers underneath are hollow tines,
+// strung to a line and weighted with brass and worn red thread.
+function pwStag(){
+  const path=pwTracks.walk,k=3,[x,z]=path[k],g=farGround(x,z);
+  const n=norm([path[k-1][0]-path[k+1][0],0,path[k-1][1]-path[k+1][1]]),u=cross(Y,n);
+  const p=(a,h,d=0)=>at(at([x,g+h,z],u,a),n,d);
+  const brass=tint(0xbf975d),bone=tint(0xd1be9c),red=tint(0x7a2831),pitch=tint(0x171315);
+  const antler=tint(0x987651),leather=tint(0x453123);
+  const bar=3.03;
+  pwLogPiece(p(-2.12,bar),p(2.12,bar),.11);
+  for(const s of [-1,1]){
+    const a=1.64*s,tip=p(a,bar+.34,-.113),foot=p(a,0,-.113);
+    foot[1]=farGround(foot[0],foot[2])-.21;
+    birchTube(foot,tip,.126,.092,pwBark(.88),9,0,tip[1]-foot[1],rnd(0,38));
+    farPillar(foot[0],foot[2],.14);
+    lathe(at(tip,Y,-.034),[[.106,0],[.108,.051],[.074,.127],[.089,.172],[0,.414]],8,pwIron);
+    pwLogPiece(p(a,bar-.759,-.106),p(s*.924,bar,-.039),.068);
+    // The straps go over the beam and around the upright.
+    for(const t of [-1,1]){
+      wire([p(a+.112*t,bar+.14,-.136),p(a+.085*t,bar+.125,.067),
+        p(a+.073*t,bar+.042,.119),p(a+.078*t,bar-.098,.089),
+        p(a+.11*t,bar-.153,-.145)],.023,leather,CLOTH,5);
+      const collar=p(a,bar+t*.139,-.113);
+      lathe(collar,[[.105,0],[.11,.031],[.102,.051]],8,t<0?brass:pwIron,t<0?BRASS:IRON);
+    }
+    for(const h of [1.1,1.25,1.4,2.14]){
+      tube(p(a,h,-.113),p(a,h+.114,-.113),.124,.123,h===2.14?brass:red,h===2.14?BRASS:CLOTH,9);
+    }
+    // Brow, bez and trez tines spring from the beam at actual joints.
+    const beamPath=[[.127,3.252,.173,.055],[.27,3.424,.159,.05],[.575,3.54,.044,.042],
+      [.81,3.778,-.036,.039],[.921,4.074,.018,.03],[.893,4.286,.149,.016],[.835,4.436,.226,0]];
+    const branch=(list)=>{
+      for(let i=1;i<list.length;i++){
+        const [a,y,z,r]=list[i-1],[b,h,d,t]=list[i];
+        const from=p(a*s,y,z),to=p(b*s,h,d);
+        tube(at(from,norm(sub(from,to)),r*.29),to,r,t,t?antler:bone,ROCK,6);
+      }
+    };
+    branch(beamPath);
+    branch([beamPath[1],[.327,3.585,.387,.032],[.323,3.77,.511,.015],[.29,3.92,.552,0]]);
+    branch([beamPath[2],[.54,3.732,.091,.024],[.477,3.979,.172,0]]);
+    branch([beamPath[3],[1.014,3.88,-.08,.026],[1.174,4.111,-.045,.014],[1.202,4.28,.002,0]]);
+    branch([beamPath[4],[.757,4.166,-.075,.018],[.67,4.354,-.081,0]]);
+    for(let i=0;i<4;i++){
+      const o=p(s*(.56+i*.216),bar-.081,.044),end=at(o,Y,-rnd(.19,.532));
+      tube(o,end,.006,.006,leather,CLOTH,4);
+      const q=add(end,[rnd(-.015,.03),-.128,rnd(-.029,.024)]);
+      tube(end,q,.019,.033,i%2?bone:brass,i%2?ROCK:BRASS,6,true);
+      tube(end,lerp(end,q,.26),.023,.025,red,CLOTH,6);
+    }
+  }
+  // A single faceted taper from the broad forehead to the split nose.
+  // The narrowing snout tips out from the timber as it descends.
+  const rows=[[3.32,.068,.164,.068],[3.237,.187,.17,.118],[3.101,.209,.201,.126],
+    [3.009,.139,.233,.106],[2.9,.087,.29,.099],[2.694,.062,.408,.053],[2.647,.051,.415,.03]];
+  const point=([h,w,d,r],j)=>p(w*cos(j*TAU/12),h,d+r*sin(j*TAU/12));
+  for(let i=1;i<rows.length;i++)for(let j=0;j<12;j++){
+    const a=point(rows[i-1],j),b=point(rows[i-1],j+1),c=point(rows[i],j+1),d=point(rows[i],j);
+    face(a,b,c,d,norm(cross(sub(b,a),sub(d,a))),mul(bone,rnd(.89,1)),ROCK,.06,.099);
+  }
+  for(const [row,s] of [[rows[0],1],[rows.at(-1),-1]]){
+    for(let j=0;j<12;j++){
+      for(const q of [p(0,row[0],row[2]),point(row,j+s),point(row,j)])V(q,mul(Y,s),q[0],q[2],bone,ROCK);
+    }
+  }
+  for(const s of [-1,1]){
+    const socket=p(s*.145,3.122,.264);
+    const v=norm(at(n,u,.55*s));
+    tube(at(socket,v,-.036),at(socket,v,.036),.079,.06,bone,ROCK,9,true);
+    tube(at(socket,v,.035),at(socket,v,.038),.047,.043,pitch,ROCK,9,true);
+    wire([p(.073*s,3.221,.266),p(.161*s,3.189,.293),p(.212*s,3.128,.234)],.021,bone,ROCK,5);
+    tube(p(.022*s,2.699,.455),p(.032*s,2.831,.402),.012,.006,pitch,ROCK,5);
+    wire([p(s*.161,3.062,.263),p(s*.144,2.966,.32),p(s*.068,2.861,.344)],.018,bone,ROCK,5);
+  }
+  pwLantern(p(1.953,bar-.104),true,.57);
+}
+
+// A cast raven, the feathers picked out in blue-black enamel, on
+// the sawn-off posts beside the hunter's tracks. The birds face in
+// opposite directions but both heads turn to look down the paths.
+function pwCrow(x,z,a){
+  const base=[x,farGround(x,z),z],up=1.558,v=dir(a),u=cross(v,Y);
+  const point=(s,h,d=0)=>at(at(at(base,v,s),Y,h+up),u,d);
+  const black=tint(0x252129),plume=tint(0x34333f),wing=tint(0x383642),gold=tint(0xad8150);
+  tube(at(base,Y,-.187),point(0,-.078),.116,.098,pwDark,WOOD,7,true);
+  farPillar(x,z,.118);
+  for(const h of [-1.383,-.483,-.174]){
+    lathe(point(0,h),[[.118,0],[.122,.039],[.114,.058]],7,pwIron);
+    tube(point(0,h+.011),point(0,h+.031),.126,.126,gold,BRASS,7);
+  }
+  lathe(point(0,-.117),[[.102,0],[.152,.057],[.163,.094],[.154,.122],[0,.122]],9,pwTin);
+  tube(point(-.028,.14),point(.119,.304),.074,.102,black,IRON,9,true);
+  lump(point(-.028,.205),[.117,.124,.114],black,IRON,9,5,.055);
+  // Sweep the layered feathers down into a fan at the end of the tail.
+  for(const s of [-1,1]){
+    for(let j=0;j<5;j++){
+      const q=point(.06,.246-j*.013,s*(.052+j*.012));
+      const tail=point(-.37+j*.045,.021+j*.027,s*(.017+j*.016));
+      const shaft=sub(tail,q);
+      block(lerp(q,tail,.5),shaft,mul(u,.024),mul(norm(cross(shaft,u)),.064),j%2?plume:wing,IRON);
+    }
+    tube(point(.027,.009,.044*s),point(-.01,.13,.047*s),.014,.021,black,IRON,5);
+    for(const t of [-1,0,1])tube(point(.027,.016,.044*s),point(.115,.009,.044*s+.022*t),.008,.004,pwTin,IRON,4);
+  }
+  const head=point(.138,.365),b=dir(a+.394),eye=cross(b,Y);
+  lump(head,[.077,.087,.076],plume,IRON,9,5,.019);
+  const beak=at(at(head,b,.137),Y,-.024);
+  tube(at(head,b,.035),beak,.047,.019,pwIron,IRON,7);
+  tube(beak,at(at(head,b,.192),Y,-.063),.021,0,pwIron,IRON,7);
+  for(const s of [-1,1]){
+    const p=at(at(head,Y,.018),b,.026);
+    tube(at(p,eye,.063*s),at(p,eye,.079*s),.017,.012,gold,BRASS,6,true);
+    tube(at(p,eye,.078*s),at(p,eye,.082*s),.009,.008,tint(0x8f1e21),GARNET,7,true);
+    lump(at(p,eye,.082*s),[.006,.006,.006],[.66,.038,.017],LAMP,6,4,0);
+  }
+  // A scrap of ribbon hangs on the brass tack on the path side.
+  const out=u[2]>0?mul(u,-1):u;
+  const t=at(point(0,-.261),out,.114);
+  const flap=(i,j)=>at(at(at(t,v,(i-2)*.042+.071*j),Y,-j*(.531+i*.058)),
+    out,.044*sin(j*8+i)*j+.052*j);
+  for(let i=0;i<4;i++)for(let j=0;j<6;j++){
+    const a=flap(i,j/6),b=flap(i+1,j/6),c=flap(i+1,(j+1)/6),d=flap(i,(j+1)/6);
+    face(a,b,c,d,norm(cross(sub(b,a),sub(d,a))),tint(0x81283c),BROCADE,.25,1/6,i/4,j/6);
+  }
+  tube(at(t,out,-.048),at(t,out,.018),.032,.026,gold,BRASS,7,true);
+}
+
+// On the path looping back from the fallen tree someone has left a
+// funeral sledge. Both runners follow the fall of the bank. The pall
+// folds over the tapered coffin lid and trails down one side.
+function pwBier(){
+  const x=-26,z=-218,l=1.16,ya=farGround(x-l,z),yb=farGround(x+l,z);
+  const u=[1,(yb-ya)/(2*l),0],o=[x,(ya+yb)/2,z];
+  const p=(a,h,b=0)=>at(at(at(o,u,a),Y,h),Z,b);
+  const ebony=tint(0x30201e),brass=tint(0xba9253),red=tint(0x7b1c31),silk=tint(0xad8152);
+  farBox(x-1.33,x+1.58,z-.54,z+.54,min(ya,yb)-.25,max(ya,yb)+1.06);
+  for(const s of [-1,1]){
+    const b=.41*s;
+    const runner=[[-1.324,.14],[-1.103,.054],[1.118,.054],[1.363,.138],[1.548,.33],[1.564,.48],[1.452,.554],[1.377,.501]];
+    for(let j=1;j<runner.length;j++){
+      const a=p(...runner[j-1],b),c=p(...runner[j],b);
+      beam(a,c,.121,.078,pwDark);
+      beam(at(a,Y,-.057),at(c,Y,-.057),.019,.081,pwIron,IRON);
+    }
+    for(const a of [-.97,0,.97]){
+      beam(p(a,.092,b),p(a,.336,b),.093,.09,pwGrey);
+      tube(p(a,.212,b),p(a,.212,b+s*.053),.025,.016,brass,BRASS,6,true);
+    }
+    beam(p(-1.347,.333,b),p(1.31,.333,b),.091,.097,pwDark);
+  }
+  for(let i=-6;i<=6;i++)beam(p(i*.189,.39,-.501),p(i*.189,.39,.501),.058,.183,mul(pwPlank,rnd(.72,1.06)));
+  const rim=[[-1.03,-.242],[-.57,-.397],[1.037,-.216],[1.037,.216],[-.57,.397],[-1.03,.242]];
+  for(let i=0;i<rim.length;i++){
+    const [a,b]=rim[i],[c,d]=rim[(i+1)%rim.length];
+    for(const [h,w,t,col] of [[.614,.397,.043,ebony],[.447,.059,.071,pwDark],[.805,.062,.09,pwDark],[.764,.021,.054,brass]]){
+      const from=p(a,h,b),to=p(c,h,d),v=sub(to,from);
+      const side=norm(cross(v,Y));
+      block(lerp(from,to,.5),mul(v,1.012),mul(Y,w),mul(side,t),col,col===brass?BRASS:WOOD);
+    }
+    const n=norm([-u[1],1,0]);
+    for(const q of [p(0,.831),p(c,.831,d),p(a,.831,b)])V(q,n,dot(q,u),q[2],ebony,WOOD);
+  }
+  for(const s of [-1,1])for(const a of [-.326,.667]){
+    const b=s*(.397-(a+.57)*.181/1.607+.052);
+    for(const e of [-1,1]){
+      const q=p(a+e*.092,.63,b-e*.0104*s);
+      tube(at(q,Z,-.041*s),at(q,Z,.029*s),.033,.026,brass,BRASS,7,true);
+    }
+    wire([p(a-.092,.63,b+.032*s),p(a-.09,.556,b+.047*s),
+      p(a+.091,.55,b+.026*s),p(a+.092,.63,b+.017*s)],.012,brass,BRASS,5);
+  }
+  const folds=i=>{
+    const a=.034+i*.077,f=.021*sin(i*2.3),b=.385-.112*a;
+    return [p(a,.717,-b-f),p(a,.867,-b),p(a,.878+f,0),p(a,.863,b),p(a,.542,b+.011+f),
+      p(a,.446,.526+f),p(a-.034,.18+.053*sin(i*.573),.571+f)];
+  };
+  for(let i=0;i<7;i++){
+    const row=folds(i),next=folds(i+1);
+    for(let j=1;j<row.length;j++){
+      const a=row[j-1],b=row[j],c=next[j],d=next[j-1];
+      face(a,b,c,d,norm(cross(sub(b,a),sub(d,a))),i===0||i===6?silk:red,BROCADE,.161,.14,i/7,j/7);
+    }
+    tube(row.at(-1),at(row.at(-1),Y,-.068),.009,.002,silk,CLOTH,4);
+  }
+  for(const [a,w,d] of [[-.58,.461,.058],[-.69,.054,.325]]){
+    block(p(a,.844),mul(u,w),mul(Y,.025),mul(Z,d),brass,BRASS);
+  }
+  // A stranded lamp on a low fork, one of the drag ropes still looped
+  // around its foot.
+  const f=p(2.281,0,-.221);
+  f[1]=farGround(f[0],f[2]);
+  tube(at(f,Y,-.116),at(f,Y,1.382),.072,.048,pwPlank,WOOD,7,true);
+  farPillar(f[0],f[2],.088);
+  const hook=add(f,[-.217,1.305,.134]);
+  tube(at(f,Y,1.056),hook,.026,.021,pwPlank,WOOD,5,true);
+  pwLantern(hook,true,.441);
+  for(const b of [-.41,.41]){
+    const rope=[p(1.532,.365,b)];
+    for(let j=1;j<=8;j++){
+      const t=j/8,q=lerp(rope[0],at(f,Y,.158),t);
+      q[1]=max(q[1]-.162*sin(t*PI),farGround(q[0],q[2])+.011);
+      rope.push(q);
+    }
+    wire(rope,.012,tint(0x76593d),CLOTH,4);
+  }
+}
 
 // ---- The brook: ice over its bed from the spring to the lip, open dark water where
 // the spring rises, stones along its banks, and planks where the rim path crosses it.
@@ -1318,15 +1565,19 @@ function pwShelter(){
   lathe(bucket,[[.12,0],[.15,.26],[.15,.27]],10,pwTin,IRON);
   lathe(add(bucket,[0,.22,0]),[[.145,0],[0,.004]],10,pwIce,ICE);
   wire([add(bucket,[-.15,.27,0]),add(bucket,[0,.42,0]),add(bucket,[.15,.27,0])],.005,pwIron,IRON,4);
-  const block0=[cx+3.4,g,cz-2.3];
+  const block0=[cx+3.4,farGround(cx+3.4,cz-2.3),cz-2.3];
   birchTube(add(block0,[0,-.1,0]),add(block0,[0,.48,0]),.3,.28,pwBark(.85),10,0,.6,3);
   lathe(add(block0,[0,.48,0]),[[.28,0],[0,.01]],10,tint(0x8d775c),WOOD);
   const haft=[add(block0,[.05,.49,0]),add(block0,[.38,1.02,.12])];
   tube(haft[0],haft[1],.018,.016,tint(0x7a5c3c),WOOD,5);
   beam(add(haft[0],[-.06,.03,0]),add(haft[0],[.07,-.01,0]),.03,.12,pwIron,IRON,[0,0,1]);
-  for(let row=0;row<5;row++)for(let x=X0+.1;x<X1-.1;x+=.17){
-    const r=rnd(.055,.085),z=Z0-.48+rnd(-.03,.03),y=g+.12+row*.155+r,ar=rnd(0,40);
+  // Six-sided sections rest on their flat faces. Accumulate each
+  // depth separately so the split logs never float above their row.
+  const stack=[];
+  for(let row=0;row<5;row++)for(let x=X0+.1,j=0;x<X1-.1;x+=.17,j++){
+    const r=rnd(.073,.085),z=Z0-.48+rnd(-.03,.03),lift=r*sin(PI/3),y=(stack[j]??g+.129)+lift,ar=rnd(0,40);
     if(row===4&&rnd()<.4)continue;
+    stack[j]=y+lift;
     birchTube([x,y,z-.22],[x,y,z+.22],r,r,pwBark(rnd(.8,1)),6,0,.44,ar);
     // Saw cuts face along the billets, matching the bark's six-sided section.
     for(const s of [-1,1]){
@@ -1351,7 +1602,7 @@ function pwShelter(){
   farBox(stove[0]-.33,stove[0]+.33,stove[1]-.24,stove[1]+.24,y0,F+.7);
   farBox(X0+.35,X0+2.35,Z1-.85,Z1-.05,y0,F+.45);
   farBox(table[0]-.3,table[0]+.3,table[1]-.48,table[1]+.48,y0,F+.75);
-  farPillar(block0[0],block0[2],.3,y0,g+.5);
+  farPillar(block0[0],block0[2],.3,y0,block0[1]+.5);
   farFloor((x,z)=>x>X0&&x<X1+.12&&z>Z0&&z<Z1?F:null,[X0,X1+.12,Z0,Z1]);
   farRoom([X0,F-.3,Z0],[X1,ridge,Z1]);
 }
@@ -1489,12 +1740,12 @@ function pwHighSeat(){
   }
   // The platform: bearers and boards.
   for(const sz of [-1,1])beam([cx-h-.15,P-.13,cz+sz*(h-.05)],[cx+h+.15,P-.13,cz+sz*(h-.05)],.14,.1,pwGrey,WOOD);
-  for(let x=cx-h;x<cx+h-.01;x+=.15)box(x+.075,P-.03,cz,.14,.04,2*h+.1,mul(pwPlank,rnd(.75,1)),WOOD);
+  for(let x=cx-h;x<cx+h-.01;x+=.15)block([x+.075,P-.03,cz],mul(Z,2*h+.1),mul(Y,.04),mul(X,.14),mul(pwPlank,rnd(.75,1)));
   // Corner posts up to the roof, a rail round three sides at hip height, a shooting rail.
   const roofLo=P+1.85,roofHi=P+2.15;
   for(const [sx,sz] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
     const x=cx+sx*(h-.05),z=cz+sz*(h-.05);
-    tube([x,P-.1,z],[x,sz<0?roofLo:roofHi,z],.05,.045,pwBark(.88),BARK,6);
+    tube([x,P-.1,z],[x,mix(roofLo,roofHi,.5+(z-cz)/(2*h+.7))+.034,z],.05,.045,pwBark(.88),BARK,6);
     farPillar(x,z,.06,P-.2,roofHi);
   }
   const rail=(a,b,y)=>tube([a[0],y,a[1]],[b[0],y,b[1]],.035,.035,pwBark(.85),BARK,5);
@@ -1522,6 +1773,33 @@ function pwHighSeat(){
       const off=[side*(h-.05),-.025,0];
       beam(add(front,off),add(back,off),.09,.09,pwDark);
     }
+    // Knees under the seat deck, each mortised into its own pole.
+    for(const [foot,top] of legs){
+      const side=Math.sign(top[0]-cx),sd=Math.sign(top[2]-cz);
+      beam(lerp(foot,top,.752),[cx+side*.28,P-.141,cz+sd*.85],.074,.069,pwGrey);
+      tube([cx+side*.9,P-.116,cz+sd*.86],[cx+side*.9,P-.116,cz+sd*.985],.034,.026,pwTin,IRON,6,true);
+    }
+    // An extended brass glass resting on the shooting rail, held
+    // between a pair of low wooden stops. A silk strap drops over it.
+    const p=(x,h,d=0)=>[cx+x,P+1.07+h,cz-.85+d];
+    const lens=tint(0x284856),leather=tint(0x66302b);
+    for(const s of [-1,1]){
+      for(const d of [-1,1])box(...p(-.15+.248*s,.015,d*.064),.062,.031,.031,pwDark);
+    }
+    for(const [a,b,r,col,mat] of [[-.559,-.413,.038,brass,BRASS],[-.419,-.233,.045,pwTin,IRON],
+      [-.238,.19,.059,leather,CLOTH],[.186,.283,.063,brass,BRASS]]){
+      tube(p(a,.06),p(b,.06),r,r,col,mat,10,true);
+    }
+    for(const [a,r] of [[-.558,.047],[-.418,.052],[-.228,.065],[.176,.066],[.278,.068]]){
+      tube(p(a-.014,.06),p(a+.014,.06),r,r,brass,BRASS,10,true);
+    }
+    tube(p(.292,.06),p(.297,.06),.052,.05,lens,IRON,10,true);
+    const strap=[];
+    for(let j=0;j<=12;j++){
+      const f=j/12,w=sin(f*PI);
+      strap.push(p(-.224+.405*f,.063-.296*w*w,.062+.114*w));
+    }
+    wire(strap,.009,leather,CLOTH,4);
     // The dark lantern needs a hanger down from the sloping boards.
     tube([cx+.55,roofLo-.05,cz-.2],[cx+.55,mid[1]+.02,cz-.2],.007,.007,pwIron,IRON,4);
     beam(add(front,[-1.13,-.016,0]),add(front,[1.13,-.016,0]),.1,.06,pwGrey);
@@ -1809,14 +2087,62 @@ function ravineWreck(){
     for(let k=0;k<4;k++)for(let j=-2;j<=2;j++){
       const p=add(at0,add(mul(t,j*.36+(k%2)*.18),mul(inward,rnd(-.05,.05))));
       p[1]=g-.25+k*.3+.15;
-      block(p,mul(t,.34),[0,.28,0],mul(inward,1.1),pwRock(rnd(.7,1.1)),ROCK);
+      block(p,mul(t,.358),[0,.3,0],mul(inward,1.1),pwRock(rnd(.7,1.1)),ROCK);
     }
     farBox(min(at0[0]-1,at0[0]+1),max(at0[0]-1,at0[0]+1),at0[2]-.7,at0[2]+.7,g-1,g+1);
     const deck=g+1.1;
+    const origin=at(at0,Y,deck);
+    const pt=(u,h,v=0)=>at(at(at(origin,t,u),Y,h),inward,v);
+    aside(farSeed('ravine/wreck'+side),()=>{
+      // Fill the gap between piers and beams. The broken rail and
+      // the cable retain the angles of the old span.
+      block(pt(.048,-.124),mul(t,2.11),[0,.108,0],mul(inward,1.28),pwRock(1.1),ROCK);
+      block(pt(.082,-.607),mul(t,1.744),[0,.87,0],mul(inward,1.029),pwRock(.56),ROCK);
+      for(const s of [-1,1]){
+        beam(pt(s*.583,-.071),pt(s*.583,1.14),.111,.136,timber,WOOD,t);
+        const head=pt(s*.583,1.096);
+        tube(at(head,Y,-.13),at(head,Y,-.047),.103,.101,iron,IRON,7,true);
+        lathe(at(head,Y,.018),[[.111,0],[.099,.057],[.056,.081],[.072,.125],[0,.326]],7,timber,WOOD);
+        if(s>0&&side>0)continue;
+        const len=s<0?1.131:1.678;
+        beam(pt(s*.58,.968),pt(s*.58,.902,len),.073,.08,timber);
+        for(let j=1;j<=4;j++){
+          const a=pt(s*.58,.951-j*.013,len*j/4);
+          const bottom=j<3?pt(s*.57,.083,len*j/4):at(a,Y,-rnd(.15,.66));
+          tube(a,bottom,.025,.016,iron,IRON,5,true);
+        }
+      }
+      for(let j=0;j<(side>0?8:12);j++){
+        const d=-.794+j*.204,rise=.134-.15*(d+.9)/3.61;
+        beam(pt(-.754,rise,d),pt(.754,rise,d),.08,.187,mul(timber,rnd(.74,1.24)));
+        if(j%2)pwIcicle(pt(-.742,rise,d),rnd(.156,.452),.024);
+      }
+      if(side<0){
+        // The surviving cable returns to a transverse pin.
+        beam(pt(-.579,.185),pt(.583,.185),.064,.074,timber);
+        tube(pt(0,.183,-.065),pt(0,.183,.157),.043,.031,pwTin,IRON,6,true);
+      }else{
+        const lantern=pt(-.61,1.756);
+        tube(pt(-.588,.925),at(lantern,t,-.208),.031,.018,iron,IRON,6);
+        tube(at(lantern,t,-.209),at(lantern,t,.075),.021,.018,iron,IRON,6);
+        pwLantern(lantern,true,.394).radius=7;
+      }
+    });
     for(const o of [-.55,.55]){
       const a=add(at0,add(mul(t,o),[0,deck-at0[1],0])),snap=rnd(1.4,2.6),droop=side>0&&o>0;
-      const b=droop?add(a,add(mul(inward,1.2),[0,-3.6,0])):add(a,add(mul(inward,snap+1.2),[0,-.15,0]));
-      beam(add(a,mul(inward,-.9)),b,.18,.2,mul(timber,rnd(.8,1.1)),WOOD);
+      // Break beyond the stonework, so the loose beam hangs down
+      // into the ravine instead of passing through the pier.
+      const b=droop?pt(o,-3.693,3.622):at(at(a,inward,snap+1.2),Y,-.15);
+      const hinge=pt(o,-.069,1.982);
+      beam(at(a,inward,-.9),droop?hinge:b,.18,.2,mul(timber,rnd(.8,1.1)),WOOD);
+      if(droop)aside(farSeed('ravine/loose'),()=>{
+        beam(hinge,b,.177,.193,timber);
+        tube(at(hinge,t,-.154),at(hinge,t,.152),.069,.072,iron,IRON,7,true);
+        for(let j=1;j<=7;j++){
+          const q=lerp(hinge,b,j*.126),reach=rnd(.21,.96);
+          beam(at(q,t,-reach),at(q,t,.145),.07,.179,mul(timber,rnd(.69,1.269)),WOOD,inward);
+        }
+      });
       for(let s=0;s<4;s++)tube(b,add(b,add(mul(inward,rnd(.1,.35)),[rnd(-.08,.08),rnd(-.1,.1),rnd(-.08,.08)])),.03,.004,timber,WOOD,3);
     }
     if(side<0){
@@ -1828,12 +2154,15 @@ function ravineWreck(){
   // The span, broken on the floor: timbers askew and planks under snow.
   for(let k=0;k<5;k++){
     const d=rnd(-1.6,1.6),p=pwSpine(i,1,d,0),turn=rnd(-.6,.6)+(k%2)*1.4,L=rnd(2,4.2),a=[cos(turn)*L/2,0,sin(turn)*L/2];
-    const y=RV.bed[i]+.5;
-    beam(add([p[0],y,p[2]],mul(a,-1)),add([p[0],y+rnd(-.2,.35),p[2]],a),.18,.16,mul(timber,rnd(.7,1)),WOOD);
+    const base=q=>{q[1]=max(RV.bed[i]-.019,farGround(q[0],q[2]))+.036;return q};
+    const left=base(sub(p,a)),right=at(base(add(p,a)),Y,rnd(-.035,.065));
+    beam(left,right,.18,.16,mul(timber,rnd(.7,1)),WOOD);
   }
   for(let k=0;k<9;k++){
     const d=rnd(-2,2),p=pwSpine(i,1,d,RV.bed[i]+.55),turn=rnd(0,TAU);
-    block([p[0],p[1]+rnd(-.1,.2),p[2]],[cos(turn)*1.3,0,sin(turn)*1.3],[0,.05,0],[-sin(turn)*.24,0,cos(turn)*.24],mul(timber,rnd(.6,.9)),WOOD);
+    const h=max(RV.bed[i]-.018,farGround(p[0],p[2]))+rnd(.004,.024);
+    const up=farNormal(p[0],p[2]),along=norm(cross(up,dir(turn+PI/2)));
+    block([p[0],h,p[2]],mul(along,1.3),mul(up,.062),mul(cross(along,up),.24),mul(timber,rnd(.6,.9)),WOOD);
   }
 }
 
@@ -2248,6 +2577,24 @@ function pwFallenBirch(){
   const line=[];
   for(let t=0;t<=1.0001;t+=.1){const s=mix(a-.5,b+.5,t),l=mix(1.05,.62,sin(PI*t));line.push(pwP(F,s,l,mix(ga+1.05,gb+1.05,t)-.55*sin(PI*t)))}
   wire(line,.012,tint(0x6b5a44),CLOTH,4);
+  aside(farSeed('ravine/knots'),()=>{
+    // Frayed guide threads catch the light beside the narrow way.
+    // Secure both returns to the tops of the old stakes.
+    const cloth=tint(0x842439),rope=tint(0x876b51);
+    for(const p of [line[0],line.at(-1)]){
+      for(let j=0;j<3;j++)tube(at(p,Y,-.037*j),at(p,Y,.031-.037*j),.053,.052,rope,CLOTH,7);
+      lathe(at(p,Y,.035),[[.044,0],[.056,.041],[.032,.076],[0,.121]],7,pwTin);
+    }
+    for(let k=2;k<line.length-1;k+=2){
+      const head=line[k],end=at(at(head,side,.156),Y,-rnd(.321,.687));
+      const points=Array.from({length:6},(_,i)=>at(lerp(head,end,i/5),side,.041*sin(.9*i+k)*i/5));
+      tube(at(head,axis,-.045),at(head,axis,.047),.019,.019,rope,CLOTH,6);
+      for(let j=0;j<5;j++){
+        const a=points[j],b=points[j+1];
+        face(at(a,axis,-.026),at(a,axis,.026),at(b,axis,.026),at(b,axis,-.026),side,cloth,CLOTH);
+      }
+    }
+  });
   // Walking: on the trunk's top, kept to it over the drop; the trunk in the way elsewhere.
   pwFrameFloor(F,-.6,len,-.5,.5,s=>top(s));
   const lo=min(...ss.map(yc))-1.6,hi=max(...ss.map(top))+1.7;

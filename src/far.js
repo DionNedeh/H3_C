@@ -155,6 +155,32 @@ function farNormal(x,z){
   return norm([farGround(x-e,z)-farGround(x+e,z),2*e,farGround(x,z-e)-farGround(x,z+e)]);
 }
 
+// A soft contact shadow where tree feet, walls and posts meet the ground.
+// Stamp each footprint into a single-channel map at terrain resolution at
+// load time. Use the nearest surface, so adjoining walls never add a dark
+// seam at a corner. Omit things carried above the soil, such as the bridge.
+function groundContacts(colliders){
+  const {n,step,x0,z0}=FIELD,mask=new Uint8Array(n*n);
+  for(const c of colliders){
+    const [l,r,b,t]=c.box;
+    // A boundary or an indoor volume does not cast a solid footprint.
+    if(r-l>22||t-b>22)continue;
+    const i0=max(0,floor((l-.84-x0)/step)),i1=min(n-1,Math.ceil((r+.84-x0)/step));
+    const j0=max(0,floor((b-.84-z0)/step)),j1=min(n-1,Math.ceil((t+.84-z0)/step));
+    for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+      const k=j*n+i,y=far.height[k];
+      if(c.y0>y+.16||c.y1<y+.09)continue;
+      const x=x0+i*step,z=z0+j*step;
+      const d=c.kind===0?hypot(x-c.x,z-c.z)-c.r:c.kind===1?
+        segmentDistance(x,z,c.ax,c.az,c.bx,c.bz)-c.r:
+        hypot(max(c.x0-x,x-c.x1,0),max(c.z0-z,z-c.z1,0));
+      const a=1-smooth(-.063,.81,d);
+      mask[k]=max(mask[k],floor(255*a*a));
+    }
+  }
+  return mask;
+}
+
 // ---- Shaping the ground: what an area's shape(field) may do before the terrain exists.
 // Covers paint the ground: frost and snow (red, half and full), ash (green), stone (blue)
 // and mud (alpha).
@@ -511,6 +537,10 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
   const coverMap=texture(tex2,gl.LINEAR_MIPMAP_LINEAR);
   gl.texImage2D(tex2,0,gl.RGBA8,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,far.cover);
   gl.generateMipmap(tex2);
+  const contactMap=texture(tex2,gl.LINEAR);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
+  gl.texImage2D(tex2,0,gl.R8,n,n,0,gl.RED,gl.UNSIGNED_BYTE,groundContacts(far.colliders));
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
   // One grid serves every tile: 33 x 33 points, and a skirt along each edge.
   const verts=[],index=[];
   const id=(i,j,s)=>{verts.push(i,j,s);return verts.length/3-1};
@@ -665,7 +695,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     const lod=kit.lods[li];
     gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
     for(let i=0;i<3;i++)gl.vertexAttribPointer(4+i,4,gl.FLOAT,false,48,first*48+i*16);
-    gl.drawElementsInstanced(gl.TRIANGLES,lod.stream.count,gl.UNSIGNED_INT,0,count);
+    lod.stream.drawInstances(gl,count);
   }
   // The kits' draws for one pass, each [kit, level, buffer, first, count, crossMirror].
   function kitDraws(eye,planes,shadow=false,mirrorY=null){
@@ -734,7 +764,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     for(const c of list)if(c.stream.count&&!(planes&&farOutside(planes,c.lo,c.hi)))c.stream.draw(gl);
   }
   const farActors=Object.values(actors).filter(a=>a.region===1);
-  for(const a of farActors)a.stream.upload(gl);
+  for(const a of farActors)a.upload(gl);
   // The moon's shadow over 128 m round a point near the viewer, baked again as they move.
   let shadowMap=null,shadowAt=null,shadowVP=null;
   const ident=turnAbout([0,0,0],0);
@@ -807,7 +837,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
     if(rooms.length>4)rooms.length=4;
     roomLo.fill(1e5);roomHi.fill(1e5);
     for(let i=0;i<rooms.length;i++){roomLo.set(rooms[i][1].lo,i*3);roomHi.set(rooms[i][1].hi,i*3)}
-    return {farMoon,farCover:coverMap,farBounds:bounds,farHeight:heightMap,
+    return {farMoon,farCover:coverMap,groundShade:contactMap,farBounds:bounds,farHeight:heightMap,
       farShadow:shadowMap.depth,farShadowVP:shadowVP,
       farLightCount:lights.length,farRoomCount:rooms.length,farAirCount:airCount,
       'farLightPos[0]':lightPos,'farLightColor[0]':lightColor,
@@ -840,7 +870,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       else if(cross)(s.cullable?kOpCrossCull:kOpCrossOpen).push(d);
       else (s.cullable?kOpSafeCull:kOpSafeOpen).push(d);
     }
-    return {tilesSafe,tilesCross,opSafeCull,opSafeOpen,opCrossCull,opCrossOpen,cutSafe,cutCross,
+    const moving=farActors.filter(a=>(params.reflected?a.drawInMirror:a.drawInMain)&&a.visible(planes));
+    return {tilesSafe,tilesCross,moving,opSafeCull,opSafeOpen,opCrossCull,opCrossOpen,cutSafe,cutCross,
       kOpSafeCull,kOpSafeOpen,kOpCrossCull,kOpCrossOpen,kCutSafe,kCutCross};
   }
   // Draws a plan into the bound target: depth alone (depthOnly) or shading.
@@ -903,8 +934,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves}){
       }
     }
     let actorProg=null;
-    for(const a of farActors){
-      if(!(r===0?a.drawInMain:a.drawInMirror))continue;
+    for(const a of plan.moving){
       if(!actorProg){
         actorProg=depthOnly?(portal?useFarActorPreClip:(r===1?useFarActorPreMirrorY:useFarActorPrePure)):(bothSides?useFarActorCutout:useFarActorOpaque);
         actorProg({...p,uModel:a.model});

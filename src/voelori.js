@@ -212,8 +212,12 @@ function votive(p,w,gem,detail=true,facing=1){
 }
 function cabinTokens(){
   batch=solid;
-  votive([0,3.38,.041],.66,[.22,.026,.015]);
-  votive([.25,2.592,-5.482],.28,[.075,.009,.006]);
+  // Reserve the same random draws as the old five-drop sign so the
+  // porch candles and the offerings remain in their original places.
+  aside(12710,doorMedallion);
+  skip(40+107+5*15);
+  // Tuck the longest pendant into the frame, above the silver.
+  votive([.25,2.671,-5.482],.28,[.075,.009,.006]);
   // The same sign, tied to the notched stake on the trail.
   const [cx,cz]=cairnSpots[1];
   votive([cx+.08,ground(cx,cz)+.715,cz-.019],.37,[.12,.016,.009]);

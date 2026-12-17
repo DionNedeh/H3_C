@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {runInNewContext,Script} from 'node:vm';
+import {createContext,Script} from 'node:vm';
 import {build} from '../src/assemble.mjs';
 
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8').replaceAll('\r\n','\n');
@@ -79,18 +79,122 @@ function check(){
   }
   assert.equal(span[0],span[1]);assert(span[0]>.39&&span[0]<.43);
 
+  // Exercise both index sizes, page growth, in-place compression, partial
+  // draws and instancing. Seams keep separate records at shared positions.
+  for(const [count,unique] of [[1539,false],[65535,true],[65538,false],[65538,true]]){
+    const buffers=[],calls=[];
+    const gl={
+      ARRAY_BUFFER:0,ELEMENT_ARRAY_BUFFER:1,UNSIGNED_SHORT:2,UNSIGNED_INT:4,
+      createVertexArray(){},createBuffer(){},bindVertexArray(){},bindBuffer(){},
+      vertexAttribPointer(){},enableVertexAttribArray(){},
+      bufferData(target,data){buffers[target]=data.slice()},
+      drawElements(...args){calls.push(args.slice(1))},
+      drawElementsInstanced(...args){calls.push(args.slice(1))}
+    };
+    const a=new Actor(),s=a.stream;
+    for(let i=0;i<count;i++){
+      s.vertex([i%3,i%2,-2],Z,unique?i:i%5,0,paint,i%7?IRON:WOOD);
+      if(i===1019)s.merged(); // merging during construction must not lose the tail
+    }
+    const raw=s.merged().slice(),stride=unique&&count>65535?4:2;
+    a.upload(gl);
+    assert.equal(buffers[1].BYTES_PER_ELEMENT,stride);
+    assert.equal(buffers[1].length,count);
+    assert.equal(buffers[0].length,(unique?count:60)*12);
+    for(let i=0;i<count;i++){
+      const off=buffers[1][i]*12;
+      for(let k=0;k<12;k++)assert.equal(buffers[0][off+k],raw[i*12+k]);
+    }
+    s.draw(gl);s.drawSome(gl,[6,12]);s.drawInstances(gl,4);
+    assert.deepEqual(calls,[[count,stride,0],[12,stride,6*stride],[count,stride,0,4]]);
+    const planes=farFrustum(perspective(.93,1));
+    assert(a.visible(planes));
+    assert(!a.visible(planes,translation([10,0,0])));
+    assert(!a.visible(planes,rotation(1,PI)));
+    assert(a.visible(planes,product(translation([0,0,-5]),rotation(1,PI))));
+  }
+
+  // A single crossing must never be swallowed by an unclipped range,
+  // even when just that middle cell falls outside the frustum. A nearer
+  // chunk amid distant ones also belongs to exactly one depth draw.
+  {
+    const s=new Stream(),eye=[0,0,0],planes=farFrustum(perspective(1,1));
+    const row=(x,y,z,i)=>({first:i*3,count:3,lo:[x,y,z],hi:[x+.1,y+.2,z+.1]});
+    for(const x of [0,10]){
+      s.cells=[row(0,1,-28,0),row(x,-.1,-2,1),row(0,1,-26,2)];
+      s.group();
+      assert.deepEqual(s.visiblePass(planes,1,0,eye),[[0,9],[],[0,9]]);
+      assert.deepEqual(s.visiblePass(planes,-1,0,eye),[[0,9],[0,9],[]]);
+      for(const c of s.cells){c.first*=700;c.count*=700}
+      s.group();
+      const safe=[0,2100,4200,2100];
+      const mixed=x?[safe,safe,[]]:[[0,6300],safe,[2100,2100]];
+      assert.deepEqual(s.visiblePass(planes,1,0,eye),mixed);
+      assert.deepEqual(s.visiblePass(planes,1,0),mixed);
+    }
+  }
+
+  // The second figure is confined to the room reflection. Its head
+  // inclines while the body stays put, and the game clock can freeze it.
+  aside(86213,loftMourner);
+  for(const a of [actors.mourner,actors.mournerHead]){
+    assert(a.stream.count>0&&a.drawInRoomMirror);
+    assert(!a.castShadow&&!a.drawInMain&&!a.drawInMirror&&!a.region);
+  }
+  const first=actors.mournerHead.model;
+  poseMourner(4);
+  const tilted=actors.mournerHead.model;
+  assert.notDeepEqual(tilted,first);
+  poseMourner(4);
+  assert.deepEqual(actors.mournerHead.model,tilted);
+  for(const m of [first,tilted]){
+    const neck=transformPoint(m,figureNeck);
+    assert(hypot(...sub(neck,at(mournerAt,Y,figureNeck[1]-mournerSeat)))<1e-5);
+  }
+
+  // A single articulated mesh moves along several bounded patches.
+  batch=new Stream();aside(9352,spiderMesh);
+  const spider=batch.merged();
+  assert(spider.length%36===0&&spider.length>0&&spider.every(Number.isFinite));
+  for(let i=0;i<spider.length;i+=36){
+    const p=off=>spider.slice(i+off,i+off+3);
+    assert(hypot(...cross(sub(p(12),p(0)),sub(p(24),p(0))))>1e-12);
+    for(const j of [0,12,24])assert(p(j)[2]>=0,'Foot below timber');
+  }
+  for(const run of spiderRuns){
+    const [center,axis,n,a,b]=run;
+    let distance=0,stopped=false,last,facing;
+    for(let j=0;j<=240;j++){
+      const {p,right,forward}=spiderPose(run,j/10),delta=sub(p,center);
+      assert(abs(dot(delta,n))<1e-6);
+      assert(abs(dot(delta,axis))<=a+1e-6&&abs(dot(delta,cross(axis,n)))<=b+1e-6);
+      assert(abs(dot(cross(right,forward),n)-1)<1e-6);
+      if(last){
+        const step=hypot(...sub(p,last));
+        assert(step<.09,'Spider jumped between positions');
+        assert(dot(facing,forward)>.71,'Spider snapped through a turn');
+        stopped||=step===0;
+        distance+=step;
+      }
+      last=p;facing=forward;
+    }
+    assert(stopped&&distance>3*a);
+  }
+
   // Each part of the watcher must stay closed when the head moves on its
   // own. Check both the window mesh and the lighter apparitions.
   for(const detailed of [true,false])for(const head of [false,true]){
-    const points=[],edges=new Map();
+    const points=[],normals=[],edges=new Map();
     watcherForm(head,(p,n)=>{
       assert(p.every(Number.isFinite)&&abs(hypot(...n)-1)<1e-6);
-      points.push(p);
+      points.push(p);normals.push(n);
     },detailed);
     assert(points.length>0&&points.length%3===0);
     for(let i=0;i<points.length;i+=3){
       const [a,b,c]=points.slice(i,i+3);
-      assert(hypot(...cross(sub(b,a),sub(c,a)))>1e-9,'Collapsed watcher triangle');
+      const face=cross(sub(b,a),sub(c,a));
+      assert(hypot(...face)>1e-9,'Collapsed watcher triangle');
+      for(let j=0;j<3;j++)assert(dot(face,normals[i+j])>0,'Inverted watcher facet');
       for(const [u,v] of [[a,b],[b,c],[c,a]]){
         const key=u+'|'+v;
         assert(!edges.has(key),'Duplicated watcher edge');
@@ -192,5 +296,9 @@ function check(){
 // Load the same definitions as the game, omitting startup and the DOM.
 const definitions=scripts.filter(script=>script.startsWith('\n// ')&&
   !script.startsWith('\n// ritual.js')&&!script.startsWith('\n// main.js'));
-runInNewContext(definitions.join('\n')+'\n('+check.toString()+')()',{assert});
+// Run each script separately as the browser does. Concatenating them
+// would hoist functions out of files that have not yet loaded.
+const scope=createContext({assert});
+for(const code of definitions)new Script(code).runInContext(scope);
+new Script('('+check.toString()+')()').runInContext(scope);
 console.log('Standalone build, mesh winding, normals, curtain bounds, terrain, trails, portal and tilted bounds passed.');

@@ -226,6 +226,6 @@ function batFlock(gl,program){
     use(params);
     gl.bindVertexArray(mesh.vao);
     gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,n);
-    gl.drawElementsInstanced(gl.TRIANGLES,mesh.count,gl.UNSIGNED_INT,0,n/8);
+    mesh.drawInstances(gl,n/8);
   };
 }

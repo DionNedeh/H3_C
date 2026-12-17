@@ -874,6 +874,7 @@ precision highp sampler2DArray;
 precision highp sampler2DShadow;
 in vec3 P,Nw;
 uniform sampler2DArray relief;
+uniform sampler2D groundShade;
 `+noiseGLSL+air+farLightGLSL+`
 out vec4 color;
 void main(){
@@ -884,7 +885,9 @@ void main(){
   vec2 rg=(data.ga-.5)*3.11;
   n=normalize(n-vec3(rg.x,0.,rg.y));
   float gloss=53.,spec=.15+smoothstep(.22,.68,data.b)*.431;
-  vec4 k=texture(farCover,(P.xz-farBounds.xy)*farBounds.zw);
+  vec2 groundUV=(P.xz-farBounds.xy)*farBounds.zw;
+  vec4 k=texture(farCover,groundUV);
+  float contact=texture(groundShade,groundUV).r*(1.-smoothstep(24.,53.,dist));
   float grain=fb(P.xz*1.7),fine=fb(P.xz*8.3+3.);
   // Wind scours the frost into long tongues around exposed peat and
   // loose shale. Use the existing mipmapped noise so the texture fades
@@ -952,6 +955,7 @@ void main(){
     }
   }
   lit+=albedo*farLamps(P,n,v,gloss,spec*2.,vec3(1.));
+  lit*=1.-.592*contact;
   color=vec4(farMist(lit,P,-v,dist),1.);
 }`;
 
@@ -1140,9 +1144,13 @@ void main(){
     // Uneven paper bark. Offset the rows independently and break the
     // lenticels into tapered dashes with raised, pale lower lips.
     vec2 bark=vec2(ar,up)+.035*P.xz;
-    float grain=fb1(bark*vec2(5.2,12.3));
+    // Reuse the fine wood relief for the grain of the paper, turned
+    // across the stem. Its mip levels soften the ridges in the distance.
+    vec2 paperUV=bark*vec2(.834,3.12);
+    vec4 paper=texture(relief,vec3(paperUV,0.));
+    float grain=clamp(paper.r*1.75-.375,0.,1.);
     float wear=fb(bark*vec2(2.2,1.17)+3.);
-    float course=up*16.+wear*1.37+.26*grain;
+    float course=up*16.+wear*1.37+.19*grain;
     vec2 lq=vec2(ar*3.86+floor(course)*.617,course),lf=fract(lq)-.5;
     vec4 lc=nt(floor(lq)+13.);
     float cut=lf.y+(lc.w-.5)*.37+lf.x*(lc.y-.5)*.5;
@@ -1155,11 +1163,12 @@ void main(){
     float skirt=1.-smoothstep(foot-.37,foot+.32,up);
     float fiss=abs(fb(bark*vec2(6.5,1.4))-.5),crack=1.-smoothstep(.012,.078,fiss);
     float peel=smoothstep(.57,.72,grain*.4+wear*.6);
-    vec3 white=albedo*(.73+.29*wear+.23*grain+.28*lip);
+    vec3 white=albedo*(.61+.34*wear+.404*grain+.35*lip);
     white*=mix(vec3(1.),vec3(.78,.54,.4),peel*.83)*(1.-.91*dash);
     vec3 dark=albedo*vec3(.22,.2,.18)*(.43+1.02*grain)*(1.-.72*crack);
     albedo=mix(white,dark,skirt);
-    n=bump(n,(lip-dash)*.0025-skirt*crack*.012+grain*.003+peel*.003);
+    n=bumpGrad(n,paperUV,paper,.0022);
+    n=bump(n,(lip-dash)*.0025-skirt*crack*.012+peel*.003);
     gloss=24.;spec=.02+.09*(1.-skirt);
   }else if(mat==26){
     vec2 st=uv*vec2(.251,1.071);

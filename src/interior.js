@@ -91,6 +91,59 @@ function interior(){
   aside(88075,loftGallery);
   aside(88076,hearthFittings);
   aside(88077,writingTable);
+  aside(88078,parlourChandelier);
+}
+
+// A five-light chandelier above the writing corner. Snuffed wax,
+// tarnished bronze and cut garnets only reflect the room lights.
+// The easternmost arm leaves the mirror's view of the loft clear.
+function parlourChandelier(){
+  const stem=[-1.083,3.362,-2.7],bronze=tint(0xb78655),ink=tint(0x38231d);
+  const wax=tint(0xe4c491),glass=tint(0x902038);
+  const p=h=>at(stem,Y,h);
+  // Collar over the truss, a wrought drop rod and the central boss.
+  box(...p(.664),.062,.193,.129,steel,IRON);
+  for(const d of [-1,1]){
+    tube(at(p(.667),Z,.062*d),at(p(.667),Z,.076*d),.018,.011,bronze,BRASS,7,true);
+  }
+  lathe(stem,[[0,-.052],[.063,-.02],[.076,.021],[.059,.048],[.083,.094],
+    [.044,.114],[.018,.193],[.042,.234],[.018,.263],[.011,.495],
+    [.048,.56],[.049,.588],[0,.588]],9,bronze,BRASS);
+  const jewel=(foot,scale)=>{
+    lathe(foot,[[0,-scale],[scale*.27,-scale*.279],[.184*scale,-.091*scale],[0,0]],6,glass,GARNET);
+  };
+  jewel(p(-.029),.12);
+  for(let i=0;i<5;i++){
+    const a=i*TAU/5+.31;
+    const arm=(r,h)=>at(p(h),dir(a),r);
+    const cup=arm(.34,.158);
+    const scroll=[arm(.064,.023),arm(.13,.092),arm(.226,.104),arm(.314,.06),
+      arm(.36,.069),arm(.367,.117),arm(.341,.154)];
+    wire(scroll,.013,bronze,BRASS,5);
+    wire([arm(.031,.237),arm(.119,.121),arm(.202,.101)],.009,steel,IRON,5);
+    // A festoon of small brass beads between the arms. One of the
+    // pendants has gone missing, leaving only the hook on its chain.
+    const next=at(p(.104),dir(a+TAU/5),.226),start=scroll[2];
+    const q=t=>at(lerp(start,next,t),Y,-.083*sin(t*PI));
+    for(let j=0;j<8;j++){
+      tube(q(j/8),q((j+1)/8),.005,.005,agedGold,BRASS,4);
+      if(j===2||j===6)lathe(q(j/8),[[0,-.019],[.014,0],[0,.019]],6,agedGold,BRASS);
+    }
+    const hook=q(.5);
+    tube(hook,at(hook,Y,-.026),.009,.007,bronze,BRASS,5);
+    if(i!==3)jewel(at(hook,Y,-.022),.084);
+    lathe(cup,[[0,-.039],[.025,-.039],[.071,-.008],[.075,.008],[.044,.004],
+      [.038,.049],[.041,.058],[.034,.057]],8,bronze,BRASS);
+    // A curled lip with its wick just off centre and old wax
+    // running over the holder.
+    const height=rnd(.117,.241),top=at(cup,Y,height);
+    tube(at(cup,Y,.047),top,.035,.029,wax,CLOTH,9,true);
+    tube(top,add(top,[.005,.021,-.002]),.004,.002,ink,CLOTH,4);
+    for(let k=0;k<3;k++){
+      const edge=dir(a+k*2.083);
+      tube(at(top,edge,.029),at(at(cup,Y,rnd(.027,.071)),edge,.037),.007,.004,wax,CLOTH,4);
+    }
+  }
 }
 function roomJoinery(frame){
   // The deep jambs end at the inner face of the wall. Keep the moulding
@@ -161,7 +214,8 @@ function writingTable(){
       Y,mul(wax,1.44),GARNET);
   }
   for(const [x,z,r] of [[.042,.084,.006],[.073,.093,.004],[-.092,.115,.008]]){
-    lump(p(x,z,.001),[r,.002,r],wax,GARNET,7,3,.06);
+    tube(p(x,z,-.001),p(x,z,.003),r,r*.69,wax,GARNET,7,true);
+    skip(13);
   }
   // The little stamp stands behind the packet. The ebonised handle
   // flares at the foot and has a short fluted brass ferrule.
@@ -238,7 +292,8 @@ function loft(frame){
       face(a,b,c,d,norm(cross(sub(d,a),X)),leather,CLOTH,.6,.083,0,i*.083);
       for(const s of [-1,1]){
         const x=2.2+.302*s;
-        for(const p of [[x,4.02,-.9],lid(x,i),lid(x,i+1)])V(p,mul(X,s),p[1],p[2],leather,CLOTH);
+        const end=[[x,4.02,-.9],lid(x,i),lid(x,i+1)];
+        for(const p of s>0?end:end.reverse())V(p,mul(X,s),p[1],p[2],leather,CLOTH);
       }
     }
     box(2.2,4.017,-.9,.619,.022,.563,steel,IRON);
@@ -706,7 +761,8 @@ function furnish(soot){
     batch=actors.clockMinute.stream;hand(1.08,.105,.008);
     batch=actors.pendulum.stream;
     beam([x+.006,y-.11,cz],[x+.006,y-.36,cz],.006,.004,dull,IRON);
-    lump([x+.012,y-.38,cz],[.008,.045,.045],dull,BRASS,10,4,0);
+    tube([x+.004,y-.38,cz],[x+.02,y-.38,cz],.049,.044,dull,BRASS,16,true);
+    skip(29); // keep the draws of the old flattened bob
     batch=solid;
     aside(64473,()=>{
       tube([x,y,cz],[x+.016,y,cz],.014,.01,brass,BRASS,10,true);
@@ -794,22 +850,19 @@ function furnish(soot){
   }
   batch=actors.barredLeaf.stream;
   aside(11944,()=>{
-    // Mount the escutcheon to the leaf, behind the moving bar.
-    box(-1.88,1.947,-5.492,.078,.192,.042,frame2());
+    // The bar rises to y=1.97 before drawing clear of the leaf.
+    // Mount the whole lock above that sweep, including its lower tip.
+    box(-1.88,2.128,-5.492,.097,.244,.042,frame2());
     for(const y of [1.15,2.55]){
       tube([-2.818,y-.063,-5.478],[-2.818,y+.063,-5.478],.021,.021,steel,IRON,7,true);
       for(const x of [-2.74,-2.47])tube([x,y,-5.48],[x,y,-5.463],.012,.008,brass,BRASS,6,true);
       for(const d of [-1,1])beam([-2.433,y,-5.476],[-2.36,y+d*.04,-5.476],.017,.012,rust,IRON);
     }
-    // Iron fan above the diagonal, with a cast rose at the spring point.
-    for(let j=-3;j<=3;j++){
-      const a=j*.4;
-      beam([-2.3,2.554,-5.50],[-2.3+.469*sin(a),2.55+.294*cos(a),-5.50],.018,.019,steel,IRON);
-    }
-    tube([-2.3,2.552,-5.505],[-2.3,2.552,-5.464],.065,.045,dull,BRASS,8,true);
+    batEscutcheon();
   });
-  box(-1.88,1.95,-5.47,.05,.16,.012,rust,IRON);
-  lump([-1.88,1.86,-5.45],[.025,.032,.014],rust,IRON,8,4,0);
+  box(-1.88,2.13,-5.47,.079,.179,.012,rust,IRON);
+  lump([-1.88,2.165,-5.45],[.032,.032,.026],dull,BRASS,8,4,0);
+  aside(11945,barredLock);
   batch=actors.barredLight.stream;
   face([-2.84,.8,-5.549],[-1.76,.8,-5.549],[-1.76,.83,-5.549],[-2.84,.83,-5.549],Z,[.5,1.15,1.0],GLOW);
   face([-2.852,.83,-5.548],[-2.842,.83,-5.548],[-2.842,2.88,-5.548],[-2.852,2.88,-5.548],Z,[.22,.5,.45],GLOW);
@@ -862,6 +915,68 @@ function furnish(soot){
     }
   });
 }
+// Cast bat above the brace of the rear door. The scallops are cut
+// through to the boards, and every raised vein terminates on a cusp.
+function batEscutcheon(){
+  const brass=tint(0xb88348),iron=tint(0x884130),wine=tint(0x85263c);
+  for(const d of [-1,1]){
+    const p=(x,y,h=0)=>[-2.3+d*x,2.55+y,-5.483+h];
+    const wing=[[.046,.053],[.142,.017],[.256,.047],[.374,.106],[.445,.237]];
+    const shoulder=p(.174,.258,.007);
+    const collar=p(.027,.146),tip=p(.445,.237);
+    const triangle=(a,b,c,col)=>{
+      const n=norm(cross(sub(b,a),sub(c,a)));
+      for(const q of d>0?[a,b,c]:[a,c,b])V(q,mul(n,d),q[0],q[1],col,IRON);
+    };
+    triangle(shoulder,collar,p(...wing[0]),iron);
+    for(let i=1;i<wing.length;i++){
+      const a=p(...wing[i-1]),b=p(...wing[i]);
+      let prev=a;
+      for(let j=1;j<=4;j++){
+        const t=j*.25,swell=sin(PI*t);
+        const q=add(lerp(a,b,t),[-d*.012*swell,.038*swell,-.008*swell]);
+        triangle(shoulder,prev,q,i%2?iron:mul(iron,.72));
+        prev=q;
+      }
+      tube(shoulder,b,.009,.004,brass,BRASS,5);
+    }
+    wire([p(.019,.139),shoulder,p(.279,.267),tip],.013,brass,BRASS,5);
+    triangle(shoulder,tip,p(.279,.267),iron);
+    tube(p(.039,.141,-.023),p(.039,.141,.02),.025,.017,brass,BRASS,6,true);
+    tube(p(.023,.182),p(.048,.268),.022,0,brass,BRASS,6);
+    carvedLeaf(p(.012,.042,.009),p(.052,.137,.009),mul(X,.019),.022,Z,brass);
+  }
+  const q=(h,z)=>[-2.3,2.55+h,z];
+  tube(q(.091,-5.515),q(.091,-5.469),.053,.057,steel,IRON,10,true);
+  carvedLeaf(q(.004,-5.47),q(.198,-5.47),mul(X,.055),.032,Z,brass);
+  votiveLens(q(.104,-5.439),[.031,.048,.019],wine,GARNET,10,5);
+  votiveLens(q(.166,-5.472),[.048,.043,.041],brass,BRASS,9,5);
+}
+
+// A pierced keyhole, cast beading and a drop handle. These travel
+// with the planks even when the viewer returns from the far side.
+function barredLock(){
+  const p=(x,y,z=-5.461)=>[-1.88+x,y,z];
+  const brass=tint(0xbc915a),ink=tint(0x170f12);
+  for(const d of [-1,1]){
+    const x=.036*d;
+    tube(p(x,2.04),p(x,2.222),.006,.006,brass,BRASS,5);
+    for(const h of [2.04,2.222])tube(p(x,h,-5.478),p(x,h,-5.453),.011,.007,brass,BRASS,6,true);
+    carvedLeaf(p(0,2.013),p(x,2.043),[0,.011,0],.006,Z,brass);
+    carvedLeaf(p(x,2.219),p(0,2.244),[0,.014,0],.008,Z,brass);
+  }
+  tube(p(0,2.165,-5.47),p(0,2.165,-5.423),.029,.016,brass,BRASS,8,true);
+  tube(p(0,2.072,-5.466),p(0,2.072,-5.457),.009,.009,ink,IRON,8,true);
+  face(p(-.003,2.069,-5.456),p(.003,2.069,-5.456),p(.008,2.047,-5.456),
+    p(-.008,2.047,-5.456),Z,ink,IRON);
+  const ring=[];
+  for(let i=0;i<=16;i++){
+    const a=i*TAU/16;
+    ring.push(p(.045*sin(a),2.122+.052*cos(a),-5.423+.009*cos(a)));
+  }
+  wire(ring,.008,brass,BRASS,6);
+}
+
 const frame2=()=>mul(oak,.4);
 // Steam off the mug, still warm on the first visit: three crossed cards over its rim that
 // the veil shader fills with thin rising wisps. The director takes it away, unseen, once
@@ -953,7 +1068,10 @@ function watcherForm(head,emit,detailed=true){
         p[2]+=.025*nose-.012*socket+.004*v*smooth(1.53,1.55,y)*(1-smooth(1.55,1.56,y));
       }
       const sweep=smooth(1.616,1.721,y);
-      p[0]-=.007*sweep;p[1]+=.053*p[0]*sweep;p[2]-=.004*sweep*cos(t*5);
+      p[0]-=.007*sweep;p[1]+=.053*p[0]*sweep;
+      // Let the swept hair converge at the crown. A full four
+      // millimetres of wave folded the narrowest rings inside out.
+      p[2]-=.004*sweep*(1-smooth(1.731,1.759,y))*cos(t*5);
     },true);
     for(const s of [-1,1]){
       form([[1.552,.006,.008,-.013,s*.079],[1.576,.012,.017,-.012,s*.084],
