@@ -12,7 +12,7 @@ One eye opens. Then another. When the room goes quiet, follow the cold light to 
 
 Everything in the scene is generated in code when the page loads: the geometry, textures, foliage, rain and the ambient sound. There are no 3D models, image textures, audio files or libraries. The whole thing ships as one self-contained `index.html`.
 
-![Bats circle above the roof as the cabin lights reflect in the rain](the-walls-grew-eyes.png)
+![Bats circle the cabin’s crescent weather vane as a figure watches from the left window. Lantern light reflects in puddles on the trail.](the-walls-grew-eyes.png)
 
 ## Running it
 
@@ -143,7 +143,7 @@ The game draws the [title emblem](src/template.html), [wall eyes](src/voelori.js
 | --- | --- |
 | `index.html` | The built, self-contained page. This is the file you open. |
 | `cabin-4k.png` | A 3840 × 2160 still of the original clearing before the Voelori changes. |
-| `the-walls-grew-eyes.png` | In-game capture of the opening view. |
+| `the-walls-grew-eyes.png` | A 1920 × 1080 capture of the opening view using `?still&samples=24`. |
 | `src/ritual.js` | Cabin timing, door permissions, the two exposures and interaction guidance. |
 | `src/voelori.js` | Procedural eye shaders, placement, votives, wax and brasswork. |
 | `src/victorian.js` | Iron tracery, roses, chalices, journal, clock dial, damask and enamel inlays. |
