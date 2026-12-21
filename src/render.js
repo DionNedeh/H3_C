@@ -192,9 +192,11 @@ function renderer(canvas,exact=false){
   const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
   const useGlass=program(meshVS,glassFS),usePresence=program(meshVS,presenceFS);
   const drawQuad=()=>{gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3)};
+  // No framebuffer is complete while the context is lost. That is an interruption the page
+  // already reports and recovers from by itself, not an error in a target.
   function validate(){
     const state=gl.checkFramebufferStatus(fb);
-    if(state!==gl.FRAMEBUFFER_COMPLETE)throw Error('Framebuffer error '+state);
+    if(state!==gl.FRAMEBUFFER_COMPLETE&&!gl.isContextLost())throw Error('Framebuffer error '+state);
   }
   function texture(target,filter,wrap=gl.CLAMP_TO_EDGE){
     const t=gl.createTexture();
