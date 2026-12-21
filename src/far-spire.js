@@ -989,7 +989,9 @@ function spirePassage(o,ao,ai,F){
     const angle=Math.acos(.5*w/(w-.018))/9;
     for(let i=0;i<9;i++){
       const a=(i+.026)*angle,b=(i+.974)*angle;
-      const p=[arc(ai,a),arc(ao,a),arc(ao,b),arc(ai,b)];
+      // Run each block 4 mm past both faces of the wall. Ending in the planes of the
+      // core, its ends flickered against the dark fill above the arch.
+      const p=[arc(ai-.004,a),arc(ao+.004,a),arc(ao+.004,b),arc(ai-.004,b)];
       const back=norm([sign*u[0]*cos((a+b)*.5),sin((a+b)*.5),sign*u[2]*cos((a+b)*.5)]);
       spireSlab(p.map(q=>at(q,back,.028)),mul(back,-1),.028,mul(T.stone,rnd(.68,.91)));
     }

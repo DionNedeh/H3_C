@@ -158,6 +158,30 @@ function check(){
     }
     assert.equal(face,36);
   }
+  // The stones lining the Spire's two doorways run on through both faces
+  // of the wall. Ending in the planes of its dark core, their ends used
+  // to flicker against the fill above each arch as the viewer moved.
+  {
+    const F=farSpire.floor,G=farSpire.gallery,centre=[farSpire.x,0,farSpire.z],saved=batch;
+    const doors=spireOpenings(F,G).filter(o=>o.door);
+    assert.equal(doors.length,2);
+    for(const o of doors){
+      const inner=1.5,outer=o.y0>=G-.01?1.95:2.36,n=spireN(o.k);
+      let corners=[],faces=0;
+      try{
+        batch={vertex(p){
+          corners.push(dot(sub(p,centre),n));
+          if(corners.length<3)return;
+          faces++;
+          for(const wall of [inner,outer])
+            assert(!corners.every(d=>abs(d-wall)<1e-4),'Spire doorway stone ends in the plane of the wall');
+          corners=[];
+        }};
+        aside(farSeed('spire/reveal'+o.k),()=>spirePassage(o,outer,inner,F));
+      }finally{batch=saved}
+      assert(faces>300);
+    }
+  }
   const viewer=[.25,2.22,-5.23];
   assert(standable(viewer[0],viewer[2]));
   const reflected=[viewer[0],viewer[1],2*mirrorZ-viewer[2]];
