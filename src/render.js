@@ -28,42 +28,92 @@ function uniformChanged(entry,value){
   }
   return true;
 }
-function renderer(canvas){
-  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
-  if(!gl)throw Error('This scene needs WebGL 2. Please enable graphics acceleration in your browser.');
-  const hdrFloat=!!gl.getExtension('EXT_color_buffer_float');
-  const hdr=hdrFloat||!!gl.getExtension('EXT_color_buffer_half_float');
-  const fmt=hdr?gl.RGBA16F:gl.RGBA8;
-  const ext=gl.getExtension('EXT_texture_filter_anisotropic');
-  const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY,fb=gl.FRAMEBUFFER;
-  const drawSome=rangeDrawer(gl);
+// The part of the screen that flat polygons cover seen through vp, as [u0, v0, u1, v1]
+// from 0 to 1, or null when none of them shows. Each polygon is cut at the near plane.
+// Every frame asks this of each puddle, so it keeps its corners in plain numbers.
+function screenCover(vp,polys){
+  let u0=1,v0=1,u1=0,v1=0;
+  for(let k=0;k<polys.length;k++){
+    const poly=polys[k],n=poly.length;
+    if(!n)continue;
+    let p=poly[0];
+    let ax=vp[0]*p[0]+vp[4]*p[1]+vp[8]*p[2]+vp[12],ay=vp[1]*p[0]+vp[5]*p[1]+vp[9]*p[2]+vp[13];
+    let az=vp[2]*p[0]+vp[6]*p[1]+vp[10]*p[2]+vp[14],aw=vp[3]*p[0]+vp[7]*p[1]+vp[11]*p[2]+vp[15];
+    const fx=ax,fy=ay,fz=az,fw=aw;
+    // Each corner a with the edge from it to the next corner, b.
+    for(let i=1;i<=n;i++){
+      let bx=fx,by=fy,bz=fz,bw=fw;
+      if(i<n){
+        p=poly[i];
+        bx=vp[0]*p[0]+vp[4]*p[1]+vp[8]*p[2]+vp[12];by=vp[1]*p[0]+vp[5]*p[1]+vp[9]*p[2]+vp[13];
+        bz=vp[2]*p[0]+vp[6]*p[1]+vp[10]*p[2]+vp[14];bw=vp[3]*p[0]+vp[7]*p[1]+vp[11]*p[2]+vp[15];
+      }
+      const da=az+aw,db=bz+bw;
+      if(da>=0){
+        const u=(ax/aw+1)/2,v=(ay/aw+1)/2;
+        u0=min(u0,u);v0=min(v0,v);u1=max(u1,u);v1=max(v1,v);
+      }
+      if((da>=0)!==(db>=0)){
+        const w=aw+(bw-aw)*da/(da-db);
+        const u=((ax+(bx-ax)*da/(da-db))/w+1)/2,v=((ay+(by-ay)*da/(da-db))/w+1)/2;
+        u0=min(u0,u);v0=min(v0,v);u1=max(u1,u);v1=max(v1,v);
+      }
+      ax=bx;ay=by;az=bz;aw=bw;
+    }
+  }
+  u0=max(u0,0);v0=max(v0,0);u1=min(u1,1);v1=min(v1,1);
+  return u0<u1&&v0<v1?[u0,v0,u1,v1]:null;
+}
+// The shader programs of one context. Compiling and linking carry on in the background
+// from the moment a program is asked for, several at a time where the browser has
+// KHR_parallel_shader_compile, and nothing waits for one before it is first used. So the
+// scenery is built while the opening view's shaders compile, and the far side's, the
+// largest of all, hold nothing up: nothing draws with them until the barred door opens.
+// Asking again for the same two sources gives the same program.
+function programMaker(gl){
+  const parallel=gl.getExtension('KHR_parallel_shader_compile');
+  const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY;
+  const made=new Map(),linking=[];
   function shader(type,text){
-    let s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);
-    if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+    const s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);
     return s;
   }
   function program(v,f){
-    const prog=gl.createProgram();
-    for(const s of [shader(gl.VERTEX_SHADER,v),shader(gl.FRAGMENT_SHADER,f)]){
-      gl.attachShader(prog,s);gl.deleteShader(s);
-    }
+    let sameVertex=made.get(v);
+    if(!sameVertex)made.set(v,sameVertex=new Map());
+    if(sameVertex.has(f))return sameVertex.get(f);
+    const prog=gl.createProgram(),parts=[shader(gl.VERTEX_SHADER,v),shader(gl.FRAGMENT_SHADER,f)];
+    for(const s of parts)gl.attachShader(prog,s);
     gl.linkProgram(prog);
-    if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
-    const names=Object.create(null),entries=[];
-    let slot=0;
-    const count=gl.getProgramParameter(prog,gl.ACTIVE_UNIFORMS);
-    gl.useProgram(prog);
-    for(let i=0;i<count;i++){
-      const u=gl.getActiveUniform(prog,i);
-      const loc=gl.getUniformLocation(prog,u.name),type=u.type;
-      const entry={name:u.name,loc,type,unit:-1,last:undefined};
-      if(type===gl.SAMPLER_2D||type===gl.SAMPLER_2D_ARRAY||type===gl.SAMPLER_2D_SHADOW){
-        // The sampler's unit never changes, even when its texture does.
-        entry.unit=gl.TEXTURE0+slot;
-        gl.uniform1i(loc,slot++);
+    const names=Object.create(null),entries=[],samplers=[];
+    let settled=false;
+    // Waits for the link if it is still running, then learns the program's uniforms. The
+    // compilers' own messages are read only when the link has failed. False, with nothing
+    // learned, while the context is lost.
+    function settle(){
+      if(settled)return true;
+      if(!gl.getProgramParameter(prog,gl.LINK_STATUS)){
+        if(gl.isContextLost())return false;
+        for(const s of parts)if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+        throw Error(gl.getProgramInfoLog(prog));
       }
-      names[u.name]=entry;entries.push(entry);
+      for(const s of parts)gl.deleteShader(s);
+      const count=gl.getProgramParameter(prog,gl.ACTIVE_UNIFORMS);
+      for(let i=0;i<count;i++){
+        const u=gl.getActiveUniform(prog,i);
+        const loc=gl.getUniformLocation(prog,u.name),type=u.type;
+        const entry={name:u.name,loc,type,unit:-1,last:undefined};
+        if(type===gl.SAMPLER_2D||type===gl.SAMPLER_2D_ARRAY||type===gl.SAMPLER_2D_SHADOW){
+          // The sampler's unit never changes, even when its texture does.
+          entry.unit=gl.TEXTURE0+samplers.length;
+          samplers.push(entry);
+        }
+        names[u.name]=entry;entries.push(entry);
+      }
+      return settled=true;
     }
+    // Each sampler is given its unit the first time the program is in use.
+    let unitsSet=false;
     function set(entry,val){
       const {loc,type,unit}=entry;
       if(unit>=0){
@@ -85,7 +135,12 @@ function renderer(canvas){
       }
     }
     const use=values=>{
+      if(!settle())return;
       gl.useProgram(prog);
+      if(!unitsSet){
+        for(const s of samplers)gl.uniform1i(s.loc,s.unit-gl.TEXTURE0);
+        unitsSet=true;
+      }
       for(const entry of entries){
         const val=values[entry.name];
         if(val===undefined)throw Error('Missing '+entry.name);
@@ -95,8 +150,36 @@ function renderer(canvas){
     // Changes only the plain values given, on the program already in use: each moving part
     // is placed this way, one after another.
     use.only=values=>{for(const name in values)if(names[name])set(names[name],values[name])};
+    sameVertex.set(f,use);
+    linking.push({prog,settle,used:()=>settled});
     return use;
   }
+  // Takes up every program whose link has finished, in the order they were asked for and
+  // without waiting for the others, and returns how many are still linking. With wait set
+  // it waits for them all; so it does where the browser cannot say whether a link has
+  // finished without waiting for it.
+  program.settle=(wait=false)=>{
+    for(let i=0;i<linking.length;){
+      const p=linking[i];
+      if((wait||!parallel||p.used()||gl.getProgramParameter(p.prog,parallel.COMPLETION_STATUS_KHR))&&p.settle())linking.splice(i,1);
+      else i++;
+    }
+    return linking.length;
+  };
+  program.parallel=!!parallel;
+  return program;
+}
+// exact is set for a still: every program is waited for before anything is drawn.
+function renderer(canvas,exact=false){
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
+  if(!gl)throw Error('This scene needs WebGL 2. Please enable graphics acceleration in your browser.');
+  const hdrFloat=!!gl.getExtension('EXT_color_buffer_float');
+  const hdr=hdrFloat||!!gl.getExtension('EXT_color_buffer_half_float');
+  const fmt=hdr?gl.RGBA16F:gl.RGBA8;
+  const ext=gl.getExtension('EXT_texture_filter_anisotropic');
+  const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY,fb=gl.FRAMEBUFFER;
+  const drawSome=rangeDrawer(gl);
+  const program=programMaker(gl);
   const useFrontOpaque=program(meshVS,frontOpaqueFS),useFrontCutout=program(meshVS,frontCutoutFS);
   const usePrePure=program(meshVS,prepassPureFS),usePreMirrorY=program(meshVS,prepassMirrorYFS),usePreMirrorZ=program(meshVS,prepassMirrorZFS);
   const usePreAlpha=program(meshVS,prepassAlphaFS),usePreClip=program(meshVS,prepassClipFS);
@@ -273,37 +356,29 @@ function renderer(canvas){
   const shows=(a,r)=>r===0?a.drawInMain:r===1?a.drawInMirror:a.drawInRoomMirror;
   const placed=(a,r)=>r===2&&a.roomModel||a.model;
   // The room mirror's glass (interior.js) and the barred doorway opening.
-  const glassOfMirror=[[-.29,-.39],[.29,-.39],[.29,.39],[-.29,.39]].map(([x,y])=>[mirrorAt[0]+x,mirrorAt[1]+y,mirrorZ]);
-  const doorQuad=[[PORTAL.x0,PORTAL.y0,PORTAL.z],[PORTAL.x1,PORTAL.y0,PORTAL.z],[PORTAL.x1,PORTAL.y1,PORTAL.z],[PORTAL.x0,PORTAL.y1,PORTAL.z]];
-  // The part of the screen that flat polygons cover seen through vp, as [u0, v0, u1, v1]
-  // from 0 to 1, or null when none of them shows. Each polygon is cut at the near plane.
-  function cover(vp,polys){
-    let u0=1,v0=1,u1=0,v1=0;
-    for(const poly of polys){
-      const c=poly.map(p=>[0,1,2,3].map(r=>vp[r]*p[0]+vp[4+r]*p[1]+vp[8+r]*p[2]+vp[12+r]));
-      c.forEach((a,i)=>{
-        const b=c[(i+1)%c.length],da=a[2]+a[3],db=b[2]+b[3],kept=[];
-        if(da>=0)kept.push(a);
-        if((da>=0)!==(db>=0))kept.push(a.map((q,k)=>q+(b[k]-q)*da/(da-db)));
-        for(const [x,y,,w] of kept){
-          const u=(x/w+1)/2,v=(y/w+1)/2;
-          u0=min(u0,u);v0=min(v0,v);u1=max(u1,u);v1=max(v1,v);
-        }
-      });
-    }
-    u0=max(u0,0);v0=max(v0,0);u1=min(u1,1);v1=min(v1,1);
-    return u0<u1&&v0<v1?[u0,v0,u1,v1]:null;
-  }
+  const glassOfMirror=[[[-.29,-.39],[.29,-.39],[.29,.39],[-.29,.39]].map(([x,y])=>[mirrorAt[0]+x,mirrorAt[1]+y,mirrorZ])];
+  const doorQuad=[[[PORTAL.x0,PORTAL.y0,PORTAL.z],[PORTAL.x1,PORTAL.y0,PORTAL.z],[PORTAL.x1,PORTAL.y1,PORTAL.z],[PORTAL.x0,PORTAL.y1,PORTAL.z]]];
   // The matrix that stretches the part [u0, v0, u1, v1] of the screen over the whole of it:
   // farFrustum of it times a view gives the planes that bound only that part.
   function narrow([u0,v0,u1,v1]){
     const sx=1/(u1-u0),sy=1/(v1-v0);
     return [sx,0,0,0, 0,sy,0,0, 0,0,1,0, sx*(1-u0-u1),sy*(1-v0-v1),0,1];
   }
+  // Where the browser cannot say whether a link has finished without waiting for it, wait
+  // for every program now, as loading always has, rather than at a first use in the middle
+  // of play. Elsewhere the opening view waits only for what it draws with, and the rest
+  // are taken up as they finish, a few times a second, from the first frame on.
+  // A still waits for them all as well. A frame drawn while the graphics driver is still
+  // compiling can come out one level different in a few of its pixels, and a still has to
+  // come out the same every time.
+  if(exact||!program.parallel)program.settle(true);
+  let warming=false;
+  function warm(){if(!gl.isContextLost()&&program.settle())setTimeout(warm,150)}
   let main,mirror,prev,next,halfDepth,aoVol,aoVolBlur,previous,sample=0;
   // scene is what the dread director sets each frame: the figure's place, its breath on the
   // glass, the ring it leaves and how the rain is falling.
   function draw(cam,clock,w,h,frozen=false,reset=false,scene){
+    if(!warming){warming=true;setTimeout(warm,0)}
     if(!main||w!==main.w||h!==main.h){
       if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose();halfDepth.dispose();aoVol.dispose();aoVolBlur.dispose()}
       canvas.width=w;canvas.height=h;
@@ -352,7 +427,7 @@ function renderer(canvas){
     if(farWater){
       const L=far.waterLevel,box=far.waterBox;
       const waterPoly=box?[[[box[0],L,box[2]],[box[1],L,box[2]],[box[1],L,box[3]],[box[0],L,box[3]]]]:null;
-      const seen=waterPoly?cover(vp,waterPoly):[0,0,1,1];
+      const seen=waterPoly?screenCover(vp,waterPoly):[0,0,1,1];
       if(seen){
         const flipL=[1,0,0,0,0,-1,0,0,0,0,1,0,0,2*L,0,1],rvp=product(vp,flipL);
         const mx=.013+2/mirror.w,my=.013+2/mirror.h;
@@ -480,7 +555,7 @@ function renderer(canvas){
       }
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       if(show.front)eyes(params);
-      if(show.far&&params.side===0)farSide.drawGlass(useGlass,params,show.planes);
+      if(farPlan&&params.side===0)farSide.drawGlass(useGlass,farPlan,show.planes);
       if(show.front){
         // Opaque pixels store how much light scatters in front of them.
         // This keeps the exact moving silhouette, even in the puddles,
@@ -488,9 +563,9 @@ function renderer(canvas){
         gl.blendFuncSeparate(gl.DST_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
         useGlass(params);glass.draw(gl);
         gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-        for(const a of veils)if(onScreen(a)){usePresence({...params,uModel:placed(a,r)});a.stream.draw(gl)}
+        for(const a of veils)if(onScreen(a)){usePresence(params);usePresence.only({uModel:placed(a,r)});a.stream.draw(gl)}
       }
-      if(show.far&&params.side===1)farSide.drawGlass(useGlass,params,show.planes);
+      if(farPlan&&params.side===1)farSide.drawGlass(useGlass,farPlan,show.planes);
       if(!r&&params.side===1)corpseLights(params);
       gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
     }
@@ -504,7 +579,7 @@ function renderer(canvas){
     }else if(side===0){
       const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
         :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
-      const seen=inside?cover(vp,[glassOfMirror]):cover(vp,puddles);
+      const seen=screenCover(vp,inside?glassOfMirror:puddles);
       if(seen){
         const mx=(inside?0:.0328)+2/mirror.w,my=(inside?0:.0839)+2/mirror.h;
         const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];
@@ -540,7 +615,7 @@ function renderer(canvas){
       gl.colorMask(true,true,true,false);
       if(side===1&&portalActive){
         gl.clear(gl.COLOR_BUFFER_BIT);
-        const dc=cover(vp,[doorQuad]);
+        const dc=screenCover(vp,doorQuad);
         if(dc){
           const padX=4/aoVol.w,padY=4/aoVol.h;
           const x0=floor(max(0,dc[0]-padX)*aoVol.w),y0=floor(max(0,dc[1]-padY)*aoVol.h);
@@ -557,15 +632,17 @@ function renderer(canvas){
     bind(aoVolBlur);useAoVolBlur(postParams);drawQuad();
     bind(next);
     let settle=sample===0?0:frozen?-sample/(sample+1):min(.795,sample/(sample+1));
-    useFinish({...postParams,frame:main.color,history:prev.color,previous:previous||vp,settle});drawQuad();
+    // The last passes read their values from the same set, each taking only its own.
+    postParams.frame=main.color;postParams.history=prev.color;postParams.previous=previous||vp;postParams.settle=settle;
+    useFinish(postParams);drawQuad();
     bind(null);useDisplay({resolved:next.color,scar:scene.scar});drawQuad();
     gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     if(side===0){
-      useRain({...all,depthMap:main.depth});
+      useRain(postParams);
       gl.drawArraysInstanced(gl.TRIANGLES,0,6,36400);
     }
     if(side===0&&hypot(eye[0],eye[2]+2.94)<8){
-      useDust({...all,depthMap:main.depth});
+      useDust(postParams);
       gl.drawArraysInstanced(gl.TRIANGLES,0,6,650);
     }
     gl.disable(gl.BLEND);

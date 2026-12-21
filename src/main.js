@@ -29,7 +29,7 @@ const cameras=[
   // the far end and the halt path going on into the wood.
   {eye:[-1.2,1.5,-202.3], focus:[3,-3.29,-212],fov:.9,region:1}
 ];
-const draw=renderer(canvas);
+const draw=renderer(canvas,options.has('still'));
 // Watches where the viewer goes and what they can see, and moves what waits in the windows.
 const director=dreadDirector();
 const keys=new Set(),touches=new Map();

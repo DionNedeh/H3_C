@@ -151,6 +151,69 @@ function check(){
     assert(uniformChanged(scalar,0));
   }
 
+  // Programs link in the background. Nothing may wait for one before its
+  // first use, a failure must name the shader at fault, and a browser that
+  // cannot report completion must be able to wait for them all at load.
+  for(const parallel of [true,false]){
+    const log=[],finished=new Set(),uniforms=[{name:'map',type:8},{name:'gain',type:11},{name:'shade',type:10}];
+    let made=0,lost=false;
+    const gl={
+      VERTEX_SHADER:1,FRAGMENT_SHADER:2,LINK_STATUS:3,COMPILE_STATUS:4,ACTIVE_UNIFORMS:5,
+      TEXTURE_2D:6,TEXTURE_2D_ARRAY:7,SAMPLER_2D:8,SAMPLER_2D_ARRAY:9,SAMPLER_2D_SHADOW:10,FLOAT:11,TEXTURE0:100,
+      getExtension:name=>name==='KHR_parallel_shader_compile'&&parallel?{COMPLETION_STATUS_KHR:99}:null,
+      createShader:type=>({type}),shaderSource(s,text){s.text=text},compileShader(){},deleteShader(){},
+      createProgram:()=>({id:made++,shaders:[]}),attachShader(p,s){p.shaders.push(s)},linkProgram(p){log.push('link '+p.id)},
+      getProgramParameter(p,what){
+        if(what===99)return finished.has(p.id);
+        if(what===gl.ACTIVE_UNIFORMS)return uniforms.length;
+        log.push('wait '+p.id);
+        return !lost&&p.shaders.every(s=>!s.text.includes('bad'));
+      },
+      getShaderParameter:s=>!s.text.includes('bad'),getShaderInfoLog:s=>'broken shader '+s.type,getProgramInfoLog:()=>'broken link',
+      getActiveUniform:(p,i)=>uniforms[i],getUniformLocation:(p,name)=>name,isContextLost:()=>lost,
+      useProgram(p){log.push('use '+p.id)},uniform1i(loc,v){log.push(loc+'='+v)},uniform1f(loc,v){log.push(loc+'='+v)},
+      activeTexture(unit){log.push('unit '+(unit-100))},bindTexture(target,texture){log.push('bind '+texture)}
+    };
+    const program=programMaker(gl);
+    assert.equal(program.parallel,parallel);
+    const a=program('v','f'),b=program('v','g'),c=program('w','f'),broken=program('v','bad');
+    assert.equal(program('v','f'),a);
+    assert(a!==b&&a!==c&&b!==c);
+    assert.deepEqual(log,['link 0','link 1','link 2','link 3']);
+    log.length=0;
+    if(parallel){
+      // Only a finished link is taken up; the rest go on in the background.
+      assert.equal(program.settle(),4);
+      finished.add(1);
+      assert.equal(program.settle(),3);
+      assert.deepEqual(log,['wait 1']);
+      log.length=0;
+    }
+    a({map:'m',gain:2,shade:'s'});
+    assert.deepEqual(log,['wait 0','use 0','map=0','shade=1','unit 0','bind m','gain=2','unit 1','bind s']);
+    log.length=0;
+    // Linked and numbered once; an unchanged value is not sent again.
+    a({map:'m',gain:2,shade:'t'});a.only({gain:3,absent:1});
+    assert.deepEqual(log,['use 0','unit 0','bind m','unit 1','bind t','gain=3']);
+    assert.throws(()=>a({map:'m',gain:2}),/Missing shade/);
+    for(let i=0;i<2;i++)assert.throws(()=>broken({map:'m',gain:1,shade:'s'}),/broken shader 2/);
+    // A lost context reports nothing as linked. That is not a shader error.
+    lost=true;log.length=0;
+    c({map:'m',gain:1,shade:'s'});
+    assert.deepEqual(log,['wait 2']);
+    lost=false;log.length=0;
+    if(parallel){
+      finished.add(2);
+      assert.equal(program.settle(),1);
+      assert.deepEqual(log,['wait 2']);
+      assert.throws(()=>program.settle(true),/broken shader 2/);
+    }else{
+      // Without the extension every program is waited for, the broken one included.
+      assert.throws(()=>program.settle(),/broken shader 2/);
+      assert(log.includes('wait 1')&&log.includes('wait 2'));
+    }
+  }
+
   // A single crossing must never be swallowed by an unclipped range,
   // even when just that middle cell falls outside the frustum. A nearer
   // chunk amid distant ones also belongs to exactly one depth draw.
@@ -170,6 +233,156 @@ function check(){
       assert.deepEqual(s.visiblePass(planes,1,0),mixed);
     }
   }
+
+  // The screen cover of the puddles, the mirror and the doorway is worked out
+  // every frame. It must give the very numbers of the plain version, with
+  // polygons in front of, across and behind the near plane.
+  aside(60317,()=>{
+    function plain(vp,polys){
+      let u0=1,v0=1,u1=0,v1=0;
+      for(const poly of polys){
+        const c=poly.map(p=>[0,1,2,3].map(r=>vp[r]*p[0]+vp[4+r]*p[1]+vp[8+r]*p[2]+vp[12+r]));
+        c.forEach((a,i)=>{
+          const b=c[(i+1)%c.length],da=a[2]+a[3],db=b[2]+b[3],kept=[];
+          if(da>=0)kept.push(a);
+          if((da>=0)!==(db>=0))kept.push(a.map((q,k)=>q+(b[k]-q)*da/(da-db)));
+          for(const [x,y,,w] of kept){
+            const u=(x/w+1)/2,v=(y/w+1)/2;
+            u0=min(u0,u);v0=min(v0,v);u1=max(u1,u);v1=max(v1,v);
+          }
+        });
+      }
+      u0=max(u0,0);v0=max(v0,0);u1=min(u1,1);v1=min(v1,1);
+      return u0<u1&&v0<v1?[u0,v0,u1,v1]:null;
+    }
+    let shown=0,hidden=0,cut=0;
+    for(let trial=0;trial<3000;trial++){
+      const eye=[rnd(-9,9),rnd(.2,4),rnd(-9,9)];
+      const vp=product(perspective(rnd(.4,1.6),rnd(.5,2.2),.055,135),view(eye,add(eye,[rnd(-1,1),rnd(-1,.5),rnd(-1,1)])));
+      const polys=[];
+      for(let k=floor(rnd(0,5));k>=0;k--){
+        const o=[rnd(-12,12),rnd(0,3),rnd(-12,12)],corners=floor(rnd(3,7)),poly=[];
+        for(let i=0;i<corners;i++)poly.push(add(o,[rnd(-2,2),trial%4?0:rnd(-1,1),rnd(-2,2)]));
+        polys.push(poly);
+        const w=poly.map(p=>vp[2]*p[0]+vp[6]*p[1]+vp[10]*p[2]+vp[14]+vp[3]*p[0]+vp[7]*p[1]+vp[11]*p[2]+vp[15]);
+        if(w.some(v=>v<0)&&w.some(v=>v>=0))cut++;
+      }
+      const want=plain(vp,polys);
+      assert.deepEqual(screenCover(vp,polys),want);
+      if(want)shown++;else hidden++;
+    }
+    assert(shown>300&&hidden>300&&cut>300);
+    assert.equal(screenCover(perspective(1,1),[[]]),null);
+  });
+  // The lights and rooms a frame keeps are the first few of a stable sort.
+  aside(60331,()=>{
+    for(let trial=0;trial<400;trial++){
+      const n=1+trial%5*3,pick=farNearest(n),offered=[];
+      for(let i=floor(rnd(0,40));i>0;i--){
+        // Whole numbers, so that many scores tie.
+        const score=floor(rnd(-4,9));
+        offered.push([score,offered.length]);
+        pick.offer(score,offered.length-1);
+      }
+      const want=offered.slice().sort((a,b)=>a[0]-b[0]).slice(0,n).map(a=>a[1]);
+      assert.deepEqual([...pick.at.subarray(0,pick.count)],want);
+    }
+  });
+
+  // The flat culling must answer exactly as the functions it stands in for,
+  // and a pass must come out as the plain walk over runs and groups gives it:
+  // same ranges, same order, same depth bands and mirror crossings.
+  aside(48271,()=>{
+    const flat=new Float64Array(12);
+    for(let trial=0;trial<4000;trial++){
+      const lo=[rnd(-30,30),rnd(-4,9),rnd(-30,30)],hi=lo.map(v=>v+rnd(0,trial%5?6:40));
+      const eye=[rnd(-20,20),rnd(0,6),rnd(-20,20)];
+      const planes=farFrustum(product(perspective(rnd(.4,1.6),rnd(.5,2.2),.06,rnd(20,700)),
+        view(eye,add(eye,[rnd(-1,1),rnd(-.7,.7),rnd(-1,1)]))));
+      if(trial%3===0)planes.push([0,1,0,-rnd(-2,3)]);
+      if(trial%7===0)planes.push(...farThroughDoor(eye));
+      flat.set(lo,6);flat.set(hi,9);
+      cullBy(planes);
+      assert.equal(cullOutside(flat,6),farOutside(planes,lo,hi));
+      assert.equal(cullInside(flat,6),farInside(planes,lo,hi));
+      // The same level of detail as the distance to the box, or to its far corner, picks.
+      const lods=[{until:rnd(1,25)},{until:rnd(25,70)},{until:rnd(70,300)}],at=d=>lods.findIndex(l=>d<=l.until);
+      assert.equal(farLod(lods,eye,flat,6,false),at(farBoxDistance(eye,lo,hi)));
+      assert.equal(farLod(lods,eye,flat,6,true),at(farBoxFarthest(eye,lo,hi)));
+    }
+    // The walk the flat one replaced, over the same cells.
+    function plain(s,planes,axis=-1,minVal=-Infinity,eye=null,gap=4096){
+      const colour=[],pure=[],clip=[];
+      const bins=eye?[[pure,[],[]],[clip,[],[]]]:axis>=0?[[pure],[clip]]:null;
+      let start=-1,end=0,band=2,crossing=false,blocked=false;
+      const flush=()=>{
+        const n=colour.length;
+        if(n&&colour[n-2]+colour[n-1]===start)colour[n-1]=end-colour[n-2];
+        else colour.push(start,end-start);
+        if(bins)bins[+crossing][eye?band:0].push(start,end-start);
+      };
+      const take=c=>{
+        const cut=axis>=0&&c.lo[axis]<minVal;
+        const join=start>=0&&c.first-end<=gap&&(
+          (!cut&&!blocked&&!crossing)||(crossing||end-start<=1536)&&(cut||c.count<=1536));
+        if(!join){
+          if(start>=0)flush();
+          start=c.first;band=2;crossing=cut;
+        }else if(cut||blocked)crossing=true;
+        blocked=false;
+        end=c.first+c.count;
+        if(eye&&band){
+          const d=farBoxDistance(eye,c.lo,c.hi);
+          band=min(band,d<8?0:d<20?1:2);
+        }
+      };
+      for(let i=0;i<s.cells.length;i+=16){
+        const kids=s.cells.slice(i,i+16),g=s.groups[i/16];
+        const clear=axis<0||g.lo[axis]>=minVal;
+        if(farOutside(planes,g.lo,g.hi)){if(!clear)blocked=true;continue}
+        if(clear&&farInside(planes,g.lo,g.hi)){take(g);continue}
+        for(const c of kids){
+          if(!farOutside(planes,c.lo,c.hi))take(c);
+          else if(!clear&&c.lo[axis]<minVal)blocked=true;
+        }
+      }
+      if(start>=0)flush();
+      if(!bins)return [colour,colour,clip];
+      if(!eye)return [colour,pure,clip];
+      return [colour,pure.concat(bins[0][1],bins[0][2]),clip.concat(bins[1][1],bins[1][2])];
+    }
+    let taken=0,split=0;
+    for(const cells of [1,16,17,333,2048]){
+      // Things built one after another: compact clusters, some straddling the water or
+      // the mirror, with runs of very different lengths and a few gaps between them.
+      const s=new Stream();
+      let first=0,centre=[0,0,0];
+      s.cells=[];
+      for(let i=0;i<cells;i++){
+        if(i%9===0)centre=[rnd(-28,28),rnd(-1,5),rnd(-28,28)];
+        const lo=centre.map(v=>v+rnd(-3,3)),count=3*floor(rnd(1,i%11?90:900));
+        if(i%13===5)first+=3*floor(rnd(1,3000));
+        s.cells.push({first,count,lo,hi:lo.map(v=>v+rnd(.05,4))});
+        first+=count;
+      }
+      s.count=first;s.group();
+      assert.equal(s.groups.length,Math.ceil(cells/16));
+      for(let trial=0;trial<160;trial++){
+        const eye=[rnd(-30,30),rnd(.5,5),rnd(-30,30)];
+        const planes=farFrustum(product(perspective(rnd(.4,1.6),rnd(.6,2),.06,rnd(15,300)),
+          view(eye,add(eye,[rnd(-1,1),rnd(-.6,.6),rnd(-1,1)]))));
+        const axis=[-1,1,2][trial%3],level=rnd(-1,4);
+        if(axis>=0)planes.push(axis===1?[0,1,0,-level]:[0,0,1,-level]);
+        for(const args of [[planes,axis,level,eye],[planes,axis,level],[planes],[planes,axis,level,eye,rnd(0,600)]]){
+          const got=s.visiblePass(...args);
+          assert.deepEqual(got,plain(s,...args));
+          taken+=got[0].length;split+=got[2].length;
+        }
+      }
+    }
+    // The trials must reach both the visible and the mirror-crossing branches.
+    assert(taken>4000&&split>400);
+  });
 
   // The second figure is confined to the room reflection. Its head
   // inclines while the body stays put, and the game clock can freeze it.
@@ -337,9 +550,30 @@ function check(){
   boxes.set([9,0,0,10,1,1],12);
   boxes.set([-4,0,0,-3,1,1],18);
   boxes.set([10,0,0,11,1,1],24);
-  visibleInstances(runs,1,4,edge,boxes);
-  visibleInstances(runs,5,1,edge,null);
+  cullBy(edge);
+  visibleInstances(runs,1,4,boxes);
+  appendInstances(runs,5,1);
   assert.deepEqual(runs,[0,3,4,2]);
+  // Copy by copy it keeps exactly those the plain box test keeps.
+  aside(60337,()=>{
+    const many=new Float32Array(6*300);
+    for(let i=0;i<300;i++){
+      const lo=[rnd(-40,40),rnd(-3,12),rnd(-40,40)];
+      many.set(lo,i*6);many.set(lo.map(v=>v+rnd(.2,9)),i*6+3);
+    }
+    let kept=0;
+    for(let trial=0;trial<200;trial++){
+      const eye=[rnd(-30,30),rnd(1,6),rnd(-30,30)];
+      const planes=farFrustum(product(perspective(rnd(.4,1.5),rnd(.6,2),.08,rnd(30,700)),view(eye,add(eye,[rnd(-1,1),rnd(-.5,.5),rnd(-1,1)]))));
+      const got=[],want=[];
+      cullBy(planes);
+      visibleInstances(got,0,300,many);
+      for(let i=0;i<300;i++)if(!farBoxOutside(planes,...many.subarray(i*6,i*6+6)))appendInstances(want,i,1);
+      assert.deepEqual(got,want);
+      kept+=got.length;
+    }
+    assert(kept>2000);
+  });
 }
 // Load the same definitions as the game, omitting startup and the DOM.
 const definitions=scripts.filter(script=>script.startsWith('\n// ')&&

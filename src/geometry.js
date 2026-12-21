@@ -83,6 +83,36 @@ function rangeDrawer(gl){
     multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,indexType,offsets,0,n);
   };
 }
+// Culling many boxes by one set of planes. The planes of the pass are laid out flat with,
+// for each, which corner of a box reaches farthest along it; a box is six numbers at o in
+// B, its low corner and then its high one. Each sum runs in the order farBoxOutside and
+// farInside take it, so every answer is the same as theirs.
+const cull={n:0,p:new Float64Array(64),x:new Uint8Array(16),y:new Uint8Array(16),z:new Uint8Array(16)};
+function cullBy(planes){
+  const n=cull.n=planes.length;
+  if(n>cull.x.length){
+    cull.p=new Float64Array(n*8);cull.x=new Uint8Array(n*2);cull.y=new Uint8Array(n*2);cull.z=new Uint8Array(n*2);
+  }
+  const P=cull.p;
+  for(let i=0;i<n;i++){
+    const p=planes[i],j=4*i;
+    P[j]=p[0];P[j+1]=p[1];P[j+2]=p[2];P[j+3]=p[3];
+    cull.x[i]=p[0]>0?3:0;cull.y[i]=p[1]>0?4:1;cull.z[i]=p[2]>0?5:2;
+  }
+}
+function cullOutside(B,o){
+  const P=cull.p,X=cull.x,Y=cull.y,Z=cull.z;
+  for(let i=0,j=0,n=cull.n;i<n;i++,j+=4)
+    if(P[j]*B[o+X[i]]+P[j+1]*B[o+Y[i]]+P[j+2]*B[o+Z[i]]+P[j+3]<0)return true;
+  return false;
+}
+// Whether the box lies wholly inside the planes: its nearest corner along each.
+function cullInside(B,o){
+  const P=cull.p,X=cull.x,Y=cull.y,Z=cull.z;
+  for(let i=0,j=0,n=cull.n;i<n;i++,j+=4)
+    if(P[j]*B[o+3-X[i]]+P[j+1]*B[o+5-Y[i]]+P[j+2]*B[o+7-Z[i]]+P[j+3]<0)return false;
+  return true;
+}
 class Stream {
   constructor(){
     this.parts=[];this.count=0;this.offset=0;this.cutout=false;this.cullable=true;
@@ -219,14 +249,23 @@ class Stream {
     this.group();
   }
   // Groups of 16 runs in a row, so a pass can take or leave a whole group with one test.
+  // A pass tests thousands of these boxes, so they are also laid out flat: six numbers a
+  // box in cellBox and groupBox, and each run's [first, count] in cellSpan and groupSpan.
   group(){
-    this.groups=[];
-    for(let i=0;i<this.cells.length;i+=16){
-      const kids=this.cells.slice(i,i+16),last=kids[kids.length-1];
-      const g={kids,first:kids[0].first,count:last.first+last.count-kids[0].first,lo:kids[0].lo.slice(),hi:kids[0].hi.slice()};
-      for(const c of kids)for(let a=0;a<3;a++){g.lo[a]=min(g.lo[a],c.lo[a]);g.hi[a]=max(g.hi[a],c.hi[a])}
-      this.groups.push(g);
+    const cells=this.cells,n=cells.length,groups=this.groups=[];
+    const cellBox=this.cellBox=new Float64Array(n*6),cellSpan=this.cellSpan=new Int32Array(n*2);
+    for(let i=0;i<n;i++){
+      const c=cells[i];
+      cellBox.set(c.lo,i*6);cellBox.set(c.hi,i*6+3);cellSpan[2*i]=c.first;cellSpan[2*i+1]=c.count;
     }
+    for(let i=0;i<n;i+=16){
+      const first=cells[i],last=cells[min(n,i+16)-1];
+      const g={first:first.first,count:last.first+last.count-first.first,lo:first.lo.slice(),hi:first.hi.slice()};
+      for(let k=i;k<n&&k<i+16;k++)for(let a=0;a<3;a++){g.lo[a]=min(g.lo[a],cells[k].lo[a]);g.hi[a]=max(g.hi[a],cells[k].hi[a])}
+      groups.push(g);
+    }
+    const groupBox=this.groupBox=new Float64Array(groups.length*6),groupSpan=this.groupSpan=new Int32Array(groups.length*2);
+    groups.forEach((g,i)=>{groupBox.set(g.lo,i*6);groupBox.set(g.hi,i*6+3);groupSpan[2*i]=g.first;groupSpan[2*i+1]=g.count});
   }
   // Cull once and keep buffer order for colour. Depth sorts those same
   // runs into three distance bands. Joining independently in each band
@@ -247,31 +286,38 @@ class Stream {
       else colour.push(start,end-start);
       if(bins)bins[+crossing][eye?band:0].push(start,end-start);
     };
-    const take=c=>{
-      const cut=axis>=0&&c.lo[axis]<minVal;
+    // Takes the run [first, count] whose box is at o in B.
+    const take=(B,o,first,count)=>{
+      const cut=axis>=0&&B[o+axis]<minVal;
       // Small islands between clipped runs are cheaper to clip together
       // than to break into separate draws. A skipped gap may also contain
       // vertices behind the glass, even with safe chunks on both sides.
-      const join=start>=0&&c.first-end<=gap&&(
-        (!cut&&!blocked&&!crossing)||(crossing||end-start<=1536)&&(cut||c.count<=1536));
+      const join=start>=0&&first-end<=gap&&(
+        (!cut&&!blocked&&!crossing)||(crossing||end-start<=1536)&&(cut||count<=1536));
       if(!join){
         if(start>=0)flush();
-        start=c.first;band=2;crossing=cut;
+        start=first;band=2;crossing=cut;
       }else if(cut||blocked)crossing=true;
       blocked=false;
-      end=c.first+c.count;
+      end=first+count;
       if(eye&&band){
-        const d=farBoxDistance(eye,c.lo,c.hi);
+        // The distance from the eye to the box, as farBoxDistance gives it, worked out
+        // here: a number handed back from a function costs an allocation each time.
+        const dx=max(B[o]-eye[0],0,eye[0]-B[o+3]),dy=max(B[o+1]-eye[1],0,eye[1]-B[o+4]),dz=max(B[o+2]-eye[2],0,eye[2]-B[o+5]);
+        const d=sqrt(dx*dx+dy*dy+dz*dz);
         band=min(band,d<8?0:d<20?1:2);
       }
     };
-    for(const g of this.groups){
-      const clear=axis<0||g.lo[axis]>=minVal;
-      if(farOutside(planes,g.lo,g.hi)){if(!clear)blocked=true;continue}
-      if(clear&&farInside(planes,g.lo,g.hi)){take(g);continue}
-      for(const c of g.kids){
-        if(!farOutside(planes,c.lo,c.hi))take(c);
-        else if(!clear&&c.lo[axis]<minVal)blocked=true;
+    cullBy(planes);
+    const G=this.groupBox,C=this.cellBox,groupSpan=this.groupSpan,cellSpan=this.cellSpan,cells=cellSpan.length/2;
+    for(let g=0,groups=groupSpan.length/2;g<groups;g++){
+      const o=g*6,clear=axis<0||G[o+axis]>=minVal;
+      if(cullOutside(G,o)){if(!clear)blocked=true;continue}
+      if(clear&&cullInside(G,o)){take(G,o,groupSpan[2*g],groupSpan[2*g+1]);continue}
+      for(let k=g*16,stop=min(cells,k+16);k<stop;k++){
+        const q=k*6;
+        if(!cullOutside(C,q))take(C,q,cellSpan[2*k],cellSpan[2*k+1]);
+        else if(!clear&&C[q+axis]<minVal)blocked=true;
       }
     }
     if(start>=0)flush();
