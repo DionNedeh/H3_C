@@ -1663,7 +1663,7 @@ function deadUmbel(x,z,scale){
       const a=i*TAU/rays+rnd(-.25,.25),out=add(mul(u,cos(a)),mul(w,sin(a))),e=at(at(o,out,r*rnd(.75,1.05)),d,r*rnd(.45,.8)),side=mul(norm(cross(out,d)),.003);
       for(const q of [sub(o,side),add(o,side),e])V(q,out,0,.6,stem,GRASS);
       // A pinch of seed at the end of the ray: two flakes set across each other.
-      const s=r*rnd(.09,.15),c=mul(seed,rnd(.4,.9));
+      const s=r*rnd(.13,.2),c=mul(seed,rnd(.6,1.15));
       for(const f of [out,norm(cross(out,d))])
         for(const q of [at(e,f,-s),at(e,f,s),at(at(e,d,s*1.2),f,rnd(-.3,.3)*s)])V(q,norm(add(mul(d,.3),out)),0,1,c,GRASS);
     }
@@ -1754,7 +1754,7 @@ function trackWear(){
               const t=i/n,q=s+l*t,fade=min(1,5*t*(1-t)+.02),lump=farNoise(q*3.1+phase,e*3),h=(.004+.026*lump*lump)*fade,w=gauge+e*(.14+.05*(farNoise(q*1.9,phase+e)-.5)),b=.05+.04*lump;
               rows.push([on(q,w-b,-.007),on(q,w-e*.02,h),on(q,w+b,-.007)]);
             }
-            const across=k=>{const a=on(s,0,0),b=on(s,.5,0);return norm(add(Y,mul(norm([b[0]-a[0],0,b[2]-a[2]]),(k-1)*.45)))};
+            const a=on(s,0,0),b=on(s,.5,0),lie=[-.45,0,.45].map(k=>norm(add(Y,mul(norm([b[0]-a[0],0,b[2]-a[2]]),k)))),across=k=>lie[k];
             sheet(rows,across,mul(mud,rnd(.8,1.2)),SOIL);
           }
           let p=s+rnd(.1,.8);
@@ -1958,15 +1958,44 @@ function waysideVigil(site,clear,reserve){
       a[1]=low;b[1]=high;
       run.push(mid);
       farWall(a[0],a[2],b[0],b[2],.384,min(low,high)-.267,max(low,high)+H);
-      const stoneAt=(start,end,y,h,w,c)=>{
-        const v=at(lerp(a,b,start),Y,y),z=at(lerp(a,b,end),Y,y);
-        block(lerp(v,z,.5),sub(z,v),mul(Y,h),mul(cross(d,Y),w),c,ROCK);
-      };
-      stoneAt(.007,.993,H*.5-.194,H+.364,.39,mul(stone,rnd(.53,.76)));
-      const seam=rnd(.381,.658);
-      stoneAt(0,seam-.009,H-.105,.203,.43,mul(stone,rnd(.69,1.09)));
-      stoneAt(seam,1,H-.105,.207,.44,mul(stone,rnd(.56,.9)));
-      if(i%3!==2)stoneAt(.006,.998,H+.052,.112,.48,slate);
+      // Fieldstones of every length laid dry in rough courses over a dark core, each face
+      // dressed to a cushion, with a cap of tilted slabs where the wall still has one.
+      const out=cross(d,Y),span=(t,y)=>at(lerp(a,b,t),Y,y);
+      block(span(.5,H*.5-.2),mul(sub(b,a),.985),mul(Y,H+.28),mul(out,.27),mul(mortar,.6),ROCK);
+      const capped=i%3!==2,beds=[-.2];
+      while(H-beds[beds.length-1]>.24)beds.push(beds[beds.length-1]+rnd(.11,.21));
+      beds.push(H);
+      for(let k=1;k<beds.length;k++)for(let t=0,skew=0;t<.99;){
+        const w=rnd(.16,.52),end=t+w>.85?1:t+w,lean=end<1?rnd(-.02,.02):0,top=k===beds.length-1;
+        // Where the wall has lost its cap it has lost a stone here and there besides.
+        if(!top||capped||rnd()<.72){
+          const g=[.007,.007,.007+rnd(0,.02),.007+rnd(0,.02)],deep=rnd(.18,.222),c=mul(stone,rnd(.48,1.12));
+          const rim=[[t-skew+.01,beds[k-1]+g[0]],[end-lean-.01,beds[k-1]+g[1]],[end+lean-.01,beds[k]-g[2]],[t+skew+.01,beds[k]-g[3]]];
+          const mt=(t+end)/2,my=(beds[k]+beds[k-1])/2,wide=(end-t)*.716,high=beds[k]-beds[k-1];
+          const back=(j,e)=>at(span(...rim[j]),out,e*(deep-.014));
+          for(const e of [-1,1]){
+            const n=mul(out,e),F=rim.map(([x,y])=>at(span(mix(x,mt,rnd(.1,.34)),mix(y,my,rnd(.16,.52))),out,e*(deep+rnd(.012,.034))));
+            face(...F,n,c,ROCK,wide*1.4,high*1.4,t*3,beds[k]);
+            for(let j=0;j<4;j++){
+              const h=(j+1)%4,A=back(j,e),B=back(h,e),away=sub(lerp(A,B,.5),at(span(mt,my),out,e*(deep-.014)));
+              face(A,B,F[h],F[j],norm(add(n,mul(norm(away),.8))),mul(c,.8),ROCK,.2,.05,t*3+j,beds[k]);
+            }
+          }
+          if(top)face(back(3,-1),back(2,-1),back(2,1),back(3,1),Y,mul(c,.95),ROCK,wide*1.4,.5,t*3,H);
+          // The two ends of the run show the stones' whole depth.
+          if(i===0&&t===0)face(back(0,-1),back(0,1),back(3,1),back(3,-1),mul(d,-1),mul(c,.8),ROCK,.5,high*1.4,0,beds[k]);
+          if(end===1)face(back(1,-1),back(1,1),back(2,1),back(2,-1),d,mul(c,.8),ROCK,.5,high*1.4,0,beds[k]);
+        }
+        t=end;skew=lean;
+      }
+      if(capped){
+        const p=span(.5,H+.03),tilt=rnd(-.05,.05),turn=rnd(-.05,.05);
+        block(p,at(mul(sub(b,a),1.01),out,turn),add(mul(Y,.075),mul(out,tilt*.075)),at(mul(out,.5),Y,tilt*.5),mul(slate,rnd(.8,1.15)),SLATE);
+      }else for(let k=0;k<3;k++){
+        // Stones that have come off lie along the foot.
+        const r=rnd(.09,.17),q=at(at(lerp(a,b,rnd(0,1)),out,(rnd()<.5?-1:1)*rnd(.34,.6)),Y,0);
+        lump([q[0],farGround(q[0],q[2])+r*.25,q[2]],[r,r*.62,r*.85],mul(stone,rnd(.6,1)),ROCK,7,4,.16);
+      }
     }
     // Contiguous blocks share their ends. Reserve the run only after
     // fitting it or its first block would exclude its own neighbour.
@@ -2351,7 +2380,8 @@ function boatCradle(ground,base){
   const hull=(i,j,d,offset=0)=>{
     const t=(i-6)/6,x=2.333*t,h=j*.2;
     const width=(.086+.745*(1-t*t))*(.199+.801*sin(h*1.513));
-    return [x,.364+.89*h+.372*t*t,d*(width+offset)];
+    // The stems rake outward as they rise, so the planks run out longer toward the rail.
+    return [x+.27*h*sqrt(h)*t*t*t,.364+.89*h+.372*t*t,d*(width+offset)];
   };
   for(let i=0;i<12;i++){
     const a=hull(i,0,1),b=hull(i+1,0,1);
@@ -2386,8 +2416,11 @@ function boatCradle(ground,base){
     }
   }
   for(const i of [0,12]){
-    const p=hull(i,0,1),q=hull(i,5,1);
-    post(p[0],(p[1]+q[1])*.5,0,.166,q[1]-p[1]+.352,.189,tar);
+    const stem=[0,1,2,3,4,5].map(j=>{const p=hull(i,j,1);return [p[0],p[1],0]}),out=i?1:-1;
+    stem[0][1]-=.19;stem.push([stem[5][0]+out*.075,stem[5][1]+.2,0]);
+    for(let j=1;j<stem.length;j++)beam(at(stem[j-1],sub(stem[j],stem[j-1]),-.06),stem[j],.166,.189,tar,WOOD,X);
+    const cap=stem[6];
+    box(cap[0]-out*.02,cap[1]+.012,0,.215,.05,.235,bone);
   }
   for(const i of [3,9]){
     const keel=hull(i,0,1),x=keel[0];
@@ -2714,9 +2747,9 @@ function country(){
     for(const path of Object.values(farTracks))for(let j=1;j<path.length;j++){
       const [a,b]=path[j-1],[c,d]=path[j],L=hypot(c-a,d-b);
       for(const side of [-1,1])for(let k=0;k<6;k++){
-        const t=(k+rnd(0,1))/6,w=side*rnd(1.02,1.42)/L,x=mix(a,c,t)-(d-b)*w,z=mix(b,d,t)+(c-a)*w,turn=rnd(0,TAU),size=rnd(.2,.52)**1.3,turf=rnd();
+        const t=(k+rnd(0,1))/6,w=side*(1+.85*rnd()**2)/L,x=mix(a,c,t)-(d-b)*w,z=mix(b,d,t)+(c-a)*w,turn=rnd(0,TAU),size=.11+.5*rnd()**2.2,turf=rnd();
         if(k%3===0&&turf<.8&&farOpen(x,z)<.75)farPlace(tufts[1],x+side*rnd(-.1,.2),z,{turn,scale:rnd(.7,1.1),lean:farLie(x,z,turn)});
-        if(farNoise(x*.21+side*9,z*.21)<.52||farOpen(x,z)>.6||!clear(x,z,.1)||farTrackDistance(x,z)<.95)continue;
+        if(farNoise(x*.37+side*9,z*.37)<.56||farOpen(x,z)>.6||!clear(x,z,.1)||farTrackDistance(x,z)<.95)continue;
         reserve(x,z,.12);
         farPlace(rocks[2],x,z,{y:farGround(x,z)-.07*size,turn,scale:k%2?size:[size*1.3,size*.8,size]});
       }
