@@ -27,19 +27,24 @@ function land(){
   for(let x=-63;x<=63;) {xs.push(x);x+=abs(x)<8?.094:abs(x)<14?.26:1.25}
   for(let z=-66;z<=46;) {zs.push(z);z+=(z>-2&&z<15)?.097:z>-9?.34:1.21}
   // The trail needs every row and column, the far banks do not. Out there one point stands
-  // in for its neighbours: columns before and behind the clearing, rows out to the sides.
-  // Triangles between points that share a stand-in vanish and the sheet stays whole.
-  const span=(list,a,b)=>[list.findIndex(q=>q>a),list.findLastIndex(q=>q<b)];
-  const thin=([a,b],step)=>i=>i<a||i>b?i:min(b,a+step*Math.round((i-a)/step));
-  const column=thin(span(xs,-8,8),6),bankRow=thin(span(zs,-2,15),8);
-  const farRow=j=>zs[j]<-9.2||zs[j]>15.7,outer=i=>abs(xs[i])>13.8;
+  // in for its neighbours: columns before and behind the clearing and on the west bank, rows
+  // out to the sides. Triangles between points that share a stand-in vanish and the sheet
+  // stays whole.
+  const thin=(list,a,b,step)=>{
+    a=list.findIndex(q=>q>a);b=list.findLastIndex(q=>q<b);
+    return i=>i<a||i>b?i:min(b,a+step*Math.round((i-a)/step));
+  };
+  const farColumn=thin(xs,-8,8,6),westColumn=thin(xs,-8,-5,3),outerRow=thin(zs,-2,15,8),bankRow=thin(zs,-2,15,3);
+  const farRow=j=>zs[j]<-9.2||zs[j]>15.7;
+  const column=(i,j)=>farRow(j)?farColumn(i):westColumn(i);
+  const bank=(i,j)=>abs(xs[i])>13.8?outerRow(j):abs(xs[i])>10.2?bankRow(j):j;
   const stride=xs.length,stand=new Int32Array(stride*zs.length);
   // Keep a temporary copy of the sampled heights while dressing the trail.
   // A second ground() lookup misses the coarse triangles on the outer banks.
   const heights=new Float32Array(stand.length),points=new Array(stand.length);
   zs.forEach((z,j)=>xs.forEach((x,i)=>{
     const k=i+stride*j;
-    stand[k]=(farRow(j)?column(i):i)+stride*(outer(i)?bankRow(j):j);
+    stand[k]=column(i,j)+stride*bank(i,j);
     if(stand[k]!==k)return;
     const y=heights[k]=ground(x,z),n=norm([ground(x-.058,z)-ground(x+.058,z),.116,ground(x,z-.058)-ground(x,z+.058)]);
     const c=lerp(tint(0x665342),tint(0x424126),smooth(1.1,2.68,road(x,z)));
@@ -54,7 +59,7 @@ function land(){
     heights[k]=mix(heights[k-a*d],heights[k+b*d],(q[at]-q[at-a])/(q[at+b]-q[at-a]));
   };
   for(let j=0;j<zs.length;j++)for(let i=0;i<stride;i++)
-    if(farRow(j))between(i+stride*j,1,xs,i);else between(i+stride*j,stride,zs,j);
+    if(column(i,j)!==i||farRow(j))between(i+stride*j,1,xs,i);else between(i+stride*j,stride,zs,j);
   const triangle=(a,b,c)=>{
     if(a!==b&&b!==c&&c!==a)for(const k of [a,b,c]){const [p,n,col]=points[k];V(p,n,p[0],p[2],col,SOIL)}
   };
@@ -117,6 +122,122 @@ function barkColumn(points,radii,sides,col){
     }
   }
 }
+// A round limb along a bent line, with shared rings at every bend and the end drawn out to
+// a point. Roots, fallen branches and lianas are all made with it. radii go with points.
+function sweep(points,radii,K,col,mat=BARK){
+  const spin=rnd(0,TAU),t0=rnd(0,9),girth=TAU*max(...radii);
+  let last,s=rnd(0,9);
+  points.forEach((p,j)=>{
+    const from=points[max(0,j-1)],to=points[min(points.length-1,j+1)],d=norm(sub(to,from));
+    const x=norm(cross(d,abs(d[1])<.92?Y:Z)),y=cross(x,d),r=radii[j];
+    if(j)s+=hypot(...sub(p,points[j-1]));
+    const ring=Array.from({length:K+1},(_,i)=>{
+      const a=spin+i%K*TAU/K,n=add(mul(x,cos(a)),mul(y,sin(a)));
+      return [at(p,n,r),n,s,t0+girth*i/K];
+    });
+    if(last)for(let i=0;i<K;i++){
+      const [a,b,c,e]=[last[i],ring[i],ring[i+1],last[i+1]];
+      for(const [p,n,u,v] of radii[j]?[a,c,b,a,e,c]:[a,e,b])V(p,n,u,v,col,mat);
+    }
+    last=ring;
+  });
+}
+// Fieldstone: a ball split along a dozen planes, with the arrises weathered round. The
+// underside is left open because it always lies in the ground. The stone is grained in
+// metres on whichever way each facet looks, so nothing stretches down its sides.
+function boulder(p,[rx,ry,rz],col,mat=MOSS,k=14,bands=7){
+  const cuts=Array.from({length:12},()=>{
+    const h=rnd(-.35,1);
+    return mul(norm(at([0,h,0],dir(rnd(0,TAU)),sqrt(1-h*h))),1/rnd(.66,1.02));
+  });
+  const turn=rnd(0,TAU),u=dir(turn),w=dir(turn+PI/2),f=rnd(0,90);
+  const skin=(a,b)=>{
+    const d=[cos(a)*cos(b),sin(b),sin(a)*cos(b)];
+    let sum=.35;
+    for(const n of cuts){const q=dot(d,n);if(q>0)sum+=pow(q,11)}
+    const r=pow(sum,-1/11)*(1+.045*noise(d[0]*3+f,d[2]*3+d[1]*2+f)+.018*noise(d[0]*9+f,d[2]*9-d[1]*7));
+    return add(p,add(at(mul(u,d[0]*r*rx),w,d[2]*r*rz),[0,d[1]*r*ry,0]));
+  };
+  const rows=Array.from({length:bands+1},(_,j)=>{
+    const b=mix(-.62,PI/2,j/bands);
+    return Array.from({length:k},(_,i)=>skin((i+j%2*.5)*TAU/k,b));
+  });
+  // Smooth normals from the finished shape, so the arrises catch one soft line of light.
+  const normals=rows.map((row,j)=>row.map((q,i)=>j===bands?Y:
+    norm(cross(sub(rows[j+1][i],rows[max(0,j-1)][i]),sub(row[(i+1)%k],row[(i+k-1)%k])))));
+  const facet=(a,b,c)=>{
+    const n=norm(cross(sub(b[0],a[0]),sub(c[0],a[0]))),ax=abs(n[0]),ay=abs(n[1]),az=abs(n[2]);
+    for(const [q,m] of [a,b,c]){
+      const [s,t]=ay>ax&&ay>az?[q[0],q[2]]:ax>az?[q[2],q[1]]:[q[0],q[1]];
+      V(q,norm(lerp(m,n,.4)),s,t,mul(col,.5+.5*clamp((q[1]-p[1])/ry*1.6+.62)),mat);
+    }
+  };
+  const vertex=(j,i)=>[rows[j][i%k],normals[j][i%k]];
+  for(let j=0;j<bands;j++)for(let i=0;i<k;i++){
+    const l=i+1,a=vertex(j,i),b=vertex(j,l),c=vertex(j+1,i),d=vertex(j+1,l);
+    if(j===bands-1)facet(a,c,b);
+    else if(j%2){facet(a,c,d);facet(a,d,b)}
+    else{facet(a,c,b);facet(b,c,d)}
+  }
+}
+// One root of a tree at x, z whose foot is r thick: it leaves the trunk as a buttress,
+// settles onto the ground, wanders off along angle a and dives under. reach is in metres.
+function root(x,z,r,a,reach,thick,col,forked){
+  const points=[],radii=[],climb=r*rnd(1.3,2.9),bend=rnd(-.5,.5),wave=rnd(0,TAU);
+  for(let j=0;j<=7;j++){
+    const t=j/7,d=r*.18+reach*t*(.7+.3*t),b=a+bend*t+.16*sin(wave+t*7)*t;
+    const u=x+d*cos(b),v=z+d*sin(b),R=j===7?0:j?thick*(1.08-.94*pow(t,.7)):thick*.45;
+    // Half sunk where it lies, proud of the trunk's own flare where it starts.
+    const h=ground(u,v)+R*(.25-1.5*t*t)+climb*pow(max(0,1-t*2.5),1.7);
+    points.push([u,h,v]);radii.push(R);
+  }
+  sweep(points,radii,6,col);
+  if(forked)aside(floor(reach*1e6),()=>{
+    const p=points[3],side=pick([-1,1]),b=a+bend*.5+side*rnd(.5,.9),L=reach*rnd(.35,.55),q=[],R=radii[3]*.72;
+    for(let j=0;j<=4;j++){
+      const t=j/4,u=p[0]+L*t*cos(b-side*t*.4),v=p[2]+L*t*sin(b-side*t*.4);
+      q.push([u,j?ground(u,v)+R*(.3-1.6*t*t):p[1]-R*.2,v]);
+    }
+    sweep(q,q.map((_,j)=>j===4?0:R*(1-.2*j)),5,col);
+  });
+}
+// The foot of a trunk near the trail: buttress roots of uneven size on all sides. Where
+// each tree stands is kept, so the undergrowth can stay low over its roots.
+const treeFeet=[];
+function rootFlare(x,z,r,col){
+  const near=fromPath(x,z)<6.5,n=near?6+floor(rnd(0,3)):5,turn=rnd(0,TAU);
+  treeFeet.push([x,z,r]);
+  for(let i=0;i<n;i++){
+    const reach=r*rnd(2.6,6.4);
+    root(x,z,r,turn+(i+rnd(-.28,.28))*TAU/n,reach,r*rnd(.26,.46),mul(col,rnd(.8,1.12)),near&&reach>.9);
+  }
+}
+// Bracket fungus up the side of a trunk that faces the path. centre(h) and radius(h) give
+// the trunk h metres above the ground.
+function brackets(x,z,centre,radius){
+  const px=clamp(z,3,15),near=fromPath(x,z)<hypot(x-trail(px),z-px)-.01?[4.8,clamp(z,-4.6,3.7)]:[trail(px),px];
+  const face0=atan2(near[1]-z,near[0]-x),low=rnd(.5,.85),count=3+floor(rnd(0,3));
+  for(let i=0;i<count;i++){
+    const h=low+i*rnd(.17,.25),a=face0+rnd(-.62,.62),out=dir(a),side=cross(Y,out),R=rnd(.075,.155)*(1-.08*i);
+    const p=at(centre(h),out,radius(h)*.93-R*.34),cap=mul(tint(pick([0x6a4a34,0x7a5a3c,0x5d4a3e])),rnd(.7,1.1)),rim=mul(tint(0xc2a681),rnd(.6,.9));
+    const ring=(r,y)=>Array.from({length:8},(_,k)=>{const t=(k/7-.5)*PI*1.08;return at(at(at(p,out,r*cos(t)),side,r*1.18*sin(t)),Y,y)});
+    const over=ring(R*.72,R*.17),lip=ring(R,-.02*R),under=ring(R*.86,-.17*R),crown=at(p,Y,R*.42),heel=at(p,Y,-R*.55);
+    for(let k=0;k<7;k++){
+      const n=t=>{const f=((k+t)/7-.5)*PI*1.08;return add(mul(out,cos(f)),mul(side,sin(f)))};
+      const top=q=>norm(at(mul(n(q),.5),Y,1)),edge=q=>norm(at(n(q),Y,.12)),low=q=>norm(at(mul(n(q),.4),Y,-1));
+      for(const [q,m,c] of [[crown,Y,cap],[over[k+1],top(1),cap],[over[k],top(0),cap],
+        [over[k],top(0),cap],[over[k+1],top(1),cap],[lip[k+1],edge(1),rim],[over[k],top(0),cap],[lip[k+1],edge(1),rim],[lip[k],edge(0),rim],
+        [lip[k],edge(0),rim],[lip[k+1],edge(1),rim],[under[k+1],low(1),rim],[lip[k],edge(0),rim],[under[k+1],low(1),rim],[under[k],low(0),rim],
+        [under[k],low(0),mul(rim,.8)],[under[k+1],low(1),mul(rim,.8)],[heel,[0,-1,0],mul(rim,.5)]])V(q,m,q[0],q[2],c,CLOTH);
+    }
+  }
+}
+// Where a trunk's lowest ring must lie to be in the ground on every side of it.
+function trunkFoot(x,z,r){
+  let low=ground(x,z);
+  for(let i=0;i<8;i++)low=min(low,ground(x+r*cos(i*PI/4),z+r*sin(i*PI/4)));
+  return [x,low-.12,z];
+}
 // Where the moon must show through: on the trail as pools of light, [x, z, radius], and
 // down the lane from the trail head to the moon itself.
 const moonPools=[[.74,6.35,.62],[1.05,7.5,.5],[1.72,8.75,.55],[2.25,10.1,.6],[3.6,12.35,.95]];
@@ -163,18 +284,18 @@ function pine(x,z,H,r,lod=0){
   }
   batch=lod?woods:solid;
   if(!lod){
-    barkColumn([pos,axis(.019),axis(.067),axis(.24),axis(.52),axis(1)],
-      [1.65*r,1.31*r,.985*r,.81*r,.62*r,.015],14,c);
-    skip(4); // UV offsets of the two old lower trunk sections.
-    for(let i=0;i<8;i++){
-      let d=dir(i*.785+rnd(-.38,.38)),a=at(pos,d,r*2.48),b=at(a,d,r*rnd(1.5,3.8));
-      a[1]=ground(a[0],a[2]);b[1]=ground(b[0],b[2])-.045;
-      tube(axis(rnd(.021,.049)),a,r*.533,r*.4,c,BARK,6);
-      tube(a,b,r*.4,.018,c,BARK,6);
-    }
+    barkColumn([trunkFoot(x,z,1.7*r),axis(.019),axis(.067),axis(.24),axis(.52),axis(1)],
+      [1.7*r,1.31*r,.985*r,.81*r,.62*r,.015],14,c);
+    // The numbers of two old lower trunk sections and eight straight roots.
+    skip(4+8*7);
+    aside(floor(abs(x*517+z*911)),()=>{
+      rootFlare(x,z,r,c);
+      if(r>.27&&r<.29||r>.43)brackets(x,z,h=>axis(h/H),h=>r*mix(1.31,.985,clamp((h/H-.019)/.048)));
+    });
   }else tube(pos,axis(.52),r*1.13,r*.62,c,BARK,6);
   if(lod)tube(axis(.52),axis(1),r*.62,.015,c,BARK,6);else skip(2);
   let base=rnd(.16,.47),count=lod?73:108,angle=rnd(0,TAU);
+  const far=lod&&fromPath(x,z)>15;
   for(let i=0;i<count;i++){
     let t=i/count,f=.104+t*.897;
     let a=angle+i*2.405+rnd(-.23,.23),d=dir(a);
@@ -198,7 +319,7 @@ function pine(x,z,H,r,lod=0){
     }
     const color=mul(green,rnd(.66,1.13));
     skip(1); // the roll of the old second card
-    aside(i*7919+floor(abs(x*517+z*911)),()=>bough(root,mid,tip,a,width,color,lod?(f<.45?3:f<.75?2:1):f<.62?9:6));
+    aside(i*7919+floor(abs(x*517+z*911)),()=>bough(root,mid,tip,a,width,color,lod?(far?1:f<.45?3:f<.75?2:1):f<.62?9:5));
     if(!lod)batch=solid;
   }
 }
@@ -221,8 +342,10 @@ function deadwood(x,z,H,r,lean,lod=0,arch=false){
       const from=bendTip(a),to=bendTip(b);
       // The tiny terminal sprays are seen almost entirely in silhouette.
       // Close their ends with tapered tips. Keep every fork and perch.
+      // Two straight pieces are enough for one, the bend between them kept.
       const tip=depth===0&&i===k;
-      tube(from,to,R*(1-(i-1)/k*.71),tip?0:R*(1-end*.71),c,BARK,depth>2?7:depth<2?3:4);
+      if(depth===0&&i===1)skip(2);
+      else tube(depth===0&&i===2?bendTip(root):from,to,depth===0&&i===2?R:R*(1-(i-1)/k*.71),tip?0:R*(1-end*.71),c,BARK,depth>2?7:depth<2?3:4);
       if(log)log.push([from,to,R*(1-end*.71)]);
       if(depth>0&&i>=2&&(i===k||rnd()<.68)){
         let angle=atan2(v[2],v[0])+(i%2?1:-1)*rnd(.77,1.846)*Math.sign(bend);
@@ -233,7 +356,7 @@ function deadwood(x,z,H,r,lean,lod=0,arch=false){
     }
     if(depth>0)branch(a,v,L*rnd(.42,.68),R*.319,depth-1);
   }
-  const trunk=[p],radii=[r*1.63];
+  const trunk=[trunkFoot(x,z,r*1.63)],radii=[r*1.63];
   for(let i=1;i<=9;i++){
     let t=i/9, b=[x+lean*H*t*t+sin(i*.747)*r,p[1]+H*t,z+cos(i*.651)*r-pow(t,2)*.57];
     let radial=r*(1-t*.976);
@@ -248,9 +371,12 @@ function deadwood(x,z,H,r,lean,lod=0,arch=false){
     }
   }
   barkColumn(trunk,radii,lod?8:16,c);
-  if(!lod)for(let i=0;i<8;i++){
-    let a=i*.784,e=at(p,dir(a),r*rnd(2.6,5.2));e[1]=ground(e[0],e[2])-.046;
-    tube(at(p,Y,r*1.84),e,r*.607,.052,c,BARK,7);
+  if(!lod){
+    skip(8*3); // eight old straight roots
+    aside(floor(abs(x*517+z*911)),()=>{
+      rootFlare(x,z,r*1.12,c);
+      if(H>12.5)brackets(x,z,h=>lerp(trunk[0],trunk[1],h*9/H),h=>mix(radii[0],radii[1],h*9/H));
+    });
   }
 }
 function treeLine(){
@@ -418,6 +544,92 @@ function orchardGate(x,z,d){
     }
   }
 }
+// Stepping stones let into the garden walk, set to a stride and sunk by the years.
+function steppingStones(surface){
+  batch=solid;
+  let left=.1;
+  for(let i=1;i<gardenWalk.length;i++){
+    const [ax,az]=gardenWalk[i-1],[bx,bz]=gardenWalk[i],L=hypot(bx-ax,bz-az);
+    for(;left<L;left+=rnd(.47,.58)){
+      const t=left/L,off=rnd(-.09,.09),x=mix(ax,bx,t)-off*(bz-az)/L,z=mix(az,bz,t)+off*(bx-ax)/L;
+      if(rnd()<.08)continue;
+      flagstone(surface,x,z,rnd(.15,.2),rnd(.19,.27),atan2(bz-az,bx-ax)+rnd(-.3,.3),rnd(.018,.034),
+        mul(tint(pick([0x767064,0x6a675f,0x7d7466])),rnd(.55,.85)),MOSS);
+    }
+    left-=L;
+  }
+}
+// Beard lichen on the bare limbs near the trail, never across the moon.
+function hangLichen(){
+  batch=plants;
+  for(const log of Object.values(perches))for(const [a,b,r] of log){
+    const roll=rnd(),d=sub(b,a),L=hypot(...d);
+    if(roll>.13||r>.085||L<.1||abs(d[1])>L*.72||a[1]<2.4||a[1]>9.5)continue;
+    const p=at(lerp(a,b,rnd(.2,.8)),Y,-r*.4),drop=rnd(.3,.72),turn=rnd(0,TAU),c=mul(tint(0x6c7466),rnd(.4,.75));
+    if(moonlit(p)||fromPath(p[0],p[2])>6.5)continue;
+    for(let i=0;i<(drop>.36?2:1);i++){
+      const u=dir(turn+i*1.4);
+      card(p,at(at(p,Y,-drop*(1-.3*i)),u,rnd(-.05,.05)),mul(u,drop*rnd(.24,.36)),c,FIR,norm(at(dir(turn+i*1.4+PI/2),Y,.5)),.8);
+    }
+  }
+  batch=solid;
+}
+// What the storm and the trees have left on the trail: roots that cross it from the banks,
+// loose stones, whole boughs blown down, and leaves washed to the rims of the puddles.
+function trailLitter(surface){
+  batch=solid;
+  const bark=mul(tint(0x514336),.86);
+  // [thickness, then x, z ...]. Each root rides over the mud and dives through it by turns.
+  for(const [thick,...way] of [[.062,-1.2,8.2,0,8.42,.95,8.16,1.75,7.9,2.55,7.8,3.5,7.52,4.7,7.62],
+    [.041,.62,8.3,1.35,8.42,1.9,8.24,2.35,8.34],[.03,1.75,7.9,2.2,7.55,2.85,7.42,3.3,7.05],
+    [.068,6.7,9.3,5.6,10.35,4.65,10.95,3.7,10.92,2.75,11.32,1.75,11.4,.7,11.95],
+    [.044,4.65,10.95,4.1,11.35,3.3,11.62,2.7,12.02],[.031,2.75,11.32,2.3,10.95,1.75,10.88,1.3,10.5],
+    [.05,1,13.35,2.1,13.15,3.05,13.5,4.1,13.4,5.1,13.78,6.3,13.6],[.034,3.05,13.5,3.5,13.95,4.2,14.1,4.7,14.45]]){
+    const n=way.length/2,steps=(n-1)*3,points=[],radii=[],wave=rnd(0,TAU),bow=rnd(.6,.95);
+    for(let i=0;i<=steps;i++){
+      const t=i/steps,k=min(n-2,floor(i/3)),f=i/3-k,q=(j,o)=>way[2*clamp(j,0,n-1)+o];
+      // Through every given point on a smooth curve.
+      const curve=o=>{
+        const a=q(k-1,o),b=q(k,o),c=q(k+1,o),d=q(k+2,o);
+        return b+.5*f*(c-a+f*(2*a-5*b+4*c-d+f*(3*(b-c)+d-a)));
+      };
+      const x=curve(0),z=curve(1),r=i===steps?0:thick*(1-.55*t)*rnd(.88,1.12);
+      points.push([x,surface(x,z)+r*(.12+bow*sin(wave+t*n*2.3)),z]);radii.push(r);
+    }
+    sweep(points,radii,7,mul(bark,rnd(.8,1.15)));
+  }
+  // Cobbles worked loose at the edges of the drive.
+  for(let i=0;i<64;i++){
+    const z=rnd(3.7,14.9),x=trail(z)+pick([-1,1])*pow(rnd(),.6)*1.5,r=rnd(.028,.086);
+    const h=surface(x,z);
+    if(h<-.03||abs(x)<1.1&&z<4.2)continue;
+    boulder([x,h+r*.12,z],[r*1.3,r*.8,r],mul(tint(pick([0x675c51,0x5c5a55,0x70665a])),rnd(.5,1)),ROCK,7,3);
+  }
+  // Leaves come to rest where the water stands: a drift along every rim, a few afloat.
+  for(let i=0;i<2600;i++){
+    const z=rnd(3.5,15),x=trail(z)+rnd(-1.9,1.9),h=surface(x,z),r=rnd(.018,.044),d=dir(rnd(0,TAU));
+    if(abs(x)<1.05&&z<3.9)continue;
+    if(h>.002&&h<.03?i%3===0:h<-.012&&i%19===0)fallenLeaf(x,z,r,d,h<0?()=>.001:surface);
+  }
+  // Boughs torn off by the wind, needles still on them.
+  for(const [x,z,a,L] of [[-.32,6.95,.7,1.15],[3.75,8.05,2.3,.95],[1.05,10.75,-.5,1.25],[5.35,12.35,2.75,1.3],[3.15,5.35,1.95,.9],[2.35,14.05,.25,1]]){
+    const u=dir(a),side=dir(a+PI/2),bend=rnd(-.24,.24),points=[],col=mul(tint(0x3f4938),rnd(.75,1.1));
+    for(let i=0;i<=5;i++){
+      const t=i/5,q=at(at([x,0,z],u,L*t),side,L*bend*t*t);
+      q[1]=surface(q[0],q[2])+.022+.05*sin(PI*t);points.push(q);
+    }
+    sweep(points,[.021,.019,.016,.012,.008,0],5,mul(bark,.8));
+    batch=plants;
+    for(let i=0;i<7;i++){
+      const t=i===6?.72:.2+.11*i,s=i===6?0:i%2?1:-1,p=lerp(points[floor(t*5)],points[floor(t*5)+1],t*5%1);
+      const d=norm(add(mul(u,1),mul(side,s*rnd(.6,1.2)))),l=L*(s?rnd(.26,.44)*(1.25-t*.6):.42),q=at(p,d,l);
+      q[1]=surface(q[0],q[2])+.03;
+      const w=mul(norm(at(cross(d,Y),Y,rnd(-.2,.2))),l*.8);
+      card(at(p,Y,.012),q,w,mul(col,rnd(.8,1.2)),FIR,Y,.8);
+    }
+    batch=solid;
+  }
+}
 // A curled beech leaf. Its stem and two tips tuck into the rendered soil,
 // while the crease catches a fine glint of light on the way up the trail.
 function fallenLeaf(x,z,r,d,surface){
@@ -435,6 +647,27 @@ function fallenLeaf(x,z,r,d,surface){
     V(mid,n,.5,.6,col,LEAF);V(b,n,1,0,mul(col,.73),LEAF);V(tip,n,.5,1,col,LEAF);
   }
 }
+// A paving stone bedded in the soil: worn hollow on top, its shoulder rounded by feet and
+// rain, the sides running down into the ground all the way round.
+function flagstone(surface,x,z,w,d,angle,rise,col,mat=ROCK){
+  const along=dir(angle),across=dir(angle+PI/2),n=5+floor(rnd(0,3)),h=surface(x,z),turn=rnd(0,TAU);
+  const tip=[rnd(-.05,.05),rnd(-.05,.05)],edge=Array.from({length:n},(_,i)=>{
+    const a=turn+(i+rnd(-.22,.22))*TAU/n,r=pow(pow(abs(cos(a)),5)+pow(abs(sin(a)),5),-.2)*rnd(.84,1.06);
+    return [r*cos(a)*w,r*sin(a)*d];
+  });
+  const ring=(k,lift,up)=>edge.map(([u,v])=>{
+    const q=at(at([x,0,z],along,u*k),across,v*k),out=norm(at(mul(along,u/w),across,v/d));
+    q[1]=lift===null?surface(q[0],q[2])-.03:mix(h,surface(q[0],q[2]),.55)+lift+u*tip[0]+v*tip[1];
+    return [q,norm(at(out,Y,up))];
+  });
+  const rings=[[[x,h+rise*.8,z],Y],ring(.92,rise,7),ring(1,rise*.62,1.1),ring(1.03,null,.12)];
+  const put=(list,k)=>{for(const [q,m] of list)V(q,m,q[0]+q[1]*.6,q[2]+q[1]*.8,mul(col,k),mat)};
+  for(let i=0;i<n;i++){
+    const j=(i+1)%n,[c,a,b,e]=rings;
+    put([c,a[j],a[i]],1);
+    for(const [p,q,k] of [[a,b,.92],[b,e,.62]]){put([p[i],p[j],q[j]],k);put([p[i],q[j],q[i]],k)}
+  }
+}
 // Only scraps of the old paving remain above the mud. Each broken edge
 // follows the sampled bank, leaving open water down the middle of the road.
 function trailRemains(surface){
@@ -445,25 +678,10 @@ function trailRemains(surface){
       if(k&&rnd()<.44)continue;
       const z=z0+.272*j,x=trail(z)+side*(.863+.328*k+rnd(-.038,.038)),h=surface(x,z);
       if(h<.025||abs(x)<.8&&z<4)continue;
-      const angle=rnd(-.46,.21),along=dir(angle),across=dir(angle+PI/2);
+      const angle=rnd(-.46,.21);
       const w=rnd(.089,.157),d=rnd(.078,.129),rise=rnd(.009,.031);
       const c=mul(tint(pick([0x675c51,0x645950,0x70665a,0x55524a])),rnd(.5,.96));
-      const center=[x,h+rise,z],edge=[];
-      for(const [u,v] of [[-1,-.4],[-.56,-1],[.81,-1],[1,.27],[.63,1],[-.87,.97]]){
-        const a=at(at(center,along,u*w),across,v*d);
-        a[1]=mix(h,surface(a[0],a[2]),.68)+rise*rnd(.36,.86);
-        const b=lerp(center,a,1.23);
-        b[1]=surface(b[0],b[2])-.022;
-        edge.push([a,b]);
-      }
-      const triangle=(a,b,q,paint)=>{
-        const n=norm(cross(sub(b,a),sub(q,a)));
-        for(const p of [a,b,q])V(p,n,p[0],p[2],paint,ROCK);
-      };
-      for(let i=0;i<edge.length;i++){
-        const [a,b]=edge[i],[q,r]=edge[(i+1)%edge.length];
-        triangle(center,q,a,c);triangle(a,q,b,mul(c,.79));triangle(q,r,b,mul(c,.55));
-      }
+      aside(floor(w*1e6)+j,()=>flagstone(surface,x,z,w*1.24,d*1.24,angle,rise+.006,c));
     }
   }
   // Fronds grow into the light from the foot of the steps and fence.
@@ -536,10 +754,52 @@ function coachTrack(x,z){
   const d=max(abs(x-8.64)-.81,abs(z-12.34)-1.16);
   return .19+.81*smooth(0,.79,d);
 }
+// Little grows on the needles over a tree's roots. Everything there keeps its place and
+// stays small, so the foot of each trunk shows.
+// The gardener's walk, from the yard beside the steps, round the dead tree, to the frame.
+const gardenWalk=[[3.05,3.35],[3.85,2.85],[4.5,2.05],[4.72,1.1],[4.8,.1],[5.15,-.75],[5.95,-1.3],[6.28,-2.05],[6.2,-2.8],[5.7,-3.45],[5.2,-3.95],[5.1,-4.6]];
+function gardenWalkDistance(x,z){
+  let d=9;
+  if(x>2&&z<4.5)for(let i=1;i<gardenWalk.length;i++)d=min(d,segmentDistance(x,z,...gardenWalk[i-1],...gardenWalk[i]));
+  return d;
+}
+function growth(x,z){
+  let k=coachTrack(x,z)*(.2+.8*smooth(.26,.95,gardenWalkDistance(x,z)));
+  for(const [a,b,r] of treeFeet){
+    const d=hypot(x-a,z-b);
+    if(d<r*5.5)k*=.24+.76*smooth(r*2,r*5.5,d);
+  }
+  return k;
+}
 // Hold the surrounding herb cards below the cold-frame lid, where
 // only the trained briars come up through the broken lights.
 function frameClearance(x,z){
   return .21+.79*smooth(0,.73,max(abs(x-5.23)-1.19,z+5.099));
+}
+// The larger stones by the trail are cut and weathered; the far and the small stay plain.
+function fieldstone(x,y,z,r,h){
+  const width=r*rnd(.68,1.209),col=mul(tint(0x626053),rnd(.41,1.1)),near=fromPath(x,z);
+  if(r<.17){lump([x,y,z],[r,h,width],col,MOSS,7,4,.198);return skip(9*4-7*3)}
+  if(near>9)return lump([x,y,z],[r,h,width],col,MOSS,9,5,.198);
+  skip(1+9*4); // the lump it replaces
+  aside(floor(r*1e6),()=>boulder([x,y,z],[r*1.05,h*1.08,width*1.05],col,MOSS,...(r>.34&&near<6?[15,8]:[11,6])));
+}
+// A fern beside the trail, every pinna its own blade. They meet along the rib, longest a
+// third of the way up, and the frond arches over under their weight.
+function fernTuft(base,size,col){
+  const turn=rnd(0,TAU),count=5+floor(rnd(0,3)),steps=7+floor(size*12);
+  for(let j=0;j<count;j++){
+    const a=turn+(j+rnd(-.3,.3))*TAU/count,L=size*rnd(1.05,1.75),rise=rnd(.7,1.5),u=dir(a),side=dir(a+PI/2,rnd(-.25,.25));
+    const c=mul(col,rnd(.75,1.25)),rib=t=>at(at(base,u,L*t*(.55+.45*t)),Y,L*rise*(t-.62*t*t));
+    for(let i=0;i<steps;i++){
+      const t=.14+.86*i/steps,p=rib(t),q=rib(t+.9/steps),reach=L*.36*pow(sin(PI*pow(t*.93+.05,.62)),1.1);
+      for(const s of [-1,1]){
+        const tip=at(at(at(lerp(p,q,.5),side,s*reach),u,reach*.42),Y,-reach*rnd(.05,.34));
+        const n=norm(at(at(Y,side,s*.4),u,-.2));
+        V(p,n,0,t*.7,mul(c,.3+.35*t),GRASS);V(q,n,1,t*.7,mul(c,.36+.4*t),GRASS);V(tip,n,.5,t,mul(c,.8+.5*t),GRASS);
+      }
+    }
+  }
 }
 function brush(surface){
   seed=5977;
@@ -550,21 +810,22 @@ function brush(surface){
     if(rnd()>.18+d*.263||d<1.234&&r>.058)continue;
     let h=ground(x,z);if(h<0)continue;
     const n=dir(rnd(0,TAU));
-    if(i%4===0){
-      lump([x,surface(x,z)-r*.15,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
-    }else fallenLeaf(x,z,r,n,surface);
+    // The smallest crumbs only move the numbers on.
+    if(r<.028)skip(i%4===0?13:2);
+    else if(i%4===0)lump([x,surface(x,z)-r*.15,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
+    else fallenLeaf(x,z,r,n,surface);
   }
   for(let i=0;i<269;i++){
     let z=rnd(-6.16,11.827),x=trail(max(3,z))+pick([-1,1])*rnd(2.127,10);
     if(abs(x)<3.88&&z<2.381||road(x,z)<2.41)continue;
-    let r=rnd(.084,.637)*coachTrack(x,z),h=r*rnd(.494,1.114);
+    let r=rnd(.084,.637)*growth(x,z),h=r*rnd(.494,1.114);
     // Keep the same scatter, reducing only the rubble under the
     // sleepers and along the narrow walk from there to the cold frame.
     const apron=max(abs(x-4.22)-.48,abs(z+2.55)-1.15);
     const path=max(abs(x-5.02)-.221,abs(z+4.147)-.502);
     const scale=min(.04+.96*smooth(0,.56,apron),.33+.67*smooth(0,.37,path));
     r*=scale;h*=scale;
-    lump([x,surface(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
+    fieldstone(x,surface(x,z)-h*.167,z,r,h);
   }
   // Clumps of bent blades with dark roots.
   batch=plants;
@@ -572,25 +833,27 @@ function brush(surface){
     let z=rnd(-5,13.55),x=trail(z)+rnd(-10,10);
     if(z<2.289&&abs(x)<3.72||road(x,z)<rnd(1.04,2.171))continue;
     let h=ground(x,z);if(h<.045)continue;
-    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*coachTrack(x,z);
+    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*growth(x,z);
     if(z<-4.36)size*=frameClearance(x,z);
     let base=[x,surface(x,z)-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
-    if(i%7===0){
+    if(i%7===0&&size>.13&&fromPath(x,z)<3.6)aside(i,()=>fernTuft(base,size,col));
+    else if(i%7===0){
       for(let j=0;j<4;j++){
         let a=j*1.578+x,top=at(base,dir(a,1.43),size);
-        card(base,top,mul(dir(a+1.57),size*2),col,HERB,norm(dir(a,1)),1.13);
+        card(base,top,mul(dir(a+1.57),size*1.5),col,HERB,norm(dir(a,1)),1.13);
       }
     }else for(let j=0;j<7;j++){
       let a=rnd(0,TAU),p=at(base,dir(a),rnd(0,.165));
       p[1]=surface(p[0],p[2])-.018;
       let L=size*rnd(.421,1.231),u=dir(a+1.571),v=norm(dir(a,1.226)),q=at(p,dir(a,rnd(.784,2.317)),L*.604),w=rnd(.004,.024);
+      if(L<.07)continue;
       V(at(p,u,-w),v,0,0,mul(col,.221),GRASS);V(at(p,u,w),v,1,0,mul(col,.26),GRASS);V(q,Y,.5,1,col,GRASS);
     }
   }
   for(let i=0;i<558;i++){
     let z=rnd(-5.65,13.127),x=trail(z)+pick([-1,1])*rnd(2.177,11);
     if(z<2&&abs(x)<3.92)continue;
-    let y=surface(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*coachTrack(x,z);
+    let y=surface(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*growth(x,z);
     if(z<-4.36)r*=frameClearance(x,z);
     for(let j=0;j<8;j++){
       let a=rnd(0,TAU),p=[x,y-.093,z],end=at(p,dir(a,rnd(.475,1.7)),r*rnd(.561,1.12));
@@ -651,32 +914,34 @@ function rearBrush(surface){
     if(rnd()>.18+d*.263||d<1.234&&r>.058)continue;
     let h=ground(x,z);if(h<0)continue;
     const n=dir(rnd(0,TAU));
-    if(i%4===0)lump([x,surface(x,z)-r*.15,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
+    if(r<.04)skip(i%4===0?13:2);
+    else if(i%4===0)lump([x,surface(x,z)-r*.15,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
     else fallenLeaf(x,z,r,n,surface);
   }
   for(let i=0;i<130;i++){
     let z=rnd(13.3,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
     if(road(x,z)<2.41)continue;
-    let r=rnd(.084,.637)*coachTrack(x,z),h=r*rnd(.494,1.114);
-    lump([x,surface(x,z)-h*.167,z],[r,h,r*rnd(.68,1.209)],mul(tint(0x626053),rnd(.41,1.1)),MOSS,9,5,.198);
+    let r=rnd(.084,.637)*growth(x,z),h=r*rnd(.494,1.114);
+    fieldstone(x,surface(x,z)-h*.167,z,r,h);
   }
   batch=plants;
   for(let i=0;i<4200;i++){
     let z=rnd(13.55,30),x=trail(z)+rnd(-10,10);
     if(road(x,z)<rnd(1.04,2.171))continue;
     let h=ground(x,z);if(h<.045)continue;
-    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*coachTrack(x,z);
+    let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*growth(x,z);
     let base=[x,h-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
     for(let j=0;j<7;j++){
       let a=rnd(0,TAU),p=at(base,dir(a),rnd(0,.165));
       p[1]=surface(p[0],p[2])-.018;
       let L=size*rnd(.421,1.231),u=dir(a+1.571),v=norm(dir(a,1.226)),q=at(p,dir(a,rnd(.784,2.317)),L*.604),w=rnd(.004,.024);
+      if(L<.07)continue;
       V(at(p,u,-w),v,0,0,mul(col,.221),GRASS);V(at(p,u,w),v,1,0,mul(col,.26),GRASS);V(q,Y,.5,1,col,GRASS);
     }
   }
   for(let i=0;i<300;i++){
     let z=rnd(13.2,30),x=trail(z)+pick([-1,1])*rnd(2.4,11);
-    let y=surface(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*coachTrack(x,z);
+    let y=surface(x,z),c=tint(0x515436,rnd(.506,1.62)),r=rnd(.263,.749)*growth(x,z);
     for(let j=0;j<8;j++){
       let a=rnd(0,TAU),p=[x,y-.093,z],end=at(p,dir(a,rnd(.475,1.7)),r*rnd(.561,1.12));
       card(p,end,mul(dir(a+1.57),r),c,SPRIG,norm(dir(a,.835)),1.25);
@@ -1089,7 +1354,15 @@ function coldFrame(surface){
       const t=j*.5;
       if((i===3||i===4)&&j===0||i===1&&j===1)continue;
       const c=mul(tint(0x709196),rnd(.41,.77));
-      face(panel(a,t),panel(b,t),panel(b,t+.5),panel(a,t+.5),glassNormal,c,GLASS,.35,.49);
+      aside(floor(t*20+i*37)+11640,()=>{
+        // Old glass, a little out of true in its putty, darker toward the back where it
+        // looks into the frame and grimed along the bar that holds the rain.
+        const n=norm(add(glassNormal,[rnd(-.05,.05),0,rnd(-.05,.05)])),k=rnd(.5,.9);
+        const shade=[mul(c,.26*k),mul(c,.34*k),mul(c,.95*k),mul(c,.72*k)],pts=[panel(a,t),panel(b,t),panel(b,t+.5),panel(a,t+.5)];
+        for(const q of [0,2,1,0,3,2])V(pts[q],n,q===1||q===2?.35:0,q>1?.49:0,shade[q],GLASS);
+        const silt=rnd(.03,.065);
+        face(panel(a,t+.47-silt,.003),panel(b,t+.47-silt*rnd(.4,1),.003),panel(b,t+.475,.003),panel(a,t+.475,.003),glassNormal,mul(tint(0x4a4230),rnd(.5,.8)),MOSS,.35,.05);
+      });
       beam(panel(a,t+.47,.004),panel(b,t+.47,.004),.012,.014,trim,WOOD);
     }
     const j=i%2===0?.375:.655;
@@ -1128,6 +1401,13 @@ function coldFrame(surface){
     points.push(q(1.18*cos(PI*f),.063+.072*sin(f*9)-pow(abs(f-.5)*2,5)*.89,.58+.04*sin(f*17)));
   }
   briar(points,.018);
+  aside(11661,()=>{
+    // Leaves stuck to the wet panes and caught against the front rail.
+    for(let i=0;i<17;i++){
+      const u=rnd(-.98,.98),t=i%3?rnd(.84,.97):rnd(.08,.9),d=dir(rnd(0,TAU));
+      fallenLeaf(x+u,z-.459+.919*t,rnd(.026,.046),d,(a,b)=>y+.504-.311*(b-z+.459)/.919+.006);
+    }
+  });
   // A nested pair of clay pots beside the frame.
   const foot=[x-.61,surface(x-.61,z+.83)-.054,z+.83];
   for(let j=0;j<2;j++)
@@ -1281,18 +1561,35 @@ function passingBell(surface){
   }
 }
 
+// A solid of revolution in stone, like lathe but with the grain in metres and the profile's
+// corners softened, so wide and narrow rings carry the same texture.
+function turnedStone(o,profile,k,col,m=ROCK){
+  const slope=j=>{const a=profile[max(0,j-1)],b=profile[min(profile.length-1,j+1)];return norm([b[1]-a[1],a[0]-b[0],0])};
+  const girth=max(...profile.map(p=>p[0]))*TAU;
+  let v=0;
+  for(let j=1;j<profile.length;j++){
+    const [r0,y0]=profile[j-1],[r1,y1]=profile[j],w=v+hypot(r1-r0,y1-y0),own=norm([y1-y0,r0-r1,0]);
+    const n0=norm(lerp(own,slope(j-1),.45)),n1=norm(lerp(own,slope(j),.45));
+    const corner=(i,r,y,n,t)=>{const a=i/k*TAU;V([o[0]+r*cos(a),o[1]+y,o[2]+r*sin(a)],[n[0]*cos(a),n[1],n[0]*sin(a)],girth*i/k,t,col,m)};
+    for(let i=0;i<k;i++){
+      if(r0){corner(i,r0,y0,n0,v);corner(i+1,r1,y1,n1,w);corner(i+1,r0,y0,n0,v)}
+      if(r1){corner(i,r0,y0,n0,v);corner(i,r1,y1,n1,w);corner(i+1,r1,y1,n1,w)}
+    }
+    v=w;
+  }
+}
 // A tilted armillary dial between the bare tree and the winter garden.
 // The meridian faces the end of the walk. Its shadowed blue moon rides
 // the polar spindle, surrounded by pierced brass instead of flat discs.
 function gardenSphere(surface){
   const x=7.52,z=-3.24,base=[x,surface(x,z)-.155,z];
-  const stone=tint(0x958d7e),bronze=tint(0xb27a44),green=tint(0x416a61);
+  const stone=mul(tint(0x958d7e),.72),bronze=tint(0xb27a44),green=tint(0x416a61);
   const point=y=>at(base,Y,y);
   // Spread the foot of the pedestal into the bank. Copper collars
   // separate the rings of pale carved limestone.
-  lathe(base,[[.556,-.198],[.556,.327],[.492,.341],[.492,.392],[.372,.415],
-    [.321,.541],[.27,.552],[.158,1.061],[.281,1.135],[.298,1.19],[.372,1.207],
-    [.361,1.276],[.248,1.287],[.18,1.312],[0,1.313]],10,stone,MOSS);
+  turnedStone(base,[[.556,-.198],[.556,.3],[.538,.327],[.492,.341],[.492,.392],[.44,.412],[.372,.425],
+    [.336,.47],[.321,.541],[.27,.552],[.225,.66],[.184,.83],[.158,1.061],[.196,1.1],[.281,1.135],[.298,1.19],[.36,1.2],[.372,1.214],
+    [.361,1.276],[.248,1.287],[.18,1.312],[0,1.313]],20,stone,MOSS);
   for(const [y,r] of [[.54,.325],[1.134,.29],[1.27,.37]])
     tube(point(y-.014),point(y+.015),r,r,green,IRON,10,true);
   for(let i=0;i<10;i++){
@@ -1355,23 +1652,14 @@ function gardenSphere(surface){
     const n=add(mul(right,cos(a)),mul(Y,sin(a)));
     tube(at(mid,n,.143),at(mid,n,i%2?.233:.294),.016,0,agedGold,BRASS,6);
   }
-  // Three broken fragments from the circular footpath are still
-  // visible under the ivy on the houseward side of the instrument.
-  for(const a of [2.47,3.26,3.747]){
-    const q=(r,t,h)=>{
-      const p=at(base,dir(a+t),r);
-      p[1]=surface(p[0],p[2])+h;
-      return p;
-    };
-    const edge=[[.72,-.19],[.742,.183],[1.215,.174],[1.166,-.163]];
-    const top=edge.map(([r,t])=>q(r,t,.081));
-    const bottom=edge.map(([r,t])=>q(r,t,-.145));
-    for(let j=0;j<4;j++){
-      const k=(j+1)%4;
-      face(top[j],top[k],bottom[k],bottom[j],norm(cross(sub(top[k],top[j]),Y)),stone,MOSS);
+  // What is left of the circular footpath shows on the houseward side of the instrument.
+  aside(11651,()=>{
+    for(let i=0;i<9;i++){
+      if(i===2||i===6)continue;
+      const a=1.75+i*.36+rnd(-.04,.04),r=rnd(.96,1.04);
+      flagstone(surface,x+r*cos(a),z+r*sin(a),rnd(.155,.19),rnd(.145,.17),a,rnd(.016,.045),mul(stone,rnd(.55,.95)),MOSS);
     }
-    face(...top,Y,stone,MOSS);
-  }
+  });
 }
 
 // The remains of a hand-drawn hearse on the east bank of the drive.
@@ -1541,6 +1829,9 @@ function forest(){
   treeLine();splitRail();brush(surface);
   aside(seed,()=>{rearForest();rearFence();rearBrush(surface)});
   aside(91643,()=>trailRemains(surface));
+  aside(60413,()=>trailLitter(surface));
+  aside(60427,()=>steppingStones(surface));
+  aside(60449,hangLichen);
   batch=solid;
   aside(81735,()=>carriageGate(surface));
   aside(72806,orchardLamps);
