@@ -1186,7 +1186,10 @@ function ruinGarden(){
       const f=-3+i*.28;return at(at(c,dir(f),r),Y,h*(j?.5+farNoise(i*1.7+c[0]*3,j)*1.3:1));
     })),mul(pale,.3),PLASTER);
   };
-  for(const [a,b,br] of [[-1.7,-.05,0],[-.95,.06,0],[-.2,-.02,1],[.5,.05,0],[1.95,.03,0]])bell(spot(a,b,.09),br);
+  for(const [a,b,br] of [[-1.7,-.05,0],[-.95,.06,0],[-.2,-.02,1],[.5,.05,0],[1.95,.03,0]]){
+    const c=spot(a,b,.09);
+    bell(c,br);farPillar(c[0],c[2],.2,c[1]-.3,c[1]+(br?.21:.39));
+  }
   for(let i=0;i<5;i++){const [px,py,pz]=spot(.55+i*.42,rnd(-.25,.25),.07);tube([px,py,pz],[px+rnd(-.05,.05),py+rnd(.12,.34),pz+rnd(-.05,.05)],.012,.004,mul(board,1.2),BARK,4)}
   // The spade left standing in the bare bed.
   {
