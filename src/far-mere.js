@@ -392,8 +392,12 @@ function farMereSlab(a,b,ya0,yb0,ya1,yb1,n,th,col,m=WOOD,backed=false){
 // A limb of a tree as one unbroken skin: a smooth curve through points, radii[i] thick at
 // each, cut into steps between them. lobes flutes a trunk into ribs that wind round it.
 // Returns the curve, so that whatever hangs from it can be tied to the wood itself.
+// Where the ribs and the bark begin follows from the limb's two ends, so that they stay where
+// they are when a kit changes level. The number once drawn for it is skipped.
 function farMereLimb(points,radii,col,K,steps=2,lobes=0){
-  const n=points.length-1,path=[],R=[],turn=rnd(0,TAU);
+  const n=points.length-1,path=[],R=[],a=points[0],b=points[n];
+  const turn=TAU*farHash(floor((a[0]+b[1])*1e3),floor((a[2]+b[0])*1e3));
+  skip(1);
   for(let i=0;i<n;i++){
     const p0=points[max(0,i-1)],p1=points[i],p2=points[i+1],p3=points[min(n,i+2)];
     for(let s=i?1:0;s<=steps;s++){
@@ -551,6 +555,8 @@ function farMereOar(a,b,col,normal){
 // ---- The whole build, called from the area with batch on the far side's tiles.
 function farMereBuild(){
   farMereWater();
+  // The ice used to be built here. Skipping the numbers it drew leaves the walks, the boathouse
+  // and the boats after it as they were.
   skip(5880);
   farMereBoardwalk();
   farMereJetty();
@@ -983,8 +989,10 @@ function farMereShale(){
   const line=farMereLine(),T=farMereTone;
   const stones=[tint(0x655f59),tint(0x434042),tint(0x625e56)];
   // Each lies canted into the bank, along the shore.
-  const slab=(x,z,u,n,r,width,height)=>farMereRock([x,farGround(x,z)+height*rnd(-.1,.35),z],
-    [r,height,width*1.25],atan2(u[2],u[0])+rnd(-.2,.2),mul(pick(stones),rnd(.7,1.05)),farMereWalked(x,z)<14?9:6,.2);
+  const slab=(x,z,u,r,width,height)=>{
+    const c=[x,farGround(x,z)+height*rnd(-.1,.35),z],turn=atan2(u[2],u[0])+rnd(-.2,.2);
+    farMereRockWall(farMereRock(c,[r,height,width*1.25],turn,mul(pick(stones),rnd(.7,1.05)),farMereWalked(x,z)<14?9:6,.2),c,turn);
+  };
   for(let i=0;i<line.length;i+=6){
     const [x,z]=line[i],[a,b]=line[(i+1)%line.length];
     const u=norm([a-x,0,b-z]),n=cross(u,Y);
@@ -998,10 +1006,10 @@ function farMereShale(){
       const scale=len*rnd(.38,1.15);
       // Across the lake every other one would never be missed.
       if(j%2&&farMereWalked(p[0],p[2])>14)continue;
-      slab(p[0],p[2],u,n,.794*scale,.44*scale,.26*scale);
+      slab(p[0],p[2],u,.794*scale,.44*scale,.26*scale);
       if(j%2===1){
         const q=at(p,n,-.535);
-        slab(q[0],q[2],u,n,.329*scale,.246*scale,.207*scale);
+        slab(q[0],q[2],u,.329*scale,.246*scale,.207*scale);
       }
     }
   }
@@ -1174,7 +1182,7 @@ function farMereFloe(c,points,u,v,n,thick,heart,rim,snow=0,fine=true){
     return clamp(snow*1.9-.55+(farFbm((p[0]*.86+p[2]*.51)*.9,(p[2]*.86-p[0]*.51)*2.1,2)-.5)*2.4)*edge;
   };
   const lift=.045*snow,ring=[],lip=[],foot=[];
-  points.forEach((q,i)=>{
+  points.forEach(q=>{
     const p=P(q,1,0),worn=farNoise(p[0]*3.1+7,p[2]*3.1),back=clamp(1-(.025+.1*worn*worn)/max(.05,hypot(...q)),.6,.96);
     const inner=q.map(w=>w*back),s=lie(inner,1);
     ring.push([P(inner,1,lift*s),heart,s]);
@@ -2432,7 +2440,7 @@ function farMereWidowGifts(foot){
   let k=0;
   for(const {pts,r,hang} of farMereWidowBoughs){
     if(!hang)continue;
-    const [tie,hook]=hang.map(i=>at(add(foot,pts[i]),Y,-r[i]*.82)),lateral=norm(cross(sub(hook,tie),Y));
+    const [tie,hook]=hang.map(i=>at(add(foot,pts[i]),Y,-r[i]*.82));
     const stem=at(tie,Y,k?-rnd(.6,.95):1.076-tie[1]),base=at(stem,Y,-.31);
     lathe(base,[[0,0],[.124,.052],[.124,.084],[.091,.094]],6,brass,BRASS);
     lathe(base,[[.069,.09],[.091,.17],[.071,.24]],6,tint(0xc6e4f9,1.33),LAMP);
