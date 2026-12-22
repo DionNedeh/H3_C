@@ -1958,19 +1958,6 @@ function villageJug(p,h=.24,col=villageCrock()){
   lathe(p,[[0,0],[.06*h/.24,0],[.085*h/.24,h*.35],[.06*h/.24,h*.8],[.055*h/.24,h],[.04*h/.24,h],[0,h*.2]],9,col,GLASS);
   wire([add(p,[.065*h/.24,h*.85,0]),add(p,[.12*h/.24,h*.6,0]),add(p,[.075*h/.24,h*.3,0])],.009,col,GLASS,4);
 }
-// A tongue of fire standing on p, r wide and h high: hot at the foot, thin and orange at the
-// tip, leaning a little and twisted.
-function villageFlame(p,r,h,c){
-  const rows=[[0,.75,1.2],[.12,1,1.5],[.3,.88,1.25],[.52,.62,.9],[.76,.28,.55],[1,0,.28]],k=5,turn=rnd(TAU),lean=[rnd(-.2,.2)*h,rnd(-.2,.2)*h],P=[];
-  for(const [t,w,g] of rows){
-    const sway=t*t*1.6-t**4,o=[p[0]+lean[0]*sway,p[1]+h*t,p[2]+lean[1]*sway];
-    P.push([...Array(k).keys()].map(i=>{const a=turn+t*1.3+i/k*TAU,s=r*w*(i%2?1:.72);return [add(o,[s*cos(a),0,s*sin(a)]),norm([cos(a),.35,sin(a)]),mul(c,g)]}));
-  }
-  for(let j=1;j<rows.length;j++)for(let i=0;i<k;i++){
-    const a=P[j-1][i],b=P[j-1][(i+1)%k],d=P[j][(i+1)%k],e=P[j][i];
-    for(const t of j===rows.length-1?[[a,e,b]]:[[a,e,d],[a,d,b]])for(const q of t)V(q[0],q[1],0,0,q[2],LAMP);
-  }
-}
 // A candle in a holder; returns where its flame burns. lit candles glow.
 function villageCandle(p,lit=true,tall=.16,girth=1){
   const brass=tint(0x8a6a32);
@@ -2967,13 +2954,6 @@ function villageHall(o,lod){
     for(let i=0;i<7;i++){
       skip(26);
     }
-    // The flames stand in two rows, before and behind the top log, highest in the middle.
-    aside(farSeed('village/hall/flames'),()=>{
-      for(let i=0;i<13;i++){
-        const t=i/6-1,h=.13+.34*(1-t*t)*rnd(.2,1.15);
-        villageFlame([i%2?rnd(1.02,1.05):rnd(1.13,1.17),F0+.27,t*.38+rnd(-.05,.05)],.036+.1*h,h,tint(pick([0xffa040,0xffb860,0xff8a30]),rnd(1,1.6)));
-      }
-    });
     // The crane, its pot over the fire, and the seats either side inside the nook.
     tube([1.38,F0,-.85],[1.38,F0+1.5,-.85],.03,.03,iron,IRON,6);
     beam([1.38,F0+1.35,-.85],[.92,F0+1.35,-.22],.04,.03,iron,IRON);
@@ -3162,6 +3142,9 @@ function villageHallWorld(o){
   f.room(-xi-.02,xi+.02,F0-.3,roof.R+.018,-zi-.02,zi+.02,[0,roof.tp]);
   const hearth=f.p(1.0,F0+.55,0);
   const fire=farLight(hearth,[4.5,1.9,.55],6.5);
+  // Before and behind the top log, highest in the middle.
+  farFire(hearth,[[1.0,-.3,.24],[1.02,-.12,.4],[1.0,.06,.44],[1.03,.22,.34],[1.0,.38,.2],[1.17,-.2,.42],[1.16,.02,.52],[1.17,.24,.4],[1.12,-.42,.16]]
+    .map(([x,z,h],i)=>[[...f.p(x,F0+(x<1.1?.3:.4),z),h],[.09+.13*h,40+i*5.3,.95]]));
   f.light(4.1,F1+.94,.1,[1.4,.7,.28],4.5);
   f.light(-3.717,F1+.82,2.108,[1.74,.891,.383],3.54);
   far.onFrame.push(({eye,region,dt,t})=>{

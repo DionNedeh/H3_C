@@ -357,26 +357,41 @@ void main(){
   color=vec4(c,0.);
 }`;
 function hearthFire(gl,program){
-  const use=program(flameVS,flameFS),useGlass=program(chimneyVS,chimneyFS),vao=gl.createVertexArray();
+  const use=program(flameVS,flameFS),useGlass=program(chimneyVS,chimneyFS);
   lampGlass.upload(gl);
-  gl.bindVertexArray(vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
-  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(hearthTongues.flat(2)),gl.STATIC_DRAW);
-  for(const [i,size,start] of [[0,4,0],[1,3,16]]){
-    gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,28,start);
-    gl.vertexAttribDivisor(i,1);
-  }
-  gl.bindVertexArray(null);
-  // Added over the finished solid scene; the light it gives is already in the room's own.
+  const cards=tongues=>{
+    const vao=gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(tongues.flat(2)),gl.STATIC_DRAW);
+    for(const [i,size,start] of [[0,4,0],[1,3,16]]){
+      gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,28,start);
+      gl.vertexAttribDivisor(i,1);
+    }
+    gl.bindVertexArray(null);
+    return ()=>{gl.bindVertexArray(vao);gl.drawArraysInstanced(gl.TRIANGLES,0,6,tongues.length)};
+  };
+  const drawHearth=cards(hearthTongues),farFires=far.fires.map(f=>({...f,draw:cards(f.tongues)}));
+  // Added over the finished solid scene, with depth writing off; the light it gives is
+  // already in the room's own.
   const [x,,z]=tableLamp;
-  return (params,planes)=>{
-    const lamp=!farOutside(planes,[x-.46,1.56,z-.46],[x+.46,2.39,z+.46]);
-    if(!lamp&&farOutside(planes,[2.25,.9,-3.95],[2.94,1.5,-3.2]))return;
-    gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
-    use(params);gl.bindVertexArray(vao);
-    gl.drawArraysInstanced(gl.TRIANGLES,0,6,hearthTongues.length);
-    if(lamp){useGlass(params);lampGlass.draw(gl)}
-    gl.disable(gl.BLEND);gl.depthMask(true);
+  const begin=()=>{gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE)};
+  const end=()=>gl.disable(gl.BLEND);
+  return {
+    front(params,planes){
+      const lamp=!farOutside(planes,[x-.46,1.56,z-.46],[x+.46,2.39,z+.46]);
+      if(!lamp&&farOutside(planes,[2.25,.9,-3.95],[2.94,1.5,-3.2]))return;
+      begin();use(params);drawHearth();
+      if(lamp){useGlass(params);lampGlass.draw(gl)}
+      end();
+    },
+    // The fires on the far side, for a viewer who is there and near enough to see one move.
+    far(params,planes){
+      for(const f of farFires){
+        if(hypot(params.eye[0]-f.p[0],params.eye[2]-f.p[2])>f.reach||farOutside(planes,f.p.map(v=>v-.7),f.p.map(v=>v+.7)))continue;
+        begin();use(params);use.only({portalOpen:0});f.draw();end();
+      }
+    }
   };
 }
 function houseSpiders(gl,program){
@@ -392,10 +407,7 @@ function houseSpiders(gl,program){
     gl.vertexAttribDivisor(i,1);
   }
   gl.bindVertexArray(null);
-  const fire=hearthFire(gl,program);
   return (params,planes)=>{
-    fire(params,planes);
-    if(params.side)return;
     let count=0;
     for(const run of spiderRuns){
       const [center,,normal,a]=run,toEye=sub(params.eye,center);

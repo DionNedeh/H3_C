@@ -26,7 +26,7 @@ const farSites={
 // what can show in it.
 const far={
   region:0,door:0,waterLevel:null,waterBox:null,onFrame:[],onSound:[],
-  areas:[],kits:[],lights:[],floors:[],colliders:[],rooms:[],
+  areas:[],kits:[],lights:[],floors:[],colliders:[],rooms:[],fires:[],
   height:null,cover:null,built:false
 };
 
@@ -146,6 +146,8 @@ function farLight(p,color,radius=10){
   far.lights.push(light);
   return light;
 }
+// A fire burning round p, seen from within reach metres. tongues are as in hearthTongues.
+function farFire(p,tongues,reach=30){far.fires.push({p,tongues,reach})}
 // A walkable surface: fn(x, z) gives its height there, or null. bounds [x0, x1, z0, z1]
 // is optional and only speeds the search.
 function farFloor(fn,bounds=null){far.floors.push({fn,bounds})}

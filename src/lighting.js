@@ -1046,6 +1046,7 @@ uniform sampler2DArray relief;
 `+bumpGLSL+farLightGLSL+`
 uniform sampler2D mirrorMap,props;
 uniform int mirrorMode;
+uniform float mirrorLevel;
 uniform vec2 pixel;
 uniform vec4 farDark[8],farSignal,farSignalTint;
 out vec4 color;
@@ -1182,7 +1183,8 @@ void main(){
     vec3 wn=normalize(vec3(ripple.x*15.,1.,ripple.y*15.));
     float fresnel=.03+.8*pow(1.-max(dot(v,wn),0.),5.);
     vec3 mirror;
-    if(mirrorMode==3){
+    // The mirror holds the Mere alone. Water anywhere else sends back the sky.
+    if(mirrorMode==3&&abs(P.y-mirrorLevel)<.3){
       vec2 at=clamp(gl_FragCoord.xy*pixel+ripple,pixel,1.-pixel);
       mirror=texture(mirrorMap,at).rgb;
       if(open<.98){
@@ -1208,7 +1210,7 @@ void main(){
     float layer=wood?0.:mat==1?1.:mat==3?3.:2.;
     vec2 st=wood?uv*vec2(.251,1.071):mat==1?uv*vec2(.268,.711):mat==3?P.xz*.427:uv*.769;
     vec4 data=texture(relief,vec3(st,layer));
-    float strength=wood?.012:mat==1?.047:mat==3?.032:.034;
+    float strength=wood?.012:mat==1?.047:mat==3?.032:mat==2?.024:.034;
     if(mat==3){
       vec2 rg=(data.ga-.5)*3.11;
       n=normalize(n-vec3(rg.x,0.,rg.y));
@@ -1328,11 +1330,12 @@ void main(){
     float run=fb1(vec2((P.x+P.z)*5.3,P.y*.6));
     float plaster=fb1(P.xy*2.1+P.z*1.3),grit=fb1(uv*9.);
     float k=abs(fb(uv*4.1+P.y)-.5);
-    float crack=(1.-smoothstep(.0,.016,k))*smoothstep(.29,.64,plaster);
+    // Cracks run here and there, and break off, where a wall has moved.
+    float crack=(1.-smoothstep(.0,.012,k))*smoothstep(.29,.64,plaster)*smoothstep(.5,.62,fb1(uv*.9+P.y*.7+11.))*smoothstep(.36,.5,grit);
     float chip=smoothstep(.66,.77,.5*grit+.26*run+.24*plaster);
     albedo*=(.68+.5*plaster)*(1.-.38*smoothstep(.55,.82,run))*(1.-.45*crack);
     albedo=mix(albedo,albedo*vec3(.61,.49,.38),chip);
-    n=bump(n,grit*.004-chip*.006-crack*.003);
+    n=bump(n,grit*.004-chip*.006-crack*.002);
     gloss=8.;spec=.02;
   }else if(mat==30){
     float layer=fb(uv*vec2(2.,11.));
@@ -1349,7 +1352,9 @@ void main(){
     float fine=fb(P.xz*8.3+P.y*3.1+3.),drift=fb1(along*vec2(.27,1.26)+fb(P.xz*1.7)*.59);
     float ripple=fb1(along*vec2(1.1,4.3)+P.y*1.7),close_=1.-smoothstep(9.,30.,dist);
     lying=smoothstep(.16,.52,uv.x*1.35+(1.-uv.x)*(.62*fine+.38*drift-.5)*1.1);
-    vec3 under=uv.y>.5&&lying<.99?openGround(fine,drift):C;
+    // Where it runs out over a plank or a stone, the grain of that shows through.
+    vec3 under=C;
+    if(lying<.99)under=uv.y>.5?openGround(fine,drift):C*(.42+1.16*texture(relief,vec3((P.xz+P.y*vec2(.36,.84))*.769,2.)).r)*(.72+.56*fine);
     albedo=mix(under,snowTone(smoothstep(.1,.7,uv.x),P.xz)*(.9+.2*ripple),lying);
     n=bump(n,(ripple*.012+fine*.0035)*lying*close_);
     gloss=77.;spec=.2*lying;

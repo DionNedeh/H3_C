@@ -285,7 +285,7 @@ function renderer(canvas,exact=false){
   const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
   const porch=target(1536,1536,true);
   buildWorld();
-  const eyes=wallEyes(gl,program),bats=batFlock(gl,program),spiders=houseSpiders(gl,program);
+  const eyes=wallEyes(gl,program),bats=batFlock(gl,program),spiders=houseSpiders(gl,program),fires=hearthFire(gl,program);
   const corpseLights=processionRenderer(gl,program);
   // Where the puddles actually expose the water plane at y = 0 (tight 4 mm margin, 1 m cells).
   const puddles=terrain.below(.004,1,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
@@ -552,10 +552,12 @@ function renderer(canvas,exact=false){
       if(!r){
         gl.depthMask(true);bats(params);gl.depthMask(false);
       }
-      // From the far side the open door still shows the fire, but no spider is near enough.
-      if(show.front&&r!==1&&(params.side===0||params.portalOpen>.5)){
-        gl.depthMask(true);spiders(params,show.frontPlanes);gl.depthMask(false);
+      if(show.front&&r!==1){
+        // From the far side the open door still shows the fire, but no spider is near enough.
+        if(params.side===0){gl.depthMask(true);spiders(params,show.frontPlanes);gl.depthMask(false)}
+        if(params.side===0||params.portalOpen>.5)fires.front(params,show.frontPlanes);
       }
+      if(farPlan&&!r&&params.side===1)fires.far(params,show.planes);
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
       if(show.front)eyes(params);
       if(farPlan&&params.side===0)farSide.drawGlass(useGlass,farPlan,show.planes);
@@ -573,8 +575,8 @@ function renderer(canvas,exact=false){
       gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
     }
     if(farMirror){
-      all.mirrorMode=3;
       const {L,rvp,planes,scissor}=farMirror;
+      all.mirrorMode=3;all.mirrorLevel=L;
       world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},
         {front:false,far:true,planes,scissor});
     }else if(farWater){
