@@ -2839,7 +2839,8 @@ function villageHall(o,lod){
     villagePut(3.15,0,0,F0,()=>{villageTable(1.0,.6,.78,villageWood.scrubbed(),pine);lathe([.1,.78,0],[[0,0],[.12,0],[.2,.1],[0,.1]],12,villageCrock(),GLASS);box(-.25,.8,.05,.26,.04,.2,tint(0xa8a090),CLOTH)});
     for(const [x,z] of [[3.0,-.6],[3.45,.5]]){
       wire([[x,jb+.004,z],[x,jb-.57,z]],.005,tint(0x8a8070),CLOTH,3);
-      lump([x,jb-.75,z],[.13,.25,.1],mul(tint(0x6a3a28),rnd(.85,1.1)),CLOTH,8,5,.08);
+      lathe([x,jb-.75,z],[[0,-.27],[.066,-.252],[.118,-.18],[.136,-.08],[.118,.03],[.07,.13],[.04,.21],[.045,.26],[0,.275]],16,mul(tint(0x6a3a28),rnd(.85,1.1)),CLOTH);
+      skip(33);
       aside(seed,()=>{
         const straw=tint(0xa08e77);
         tube([x,jb-.61,z],[x,jb-.57,z],.116,.095,straw,CLOTH,8);
@@ -4961,10 +4962,10 @@ function villageApothecary(ground,lod){
   const bottle=(x,z,y,r,h,col,glow)=>{
     const body=[x,y,z];
     const glass=tint(col);
-    lathe(body,[[r*.82,0],[r,.039],[r,h*.65],[r*.417,h*.79],[r*.417,h*.955],[r*.529,h],[0,h]],8,glass,GLASS);
-    tube(at(body,Y,h),at(body,Y,h+.042),r*.383,r*.425,pale,WOOD,6,true);
-    if(glow)tube(at(body,Y,h*.061),at(body,Y,h*.434),r*1.014,r*1.013,[.272,.009,.031],LAMP,8);
-    tube(at(body,Y,h*.445),at(body,Y,h*.608),r*1.022,r*1.02,paper,CLOTH,8);
+    lathe(body,[[r*.82,0],[r,.039],[r,h*.65],[r*.417,h*.79],[r*.417,h*.955],[r*.529,h],[0,h]],14,glass,GLASS);
+    tube(at(body,Y,h),at(body,Y,h+.042),r*.383,r*.425,pale,WOOD,10,true);
+    if(glow)tube(at(body,Y,h*.061),at(body,Y,h*.434),r*1.014,r*1.013,[.272,.009,.031],LAMP,14);
+    tube(at(body,Y,h*.445),at(body,Y,h*.608),r*1.022,r*1.02,paper,CLOTH,14);
     const seal=[x,y+h*.527,z+r*1.022];
     tube(at(seal,Z,-.007),at(seal,Z,.006),h*.049,h*.054,claret,CLOTH,7,true);
     villageDisc(at(seal,Z,.008),h*.023,6,gold,BRASS,Z);
@@ -5951,13 +5952,14 @@ function villageHandcart(lod){
 }
 // The baker's oven in the yard: a dome of clay on a stone base, its mouth stopped with a
 // board, a flue at the back.
-// Snow on the crown of a dome of radii r about p, and none low down where it would slide.
+// Snow on the crown of a dome of radii r about p, its edge slumped lower on some sides.
 function villageDomeSnow(p,r){
-  const P=[],D=[],n=14;
+  const P=[],D=[],n=18;
   for(let i=0;i<n;i++){
+    const a=i/n*TAU,edge=.42+.55*farNoise(cos(a)*1.3+4,sin(a)*1.3+p[1]);
     P.push([]);D.push([]);
-    for(let j=0;j<6;j++){
-      const a=i/n*TAU,b=mix(.3,1.5,j/5),t=max(-.03,.085*smooth(.35,.95,b+.55*(farNoise(cos(a)*1.4,sin(a)*1.4+p[1])-.5))-.02);
+    for(const [q,t] of [[.02,-.06],[0,.035],[.07,.085],[.3,.1],[.65,.095],[1,.085]]){
+      const b=mix(edge,1.46,q);
       P[i].push([p[0]+(r[0]+t)*cos(b)*cos(a),p[1]+(r[1]+t)*sin(b),p[2]+(r[2]+t)*cos(b)*sin(a)]);D[i].push(t);
     }
   }
