@@ -3499,7 +3499,8 @@ bool wood=mat==0||mat==10;
 float gloss=44.,spec=.125;
 vec3 specTint=vec3(1.);
 if(mat==5){
-color=vec4(C*fire,1.);return;
+float deep=abs(dot(n,v));
+color=vec4(C*fire*mix(vec3(.46,.27,.17),vec3(1.09),deep*sqrt(deep)),1.);return;
 }
 if(mat==8){
 vec2 q=P.xz;
@@ -3809,10 +3810,20 @@ out vec4 color;
 void main(){
 vec3 v=eye-P;
 float dist=length(v);v/=max(dist,1e-6);
-vec3 n=normalize(Nw);
+vec3 slope=normalize(Nw),n=slope;
+vec3 px=dFdx(P),py=dFdy(P);
 vec4 data=texture(relief,vec3(P.xz*.427,3.));
-vec2 rg=(data.ga-.5)*3.11;
-n=normalize(n-vec3(rg.x,0.,rg.y));
+vec3 tilt=vec3(data.g-.5,0.,data.a-.5)*3.11;
+float cliff=1.-smoothstep(.57,.8,slope.y);
+if(cliff>.001){
+vec2 w=slope.xz*slope.xz;w*=w;w/=max(w.x+w.y,1e-5);
+vec4 a=textureGrad(relief,vec3(P.zy*.31,2.),px.zy*.31,py.zy*.31);
+vec4 b=textureGrad(relief,vec3(P.xy*.31,2.),px.xy*.31,py.xy*.31);
+vec3 hewn=vec3(0.,a.a-.5,a.g-.5)*w.x+vec3(b.g-.5,b.a-.5,0.)*w.y;
+tilt=mix(tilt,hewn*4.6,cliff);
+data=mix(data,a*w.x+b*w.y,cliff);
+}
+n=normalize(n-tilt);
 float gloss=53.,spec=.15+smoothstep(.22,.68,data.b)*.431;
 vec2 groundUV=(P.xz-farBounds.xy)*farBounds.zw;
 vec4 k=texture(farCover,groundUV);
@@ -3828,25 +3839,58 @@ vec3 soot=vec3(.054,.048,.046)*(.33+.81*fine+.5*drift);
 albedo=mix(albedo,mix(soot,vec3(.24,.232,.214),flake),k.g);
 }
 float frost=k.r*(1.-.6*k.a)*(1.-.7*k.g);
-if(k.b>.001){
-float steep=1.-smoothstep(.55,.9,n.y);
+float rime=smoothstep(.43,.73,.37*fine+.29*data.r+.34*drift);
+frost=max(frost,rime*(.24+.3*k.r)*(1.-.82*k.a)*(1.-k.g));
+float stone=max(k.b,cliff);
+if(stone>.001){
+float steep=1.-smoothstep(.55,.9,slope.y);
 float rockMod=1.;
 if(steep>.001){
 float fault=fb1(P.xz*.085);
 vec2 ridge=vec2(P.y*.34+fault*2.2+dot(P.xz,vec2(.11,-.06)),(P.x-P.z)*.079);
 float strata=fb(ridge);
 float crack=smoothstep(.0,.085,abs(strata+fault*.36-.51));
-rockMod=mix(1.,(.44+.91*strata*strata+.27*grain)*(.56+.44*crack),steep);
-frost=max(frost,k.b*steep*smoothstep(.62,.8,fb(ridge*vec2(2.3,1.55)+grain*.34))*.48*crack);
+float bed=ridge.x*(1.7+.25*fault)+1.1*strata,step_=fract(bed);
+float soft=clamp(fwidth(bed)*1.5,.04,.5);
+float joint=smoothstep(0.,.1+soft,step_)*(1.-smoothstep(1.-soft,1.,step_));
+joint=mix(1.,joint,smoothstep(.4,.62,fb1(vec2((P.x-P.z)*.093,floor(bed)*1.9)))*(1.-.6*smoothstep(50.,170.,dist)));
+float ledge=smoothstep(.62,.9,step_)*smoothstep(.41,.6,fb(vec2((P.x+P.z)*.61,floor(bed)*3.7)));
+rockMod=mix(1.,(.4+.96*strata*strata+.42*data.r)*(.56+.44*crack)*(.5+.5*joint)*(.72+.56*hash(vec2(floor(bed),3.))),steep);
+frost=max(frost,stone*steep*crack*max(.55*ledge*joint,.48*smoothstep(.62,.8,fb(ridge*vec2(2.3,1.55)+grain*.34))));
 }
-albedo=mix(albedo,vec3(.13,.13,.138)*(.7+.6*fine)*rockMod,k.b);
+albedo=mix(albedo,vec3(.142,.142,.15)*(.7+.6*fine)*rockMod,stone);
 }
+float outer=smoothstep(2.,20.,max(abs(P.x)-128.,max(P.z-24.,-288.-P.z)))*smoothstep(34.,62.,dist);
+if(outer>.001){
+float stand=outer*(1.-.75*stone)*smoothstep(.3,.62,fb1(P.xz*.041+7.)+.27*(1.-smoothstep(4.,46.,P.y)));
+frost=max(frost,outer*(1.-stone)*(.4+.42*drift));
+vec2 toward=normalize(v.xz);
+float climb=v.y/max(length(v.xz),.05),soft=.05+dist*.0011,shade=0.;
+for(int i=0;i<5;i++){
+vec2 cell=floor((P.xz+toward*(float(i)*2.7+.4))/4.2);
+vec4 r=nt(cell+91.);
+if(r.x>stand*.83)continue;
+vec2 to=(cell+.5+(r.yz-.5)*.5)*4.2-P.xz;
+float s=dot(to,toward),side=abs(to.x*toward.y-to.y*toward.x),tall=4.3+6.5*r.w;
+float up=s*climb+dot(slope.xz,to)/max(slope.y,.3);
+if(s<-1.||up<-.3||up>tall)continue;
+float t=up/tall,bough=.55+.45*abs(fract(up*1.13+r.y)*2.-1.);
+float wide=r.y>.42?.12+1.05*(1.-t)*bough*smoothstep(.02,.16,t):.15-.1*t+.34*smoothstep(.72,.98,bough)*smoothstep(.3,.5,t)*(1.-t);
+shade=max(shade,(1.-smoothstep(wide-soft,wide+soft,side))*(.72+.28*r.z));
+}
+albedo=mix(albedo,vec3(.017,.02,.026),shade);
+frost*=1.-.96*shade;
+data.r=mix(data.r,.4,shade);
+}
+float sheen=0.;
 if(k.a>.001){
 float bed=smoothstep(.025,.84,k.a+.31*(grain-.5)+.24*(fine-.5));
 float wet=bed*(1.-smoothstep(.27,.495,.41*grain+.27*drift+.32*data.r));
-albedo=mix(albedo,vec3(.072,.055,.043)*(.39+.75*fine+.49*drift),bed);
+albedo=mix(albedo,vec3(.083,.066,.054)*(.39+.75*fine+.49*drift),bed);
+albedo+=vec3(.066,.068,.074)*smoothstep(.56,.8,data.r)*bed*(1.-wet);
 albedo*=1.-.36*wet;
-n=normalize(mix(n,normalize(Nw),.72*wet));
+n=normalize(mix(n,slope,.72*wet));
+sheen=wet;
 spec+=.19*bed*(1.-dry)+wet*.53;gloss=mix(gloss,36.+107.*wet,bed);
 }
 albedo*=.39+1.28*data.r;
@@ -3861,7 +3905,9 @@ gloss=mix(gloss,77.,frost);spec=mix(spec,.24,frost*.8);
 }
 spec*=(1.-.85*k.g)*(.31+.69*dry);
 bool roomed=farIndoors(P);
-vec3 ambient=vec3(.069,.087,.132)*(.55+.45*n.y)*(roomed?.12:1.);
+vec3 ambient=vec3(.074,.094,.141)*(.55+.45*n.y)*(roomed?.12:1.);
+float open=clamp(dot(n,vec3(-.62,.65,.43)),0.,1.);
+if(!roomed)ambient+=vec3(.046,.059,.086)*open*open*open;
 float ndl=dot(n,farMoon);
 vec3 lit=albedo*ambient;
 if(ndl>0.){
@@ -3875,6 +3921,7 @@ float glint=step(.999,hash(cell.xz+cell.y*7.31));
 lit+=vec3(.75,.85,1.)*glint*frost*lunar*pow(max(0.,dot(reflect(-v,n),farMoon)),2.)*(1.-smoothstep(6.,16.,dist))*1.6;
 }
 }
+if(sheen>.001&&!roomed)lit+=farMistColor(reflect(-v,n))*sheen*(.05+.7*pow(1.-max(dot(n,v),0.),4.));
 lit+=albedo*farLamps(P,n,v,gloss,spec*2.,vec3(1.));
 lit*=1.-.592*contact;
 color=vec4(farMist(lit,P,-v,dist),1.);
@@ -3961,7 +4008,8 @@ bool wood=mat==0||mat==10;
 float gloss=44.,spec=.125;
 vec3 specTint=vec3(1.);
 if(mat==5){
-color=vec4(C*fire,1.);return;
+float deep=abs(dot(n,v));
+color=vec4(C*fire*mix(vec3(.46,.27,.17),vec3(1.09),deep*sqrt(deep)),1.);return;
 }
 if(mat==27){
 vec3 glow=C;
@@ -3969,22 +4017,38 @@ for(int i=0;i<8;i++)if(farDark[i].w>0.&&distance(P,farDark[i].xyz)<farDark[i].w)
 color=vec4(farMist(farShade(vec3(.011,.011,.013),n,v,dist,60.,.35,vec3(1.),false),P,-v,dist),1.);return;
 }
 if(farSignal.w>0.&&distance(P,farSignal.xyz)<farSignal.w)glow=farSignalTint.rgb*max(C.r,max(C.g,C.b));
+float deep=abs(dot(n,v)),soot=fb1(vec2(P.x+P.z,P.y)*5.3+P.z);
+glow*=(.62+.76*soot)*mix(vec3(.66,.5,.4),vec3(1.08),smoothstep(0.,.8,deep));
+float near=1.-smoothstep(9.,20.,dist);
+if(near>0.)for(int i=0;i<farLightCount;i++){
+vec3 l=farLightPos[i].xyz-P;
+float r2=dot(l,l);
+if(r2>.3)continue;
+float t=dot(l,v),miss=r2-t*t;
+glow*=mix(1.,.6+1.9*exp(-miss*150.),near);
+break;
+}
 color=vec4(farMist(glow*(1.25+.08*sin(clock*1.9+P.x*3.1+P.z*1.7)),P,-v,dist),1.);return;
 }
 if(mat==8){
-vec2 swell=(valueNoise(P.xz*1.3+clock*.04).rg-.5)*.0105;
-vec2 cap=(valueNoise(P.xz*5.8-vec2(clock*.09,-clock*.06)).rg-.5)*.0024;
-float shoal=fb1(P.xz*.38+clock*.014);
-vec2 wake=vec2(dot(P.xz,vec2(1.4,.57)),dot(P.xz,vec2(-1.4,3.4)));
-float wave=sin(5.*wake.y+.91*clock+shoal*9.);
-vec2 ripple=swell*(.67+.56*shoal)+cap+wave*vec2(-.00051,.00137);
+float foot=max(length(dFdx(P.xz)),length(dFdy(P.xz)));
+float open=1.-smoothstep(.09,.62,foot),close_=1.-smoothstep(.02,.15,foot);
+float shoal=fb1(P.xz*.19+clock*.014);
+vec2 swell=(valueNoise(P.xz*.9+clock*.04).rg-.5)*.0076*open;
+vec2 cap=(valueNoise(P.xz*5.8-vec2(clock*.09,-clock*.06)).rg-.5)*.0021*close_;
+float wake=dot(P.xz,vec2(-1.4,3.4));
+vec2 ripple=(swell+cap)*(.35+1.1*shoal)+sin(5.*wake+.91*clock+shoal*9.)*vec2(-.00035,.0009)*close_;
 vec3 wn=normalize(vec3(ripple.x*15.,1.,ripple.y*15.));
 float fresnel=.03+.8*pow(1.-max(dot(v,wn),0.),5.);
-vec3 mirror=mirrorMode==3?texture(mirrorMap,clamp(gl_FragCoord.xy*pixel+ripple,pixel,1.-pixel)).rgb:farMistColor(reflect(-v,wn))*.8;
+vec3 mirror;
+if(mirrorMode==3){
+vec2 at=clamp(gl_FragCoord.xy*pixel+ripple,pixel,1.-pixel),smear=vec2(0.,.0015+.0075*(1.-open)*(.4+shoal));
+mirror=texture(mirrorMap,at).rgb*.4+texture(mirrorMap,min(at+smear,1.-pixel)).rgb*.3+texture(mirrorMap,max(at-smear,pixel)).rgb*.3;
+}else mirror=farMistColor(reflect(-v,wn))*.8;
+vec3 own=C*.06+farLamps(P,wn,v,220.,1.2,vec3(1.))*.025;
 float glint=pow(max(0.,dot(wn,normalize(farMoon+v))),240.)*.48+pow(max(0.,dot(wn,normalize(farMoon+v))),38.)*.05;
 vec3 shimmer=vec3(.58,.66,.84)*glint*smoothstep(2.,26.,dist);
-vec3 c=mix(C*.06+farLamps(P,wn,v,220.,1.2,vec3(1.))*.025,mirror,fresnel)+shimmer;
-color=vec4(farMist(c,P,-v,dist),1.);return;
+color=vec4(farMist(own,P,-v,dist)*(1.-fresnel)+mirror*fresnel+shimmer*exp(-dist*.008),1.);return;
 }
 `+(cutout?`if(mat>=13&&mat<=16){
 vec2 leaf=plant();
