@@ -250,6 +250,150 @@ void main(){
   C=paint.rgb*(.54+.45*normal.z)+vec3(.23,.18,.16)*sheen;
   gl_Position=vp*vec4(P,1.);
 }`;
+// The flames on the hearth: tongues of hot gas, each a card standing toward the viewer with
+// its shape drawn by climbing noise, added over the coals and logs built in interior.js.
+// Each is [x, y, z of its root, height], [width, clock offset, strength]. The tallest climb
+// in front of the kettle and up either side of it. The last is no flame but the glow that
+// hangs in the air round the table lamp: its root is the middle and its offset is negative.
+const hearthTongues=[
+  [[2.485,.93,-3.535,.36],[.125,0,.85]],[[2.55,.95,-3.655,.33],[.13,3.1,.9]],[[2.555,.95,-3.395,.34],[.125,7.3,.85]],
+  [[2.7,1.0,-3.65,.33],[.13,11.9,.75]],[[2.71,1.0,-3.42,.31],[.13,16.4,.75]],[[2.45,.93,-3.625,.2],[.09,21.7,.7]],
+  [[2.42,.985,-3.735,.12],[.085,27.2,.75]],[[2.43,.98,-3.37,.13],[.085,31.8,.75]],[[2.77,1.075,-3.55,.3],[.14,38.3,.6]],
+  [[tableLamp[0],1.925,tableLamp[2],.46],[.46,-1,1]]
+];
+const flameVS=`#version 300 es
+precision highp float;
+layout(location=0) in vec4 root;
+layout(location=1) in vec3 form;
+uniform mat4 vp;
+uniform vec3 eye;
+out vec3 P;
+out vec2 q;
+flat out vec2 own;
+void main(){
+  int i=gl_VertexID;
+  q=vec2(i==0||i==3||i==5?-1.:1.,i<2||i==3?0.:1.);
+  vec2 d=normalize(eye.xz-root.xz);
+  // Lean the card back under a viewer who looks down into the fire.
+  float tip=clamp((eye.y-root.y)/max(.4,distance(eye.xz,root.xz)),0.,1.)*.45;
+  P=root.xyz+vec3(d.y,0.,-d.x)*q.x*form.x+q.y*root.w*vec3(-d.x*tip,1.,-d.y*tip);
+  own=form.yz;
+  if(own.x<0.){
+    // The glow faces the viewer squarely, a little nearer than the flame inside it.
+    vec3 v=normalize(eye-root.xyz),u=normalize(cross(vec3(0.,1.,0.),v));
+    q.y=q.y*2.-1.;
+    P=root.xyz+(u*q.x+cross(v,u)*q.y)*root.w;
+  }
+  gl_Position=vp*vec4(P,1.);
+}`;
+const flameFS=`#version 300 es
+precision highp float;
+in vec3 P;
+in vec2 q;
+flat in vec2 own;
+uniform float hearth,lampDim;
+`+noiseGLSL+air+`
+out vec4 color;
+void main(){
+  if(portalOpen>.5)enter(P);
+  if(own.x<0.){
+    // Two rings of it, one close round the glass and one that carries into the room. Up
+    // close the eye is inside the glow and sees less of it.
+    float d=dot(q,q),far=smoothstep(.5,2.4,distance(eye,P));
+    float g=(.58*exp(-d*52.)+mix(.05,.23,far)*exp(-d*6.5))*(1.-smoothstep(.7,1.,d));
+    color=vec4(vec3(1.,.44,.12)*g*fire*(1.-lampDim),0.);return;
+  }
+  float h=q.y,t=clock*1.1+own.x;
+  // Two slow curls climb and one quick flutter rides on them, all of it growing with height.
+  // Near its tip a tongue may split in two, and thinner gas shows through as streaks.
+  float curl=fb1(vec2(q.x*.42+own.x*3.7,h*.9-t*.95))-.5,flutter=fb1(vec2(q.x*1.1-own.x,h*2.1-t*1.9))-.5;
+  float x=q.x+h*(2.3*curl+.14*sin(t*2.7+own.x*5.))+1.1*h*flutter;
+  float reach=.6+.55*fb1(vec2(own.x*5.1,t*.55)),y=h/reach;
+  float fork=.62*smoothstep(.35,1.,y)*smoothstep(.42,.62,fb1(vec2(own.x*7.7,t*.8)));
+  // Drawn in at the root, widest a third of the way up.
+  float width=.74*pow(max(0.,1.-y),.75)*mix(.42,1.,smoothstep(0.,.32,y))*(1.-.45*step(.001,fork)*smoothstep(.35,.7,y));
+  float body=1.-smoothstep(.1,1.,abs(abs(x)-fork)/max(width,.001));
+  body*=1.-smoothstep(.72,1.,y);
+  float streak=fb1(vec2(x*2.2+own.x,h*1.1-t*1.4));
+  // Thin where it leaves the coals and hollow low down, as a sheet of flame wrapped round
+  // dark gas is, so that each tongue keeps an outline against the glow of the bed.
+  body*=smoothstep(-.02,.3,h)*(.1+1.6*streak);
+  body*=1.-.72*(1.-smoothstep(.05,.62,abs(x)/max(width,.001)))*(1.-smoothstep(.12,.6,y));
+  if(body<.004)discard;
+  // Deep red at the edges, orange through the body, yellow where it is thickest.
+  vec3 c=mix(vec3(.7,.075,.008),vec3(1.9,.62,.1),smoothstep(.08,.55,body));
+  c=mix(c,vec3(2.4,1.12,.24),smoothstep(.55,1.1,body)*(1.-.7*y));
+  color=vec4(c*body*own.y*hearth,0.);
+}`;
+// The lamp's chimney, built in interior.js, as nothing but light: a warm haze by the flame, a
+// gleam wherever the glass is seen edgewise or at its ground lip, and long upright
+// reflections of the fire and of the grey windows, drawn down the wall of the tube.
+const chimneyVS=`#version 300 es
+precision highp float;
+layout(location=0) in vec3 pos;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 st;
+uniform mat4 vp;
+out vec3 P,facing;
+out float lip;
+void main(){P=pos;facing=normal;lip=st.x;gl_Position=vp*vec4(pos,1.);}`;
+const chimneyFS=`#version 300 es
+precision highp float;
+in vec3 P,facing;
+in float lip;
+uniform float hearth,lampDim;
+`+noiseGLSL+air+`
+out vec4 color;
+void main(){
+  if(portalOpen>.5)enter(P);
+  vec3 v=normalize(eye-P),n=normalize(facing);
+  if(dot(n,v)<0.)n=-n;
+  float edge=1.-dot(n,v),off=(P.y-1.915)/.085,near=1./(1.+off*off);
+  vec2 r=normalize(reflect(-v,n).xz);
+  float ember=pow(max(0.,dot(r,normalize(vec2(2.4,-3.5)-P.xz))),26.);
+  float pane=pow(max(0.,dot(r,normalize(vec2(-1.6,.3)-P.xz))),40.);
+  vec3 c=vec3(1.,.5,.165)*fire*(1.-lampDim)*((.02+.1*near)/(.35+dot(n,v))+(.16+.75*near)*edge*edge*edge+lip*.16);
+  c+=vec3(1.,.42,.14)*hearth*ember*(.1+.3*near)+vec3(.62,.74,.8)*pane*.11;
+  color=vec4(c,0.);
+}`;
+function hearthFire(gl,program){
+  const use=program(flameVS,flameFS),useGlass=program(chimneyVS,chimneyFS);
+  lampGlass.upload(gl);
+  const cards=tongues=>{
+    const vao=gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(tongues.flat(2)),gl.STATIC_DRAW);
+    for(const [i,size,start] of [[0,4,0],[1,3,16]]){
+      gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,28,start);
+      gl.vertexAttribDivisor(i,1);
+    }
+    gl.bindVertexArray(null);
+    return ()=>{gl.bindVertexArray(vao);gl.drawArraysInstanced(gl.TRIANGLES,0,6,tongues.length)};
+  };
+  const drawHearth=cards(hearthTongues),farFires=far.fires.map(f=>({...f,draw:cards(f.tongues)}));
+  // Added over the finished solid scene, with depth writing off; the light it gives is
+  // already in the room's own.
+  const [x,,z]=tableLamp;
+  const begin=()=>{gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE)};
+  const end=()=>gl.disable(gl.BLEND);
+  return {
+    front(params,planes){
+      const lamp=!farOutside(planes,[x-.46,1.56,z-.46],[x+.46,2.39,z+.46]);
+      if(!lamp&&farOutside(planes,[2.25,.9,-3.95],[2.94,1.5,-3.2]))return;
+      begin();use(params);drawHearth();
+      if(lamp){useGlass(params);lampGlass.draw(gl)}
+      end();
+    },
+    // The fires on the far side, for a viewer who is there and near enough to see one move.
+    far(params,planes){
+      for(const f of farFires){
+        if(hypot(params.eye[0]-f.p[0],params.eye[2]-f.p[2])>f.reach||farOutside(planes,f.p.map(v=>v-.7),f.p.map(v=>v+.7)))continue;
+        begin();use(params);use.only({portalOpen:0});f.draw();end();
+      }
+    }
+  };
+}
 function houseSpiders(gl,program){
   const use=program(spiderVS,batFS),mesh=new Stream(),saved=batch;
   batch=mesh;aside(9352,spiderMesh);batch=saved;

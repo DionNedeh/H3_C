@@ -1,6 +1,9 @@
 'use strict';
 // Metres, Y up. All dimensions and colors are generated locally.
-const {sin, cos, sqrt, floor, PI, abs, max, min, hypot, pow, atan2, exp}=Math;
+const {sin, cos, sqrt, floor, PI, abs, max, min, pow, atan2, exp}=Math;
+// Math.hypot guards against overflow at several times the cost of the sum. Lengths here are
+// asked for tens of millions of times while the world is built, and none is that long.
+function hypot(x,y=0,z=0){return sqrt(x*x+y*y+z*z)}
 const TAU=PI*2, X=[1,0,0], Y=[0,1,0], Z=[0,0,1];
 let seed=93495;
 function rnd(a=0,b=1){
@@ -17,7 +20,11 @@ const mul=(a,t)=>[a[0]*t,a[1]*t,a[2]*t];
 const at=(a,b,t)=>[a[0]+b[0]*t,a[1]+b[1]*t,a[2]+b[2]*t];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-const norm=a=>mul(a,1/(hypot(...a)||1));
+// Profiles pass slopes of two numbers.
+function norm([x,y,z=0]){
+  const k=1/(hypot(x,y,z)||1);
+  return [x*k,y*k,z*k];
+}
 const lerp=(a,b,t)=>at(a,sub(b,a),t);
 const dir=(a,h=0)=>[cos(a),h,sin(a)];
 const tint=(hex,k=1)=>[hex>>16,(hex>>8)&255,hex&255].map(n=>pow(n/255,2)*k);
@@ -59,7 +66,11 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       SEAM_RIFT=24, VAPOR=25,
       // The far side's own surfaces (PLAN-FAR-SIDE.md 6.3).
       CHAR=26, LAMP=27, ICE=28, PLASTER=29, SLATE=30, END_GRAIN=31,
-      BROCADE=36, ENAMEL=37, GARNET=38, CURTAIN=39, WATCHER=40, WATCHER_FACE=41;
+      BROCADE=36, ENAMEL=37, GARNET=38, CURTAIN=39, WATCHER=40, WATCHER_FACE=41,
+      // Snow on the far side. u is how deep it lies: 1 is a full cover and 0 a bare edge, where
+      // it thins out grain by grain over the vertex color. v is 1 for a drift on open ground,
+      // which thins out over the ground's own colors instead.
+      SNOW=42;
 let closedDepth=0;
 // Batch disjoint ranges from one VAO when supported. Both paths consume
 // the same ordered index ranges. Only the offsets are measured in bytes.
@@ -132,6 +143,22 @@ class Stream {
     a[i]=p[0];a[i+1]=p[1];a[i+2]=p[2];a[i+3]=n[0];a[i+4]=n[1];a[i+5]=n[2];
     a[i+6]=u;a[i+7]=v;a[i+8]=c[0];a[i+9]=c[1];a[i+10]=c[2];a[i+11]=m;
     this.offset+=12;this.count++;
+  }
+  // Three corners at once, laid out one after another in h as they are stored here.
+  triangle(h){
+    for(let k=0;k<36;k+=12){
+      if(this.offset===this.page.length){
+        this.parts.push(this.page);
+        this.page=new Float32Array(min(this.offset*2,12*32768));
+        this.offset=0;
+      }
+      const a=this.page,o=this.offset,m=h[k+11];
+      if(m>=13&&m<=16)this.cutout=true;
+      for(let i=0;i<12;i++)a[o+i]=h[k+i];
+      this.offset+=12;
+    }
+    if(!closedDepth)this.cullable=false;
+    this.count+=3;
   }
   // The triangles go up as a list of indices into the stream's distinct vertices: a vertex
   // that several triangles share, alike in all twelve numbers, is stored and transformed

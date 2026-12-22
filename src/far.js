@@ -26,7 +26,7 @@ const farSites={
 // what can show in it.
 const far={
   region:0,door:0,waterLevel:null,waterBox:null,onFrame:[],onSound:[],
-  areas:[],kits:[],lights:[],floors:[],colliders:[],rooms:[],
+  areas:[],kits:[],lights:[],floors:[],colliders:[],rooms:[],fires:[],
   height:null,cover:null,built:false
 };
 
@@ -46,6 +46,24 @@ function farFbm(x,z,octaves=5){
   for(let k=0;k<octaves;k++){sum+=amp*farNoise(x*f+k*17.3,z*f-k*9.1);f*=2.03;amp*=.5}
   return sum;
 }
+// farFbm(x*scale+ox, z*scale+oz, octaves) along one row of the field, for every x in xs. The
+// lattice under a row changes only every few steps, so its corners are hashed once a cell.
+function farFbmRow(row,xs,z,scale,ox,oz,octaves){
+  row.fill(0);
+  let amp=.5,f=1;
+  for(let k=0;k<octaves;k++){
+    const zf=(z*scale+oz)*f-k*9.1,j=floor(zf),fz=zf-j,v=fz*fz*(3-2*fz);
+    let cell=NaN,a=0,b=0,c=0,d=0;
+    for(let n=0;n<row.length;n++){
+      const xf=(xs[n]*scale+ox)*f+k*17.3,i=floor(xf);
+      if(i!==cell){cell=i;a=farHash(i,j);b=farHash(i+1,j);c=farHash(i,j+1);d=farHash(i+1,j+1)}
+      const fx=xf-i,u=fx*fx*(3-2*fx);
+      row[n]+=amp*(a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v);
+    }
+    f*=2.03;amp*=.5;
+  }
+  return row;
+}
 // A seed from a name, so each area draws the same numbers whatever else is built.
 function farSeed(name){
   let h=2166136261;
@@ -55,8 +73,9 @@ function farSeed(name){
 
 // ---- The open ground before any area shapes it: low rolling land, rising into a ring
 // of hills beyond the edge of where one may walk.
-function farBase(x,z){
-  let h=(farFbm(x*.011,z*.011,4)-.5)*8+(farFbm(x*.043,z*.043,3)-.5)*1.6+(farFbm(x*.19,z*.19,2)-.5)*.25;
+// roll, swell and bump are its noise at 90, 23 and 5 m: farFbm at scales .011, .043 and .19.
+function farBase(x,z,roll,swell,bump){
+  let h=(roll-.5)*8+(swell-.5)*1.6+(bump-.5)*.25;
   // The land falls away gently southward, toward the ravine and the line.
   h-=smooth(-20,-260,z)*3;
   // Keep the near country and mapped sites intact. Move the outer slopes
@@ -94,15 +113,11 @@ function farPlace(kit,x,z,{y,turn=0,scale=1,lean=[0,0]}={}){
   if(y===undefined)y=farGround(x,z);
   const [sx,sy,sz]=typeof scale==='number'?[scale,scale,scale]:scale;
   const ct=cos(turn),st=sin(turn),ca=cos(lean[0]),sa=sin(lean[0]),cb=cos(lean[1]),sb=sin(lean[1]);
-  // Columns of R = turn(y) · lean about z · lean about x, then scaled.
-  const lz=[[ca,-sa,0],[sa,ca,0],[0,0,1]],lx=[[1,0,0],[0,cb,-sb],[0,sb,cb]];
-  const ry=[[ct,0,-st],[0,1,0],[st,0,ct]];
-  const m3=(a,b)=>a.map((row,i)=>row.map((_,j)=>a[i][0]*b[0][j]+a[i][1]*b[1][j]+a[i][2]*b[2][j]));
-  const r=m3(ry,m3(lx,lz));
-  const rows=new Float32Array([
-    r[0][0]*sx,r[0][1]*sy,r[0][2]*sz,x,
-    r[1][0]*sx,r[1][1]*sy,r[1][2]*sz,y,
-    r[2][0]*sx,r[2][1]*sy,r[2][2]*sz,z]);
+  // turn(y) · lean about x · lean about z, then scaled. Written out: 70 000 copies are placed.
+  const rows=new Float32Array(12);
+  rows[0]=(ct*ca-st*sb*sa)*sx;rows[1]=-(ct*sa+st*sb*ca)*sy;rows[2]=-st*cb*sz;rows[3]=x;
+  rows[4]=cb*sa*sx;rows[5]=cb*ca*sy;rows[6]=-sb*sz;rows[7]=y;
+  rows[8]=(st*ca+ct*sb*sa)*sx;rows[9]=(ct*sb*ca-st*sa)*sy;rows[10]=ct*cb*sz;rows[11]=z;
   kit.places.push({x,y,z,rows});
 }
 // Transform a local box through the instance's actual tilt and scale once
@@ -131,6 +146,8 @@ function farLight(p,color,radius=10){
   far.lights.push(light);
   return light;
 }
+// A fire burning round p, seen from within reach metres. tongues are as in hearthTongues.
+function farFire(p,tongues,reach=30){far.fires.push({p,tongues,reach})}
 // A walkable surface: fn(x, z) gives its height there, or null. bounds [x0, x1, z0, z1]
 // is optional and only speeds the search.
 function farFloor(fn,bounds=null){far.floors.push({fn,bounds})}
@@ -291,18 +308,25 @@ const field={
 // ---- Geometry gathered by place: triangles fall into square cells by their middle, so
 // each cell can be culled whole.
 class FarTiles {
-  constructor(size){this.size=size;this.cells=new Map();this.pending=[]}
+  constructor(size){this.size=size;this.cells=new Map();this.held=new Float64Array(36);this.corner=0}
+  // Two million corners pass through here at load, so they wait for their triangle in
+  // plain numbers: an array for each would keep the garbage collector busy for a second.
   vertex(p,n,u,v,c,m){
-    this.pending.push([[p[0],p[1],p[2]],n,u,v,c,m]);
-    if(this.pending.length<3)return;
-    const tri=this.pending;this.pending=[];
-    const cx=(tri[0][0][0]+tri[1][0][0]+tri[2][0][0])/3,cz=(tri[0][0][2]+tri[1][0][2]+tri[2][0][2])/3;
-    const key=floor(cx/this.size)+','+floor(cz/this.size);
+    const h=this.held,o=this.corner*12;
+    h[o]=p[0];h[o+1]=p[1];h[o+2]=p[2];h[o+3]=n[0];h[o+4]=n[1];h[o+5]=n[2];
+    h[o+6]=u;h[o+7]=v;h[o+8]=c[0];h[o+9]=c[1];h[o+10]=c[2];h[o+11]=m;
+    if(++this.corner<3)return;
+    this.corner=0;
+    // A cell's key in one number; the valley spans far fewer than 2048 cells a side.
+    const i=floor((h[0]+h[12]+h[24])/3/this.size),j=floor((h[2]+h[14]+h[26])/3/this.size),key=(i+1024)*2048+j+1024;
     let cell=this.cells.get(key);
     if(!cell)this.cells.set(key,cell={stream:new Stream(),lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
-    for(const [q,n2,u2,v2,c2,m2] of tri){
-      cell.stream.vertex(q,n2,u2,v2,c2,m2);
-      for(let a=0;a<3;a++){cell.lo[a]=min(cell.lo[a],q[a]);cell.hi[a]=max(cell.hi[a],q[a])}
+    cell.stream.triangle(h);
+    const {lo,hi}=cell;
+    for(let k=0;k<36;k+=12)for(let a=0;a<3;a++){
+      const q=h[k+a];
+      if(q<lo[a])lo[a]=q;
+      if(q>hi[a])hi[a]=q;
     }
   }
 }
@@ -311,23 +335,37 @@ class BoundStream extends Stream {
   constructor(){super();this.lo=[Infinity,Infinity,Infinity];this.hi=[-Infinity,-Infinity,-Infinity]}
   vertex(p,n,u,v,c,m){
     super.vertex(p,n,u,v,c,m);
-    for(let a=0;a<3;a++){this.lo[a]=min(this.lo[a],p[a]);this.hi[a]=max(this.hi[a],p[a])}
+    const {lo,hi}=this;
+    for(let a=0;a<3;a++){
+      const q=p[a];
+      if(q<lo[a])lo[a]=q;
+      if(q>hi[a])hi[a]=q;
+    }
   }
 }
 
 // ---- Building, inside the renderer, after the front is built.
 function farBuild(){
   const n=FIELD.n,H=far.height=new Float32Array(n*n),C=far.cover=new Uint8Array(n*n*4);
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++)H[j*n+i]=farBase(FIELD.x0+i*FIELD.step,FIELD.z0+j*FIELD.step);
+  const xs=new Float64Array(n).map((_,i)=>FIELD.x0+i*FIELD.step),row=()=>new Float64Array(n);
+  // The broad roll of the land shapes the ground and gathers the frost, so keep it.
+  const roll=new Float64Array(n*n),swell=row(),bump=row(),drift=row();
+  for(let j=0;j<n;j++){
+    const z=FIELD.z0+j*FIELD.step,broad=farFbmRow(roll.subarray(j*n,j*n+n),xs,z,.011,0,0,4);
+    farFbmRow(swell,xs,z,.043,0,0,3);farFbmRow(bump,xs,z,.19,0,0,2);
+    for(let i=0;i<n;i++)H[j*n+i]=farBase(xs[i],z,broad[i],swell[i],bump[i]);
+  }
   // Hoarfrost lies thicker in the hollows and on the open ground, in drifts.
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    const x=FIELD.x0+i*FIELD.step,z=FIELD.z0+j*FIELD.step;
-    const drift=farFbm(x*.07+3,z*.07-8,3),hollow=clamp((farFbm(x*.011,z*.011,4)-.5)*-3+.2);
+    const x=xs[i],z=FIELD.z0+j*FIELD.step;
+    if(!i)farFbmRow(drift,xs,z,.07,3,-8,3);
+    const hollow=clamp((roll[j*n+i]-.5)*-3+.2);
     // Frost will not lie on the steep faces of the hills; bare rock shows there instead.
     const il=max(i-1,0),ir=min(i+1,n-1),jd=max(j-1,0),ju=min(j+1,n-1);
     const slope=hypot((H[j*n+ir]-H[j*n+il])/((ir-il)*FIELD.step),(H[ju*n+i]-H[jd*n+i])/((ju-jd)*FIELD.step));
-    const bare=smooth(.5,1.05,slope+(farFbm(x*.05-6,z*.05+2,3)-.5)*.7);
-    C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift)+.35*hollow,0,.62)*(1-.85*bare));
+    // Three octaves of noise stay under .875, so on gentler ground than this it cannot matter.
+    const bare=slope<.237?0:smooth(.5,1.05,slope+(farFbm(x*.05-6,z*.05+2,3)-.5)*.7);
+    C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift[i])+.35*hollow,0,.62)*(1-.85*bare));
     C[(j*n+i)*4+2]=floor(255*.9*bare);
   }
   for(const area of far.areas)if(area.shape)aside(farSeed(area.name),()=>area.shape(field));
