@@ -141,6 +141,7 @@ function spireBuild(){
   spirePodium(F);
   spireTower(F,G,ops);
   aside(farSeed('spire/flyers'),()=>spireFlyers(F));
+  aside(farSeed('spire/dressings'),()=>spireDressings(F,G,ops));
   aside(farSeed('spire/clock'),()=>spireDial(F));
   aside(farSeed('spire/arcade'),()=>spireArcade(F));
   aside(farSeed('spire/crescent'),()=>spireLunarPanel(F));
@@ -688,102 +689,231 @@ function spireButtress(deg,F){
     }
   });
 }
-// The flying buttresses sit on the four previously bare corners of the
-// podium. The air gap under each flyer stays open all the way round the
-// tower. The one by the breach in the gallery has lost its upper span.
-function spireFlyers(F){
-  const T=spireTone,trim=tint(0x857d6f),brass=tint(0xab7843),topStone=tint(0xa5a3a4);
-  for(const deg of [22.5,157.5,202.5,337.5]){
-    const a=deg*PI/180,out=dir(a),along=dir(a+PI/2),broken=deg===202.5;
-    const P=(r,y,x=0)=>at(spirePolar(r,deg,F+y),along,x);
-    const pier=4.53;
-    const blockAt=(y,r,w,h,d,c)=>block(P(r,y),mul(along,w),mul(Y,h),mul(out,d),c,SLATE);
-    const shade=(y,k)=>spireStain(mul(T.stone,k),P(pier,y));
-    // A battered octagonal shaft, dark at its foot. The cap, pedestal
-    // and rain ledges are aligned with the square section of the abacus.
-    const base=P(pier,-.127);
-    tube(base,P(pier,.36),.611,.532,shade(0,.83),SLATE,8,true,a+PI/8);
-    for(const [y,h,w] of [[.384,.114,.882],[.49,.093,.797],[2.86,.158,.727],[3.06,.104,.825],
-      [5.59,.124,.713],[6.82,.134,.775],[7.01,.136,.824]]){
-      blockAt(y,pier,w,h,w,shade(y,y===3.06?1.31:1.07));
+// The dressed work on the shaft: a banded roll up every corner of the two upper stages, a table
+// of small arches under each string course, tall blind lancets on the faces between the
+// windows, and gabled openings and spikes round the foot of the crown.
+function spireDressings(F,G,ops){
+  const T=spireTone,trim=tint(0x7d766a);
+  for(let k=0;k<8;k++){
+    const deg=k*45+22.5,vd=dir(deg*PI/180);
+    for(const [a,y0,y1] of [[2.26,F+8.72,F+15.24],[2.16,F+15.5,F+21.8]]){
+      const r=a/cos(PI/8)+.035,p=y=>spirePolar(r,deg,y),n=2;
+      for(let i=0;i<n;i++)tube(p(mix(y0,y1,i/n)),p(mix(y0,y1,(i+1)/n)),.078,.078,mul(T.stone,rnd(.85,1.2)),SLATE,6);
+      for(let i=1;i<=n;i++){const y=mix(y0+.05,y1-.09,i/n);lathe(p(y),[[.08,-.07],[.12,0],[.08,.05]],6,trim,SLATE)}
     }
-    const shoulder=broken?7.45:10.85;
-    const radius=y=>mix(.421,.337,y/shoulder);
-    for(let i=0;i<16;i++){
-      const lo=mix(.521,shoulder,i/16),hi=mix(.521,shoulder,(i+1)/16);
-      tube(P(pier,lo),P(pier,hi),radius(lo),radius(hi),shade(lo,rnd(.83,1.09)),SLATE,8,false,a+PI/8);
+    // The arch tables. A bay gives way where a slit's lintel needs the room.
+    for(const [a,y] of [[2.36,F+8.4],[2.26,F+15.2]]){
+      const L=a*SPIRE_T-.1,count=4,step=2*L/count,n=spireN(k),u=spireU(k);
+      const P=(x,h,d=.05)=>spireFace(k,a+d,x,y+h),clear=x=>!ops.some(o=>o.k===k&&!o.niche&&abs(x-o.s)<.34&&o.top+.24>y-.42&&o.y0<y);
+      for(let i=0;i<=count;i++){
+        const x=-L+i*step;
+        if(clear(x))spireStone(P(x,-.42,.0),P(x,-.2,.075),.09,.1,n,mul(trim,rnd(.8,1.1)));
+        if(i===count||!clear(x+step/2))continue;
+        for(const s of [-1,1])wire([P(x+step*(.5-s*.5),-.2),P(x+step*(.5-s*.36),-.08),P(x+step*.5,-.015)],.04,mul(trim,rnd(.85,1.1)),SLATE,3);
+      }
     }
-    // Ribs merge into the rolls at the springing. The little pointed
-    // niches are dark, with a single suspended brass leaf in each.
-    for(const side of [-1,1]){
-      const p=(x,y)=>P(pier+x,y,side*.347);
-      tube(p(.12,.52),p(.12,2.87),.067,.062,trim,SLATE,5);
-      tube(p(-.12,.52),p(-.12,2.87),.067,.062,trim,SLATE,5);
-      tube(p(0,3.1),p(0,5.533),.058,.039,T.stone,SLATE,5);
+    if(k%2){
+      const y0={1:F+17.75,3:F+15.95}[k]??F+16.2,h=2.55,o=spireFace(k,2.16+.052,0,y0),u=spireU(k),n=spireN(k);
+      for(const s of [-1,1])spireBlind(at(o,u,s*.29),u,n,.4,0,h,trim,{r:.05});
+      block(at(at(o,Y,-.09),n,.05),mul(u,1.3),mul(Y,.13),mul(n,.2),trim,SLATE);
+      if(k!==3)spireGable(at(at(o,Y,h+.34),n,.05),u,n,1.18,.86,.07,trim,{bud:0});
     }
-    const Q=(s,y,d=.406)=>P(pier+d,y,s);
-    const dark=mul(T.core,.61);
-    face(Q(-.16,.644),Q(.16,.644),Q(.16,2.11),Q(-.16,2.11),out,dark,SLATE,.32,1.466);
-    spireTri(Q(.16,2.11),Q(-.16,2.11),Q(0,2.55),out,dark,SLATE);
-    for(const side of [-1,1]){
-      const x=side*.175;
-      wire([Q(x,.521,.369),Q(x,2.112,.374),Q(0,2.59,.377)],.063,trim,SLATE,6);
-      wire([Q(0,2.055),Q(side*.107,1.74),Q(0,1.352)],.024,brass,BRASS,4);
+    // Round the foot of the crown: a gabled light on every other face, a spike on each corner.
+    const c0=G+4.13;
+    if(k%2===0){
+      const o=spireFace(k,1.87,0,c0),u=spireU(k),n=spireN(k);
+      spirePrism([[-.36,0],[.36,0],[.36,-.62],[-.36,-.62]].map(([x,d])=>at(at(at(o,u,x),n,d),Y,.78)),.82,mul(T.stone,.95));
+      spireBlind(at(o,n,.002),u,n,.34,.06,.5,trim,{r:.04,caps:false});
+      spireGable(at(o,Y,.76),u,n,.8,1.05,.62,trim);
     }
-    tube(Q(0,2.048),Q(0,2.523),.016,.017,T.iron,IRON,4);
-    tube(Q(0,1.373),Q(0,1.29),.044,0,brass,BRASS,6);
-    const foot=P(pier,0);
-    farPillar(foot[0],foot[2],.435,F-.3,F+shoulder);
+    const q=spirePolar(1.98/cos(PI/8),deg,c0-.05),low=k===3||k===4;
+    lathe(q,low?[[.13,0],[.13,.24],[.16,.29],[.09,.52],[0,.55]]:
+      [[.13,0],[.13,.24],[.165,.32],[.1,.42],[.1,.72],[.145,.8],[.03,1.42],[0,1.6]],6,mul(trim,rnd(.85,1.1)),SLATE);
+  }
+}
+// ---- Dressed work, each piece in a frame of its own: o on the wall, u along it, n out of it.
+// A facet wound to agree with its normal.
+function spireFacet(a,b,c,n,col,m=SLATE){
+  if(dot(cross(sub(b,a),sub(c,a)),n)<0)spireTri(a,c,b,n,col,m);else spireTri(a,b,c,n,col,m);
+}
+// A square pier with its arrises cut off, as [half its width, height] from the foot up. Every
+// ledge, set-off and moulding is one more pair in the list.
+function spirePier(o,u,n,profile,col,cut=.3){
+  const ring=([r,y])=>{
+    const c=r*(1-cut);
+    return [[r,-c],[r,c],[c,r],[-c,r],[-r,c],[-r,-c],[-c,-r],[c,-r]].map(([a,b])=>at(at(at(o,n,a),u,b),Y,y));
+  };
+  let last=ring(profile[0]);
+  for(let j=1;j<profile.length;j++){
+    const next=ring(profile[j]),mid=at(o,Y,(profile[j-1][1]+profile[j][1])/2),c=typeof col==='function'?col(j):col;
+    // A flat ledge has no side to face away from, so aim those from below or above.
+    const flat=abs(profile[j][1]-profile[j-1][1])<1e-4,up=profile[j][0]<profile[j-1][0]?-9:9;
+    for(let i=0;i<8;i++){const e=(i+1)%8;spireQuad(last[i],last[e],next[e],next[i],c,SLATE,flat?at(mid,Y,up):mid,true)}
+    last=next;
+  }
+}
+// The same pier laid in courses, with a raked joint over each.
+function spireCourses(o,u,n,w0,w1,y0,y1,shade,course=.43){
+  const k=max(1,Math.round((y1-y0)/course)),out=[[w0,y0]],w=y=>mix(w0,w1,(y-y0)/(y1-y0)),tone=[0];
+  for(let i=1;i<=k;i++){
+    const y=i<k?mix(y0,y1,(i+rnd(-.14,.14))/k):y1,r=w(y)+rnd(-.007,.007);
+    out.push([r,y-.03],[r-.024,y]);
+    const c=mul(shade(y),rnd(.74,1.24));tone.push(c,mul(c,.42));
+  }
+  spirePier(o,u,n,out,j=>tone[j]);
+}
+// A gable: a steep front with a pierced lozenge, raking copings and a bud on its point.
+function spireGable(o,u,n,w,h,deep,col,{bud=.1,leaves=2}={}){
+  const P=(x,y,d=0)=>at(at(at(o,u,x),Y,y),n,d),mid=P(0,h*.3,-deep/2);
+  spireFacet(P(-w/2,0),P(0,h),P(w/2,0),n,mul(col,.8));
+  for(const s of [-1,1]){
+    spireQuad(P(s*w/2,0),P(0,h),P(0,h,-deep),P(s*w/2,0,-deep),mul(col,.95),SLATE,mid,true);
+    const a=P(s*(w/2+w*.05),-h*.05,.012),b=P(-s*w*.02,h+w*.05,.012);
+    spireStone(a,b,w*.13,w*.2,n,col);
+    for(let i=0;i<leaves;i++)spireCrocket(lerp(a,b,(i+.9)/(leaves+.7)),norm(add(mul(u,s),mul(Y,.35))),w*.13,col);
+  }
+  const e=[P(0,h*.12,.006),P(-w*.13,h*.34,.006),P(0,h*.6,.006),P(w*.13,h*.34,.006)];
+  spireFacet(e[0],e[1],e[2],n,mul(spireTone.core,.5));spireFacet(e[0],e[2],e[3],n,mul(spireTone.core,.5));
+  if(bud)lathe(P(0,h+w*.03,.01),[[bud*.3,0],[bud*.8,bud],[bud*.35,bud*1.7],[0,bud*2.7]],5,col,SLATE);
+}
+// A stone leaf curling out from an edge.
+function spireCrocket(p,out,s,col){
+  const q=at(at(p,out,s),Y,s*.12);
+  tube(at(p,out,-s*.3),q,s*.26,s*.36,col,SLATE,4);tube(q,at(at(q,out,s*.12),Y,s*.72),s*.36,0,col,SLATE,3);
+}
+// A blind lancet: a dark field between slender shafts, with a pointed head.
+function spireBlind(o,u,n,w,y0,ys,col,{r=.045,caps=true}={}){
+  const P=(x,y,d=0)=>at(at(at(o,u,x),Y,y),n,d),h=w*.95,dark=mul(spireTone.core,.62),q=w/2;
+  face(P(q,y0,.004),P(-q,y0,.004),P(-q,ys,.004),P(q,ys,.004),n,dark,SLATE,w,ys-y0);
+  spireFacet(P(-q,ys,.004),P(-q*.62,ys+h*.62,.004),P(q*.62,ys+h*.62,.004),n,dark);
+  spireFacet(P(-q,ys,.004),P(q*.62,ys+h*.62,.004),P(q,ys,.004),n,dark);
+  spireFacet(P(-q*.62,ys+h*.62,.004),P(0,ys+h,.004),P(q*.62,ys+h*.62,.004),n,dark);
+  for(const s of [-1,1]){
+    wire([P(s*q,y0,.01),P(s*q,ys,.01),P(s*q*.62,ys+h*.62,.012),P(-s*r*.3,ys+h+r*.4,.012)],r,col,SLATE,caps?5:4);
+    if(caps)for(const [y,k] of [[ys,1.55],[y0+r*1.2,1.75]])tube(P(s*q,y-r*1.1,.01),P(s*q,y+r*1.1,.01),r*k*.8,r*k,col,SLATE,5,true);
+  }
+}
 
-    // Each stone is bounded by a pair of ruled planes, including
-    // the underside. A narrow return traces the arch on both edges.
-    const flyer=(height,rise)=>{
-      const relative=t=>4.33-2.01*t;
-      const lower=t=>height+rise*(1-(1-t)**2.65);
-      const upper=t=>height+.495+rise*(1-(1-t)**2.29);
-      const point=(t,x,outer)=>P(relative(t),outer?upper(t):lower(t),x);
-      for(let i=0;i<9;i++){
-        const l=i/9,h=(i+1)/9,w=.204;
-        const pale=mul(trim,rnd(.77,1)),cold=lerp(pale,T.ice,rnd(.08,.32));
-        const middle=P(relative((l+h)/2),(lower((l+h)/2)+upper((l+h)/2))/2);
-        for(const top of [false,true]){
-          spireQuad(point(l,-w,top),point(h,-w,top),point(h,w,top),point(l,w,top),
-            top?cold:mul(pale,.61),SLATE,middle,true);
-        }
-        for(const side of [-1,1]){
-          const x=w*side;
-          spireQuad(point(l,x,false),point(h,x,false),point(h,x,true),point(l,x,true),
-            pale,SLATE,middle,true);
-          tube(point(l,x,false),point(h,x,false),.043,.043,T.stone,SLATE,4);
-        }
-        if(i%2===1){
-          const q=point(l,0,true);
-          tube(at(q,Y,-.115),at(q,Y,.258),.115,.06,T.stone,SLATE,5);
-          tube(at(q,Y,.226),at(q,Y,.445),.101,0,topStone,SLATE,5,true);
-        }
-      }
-      // A flat moulding where the flyer dies into the tower.
-      blockAt(height+rise+.2,2.559,.689,.263,.464,shade(height,1.13));
-    };
-    flyer(5.1,2.56);
-    if(!broken)flyer(9.26,3.418);
-    // The broken pier ends in a tooth of slate while the other
-    // pinnacles carry weathered brass knops above their spirelets.
-    blockAt(shoulder,pier,.731,.133,.74,trim);
-    if(broken){
-      for(let j=0;j<3;j++){
-        const p=P(pier+rnd(-.148,.148),shoulder+.03,(j-1)*.183);
-        tube(p,at(at(p,Y,rnd(.17,.38)),out,.069),.145,.055,T.stone,SLATE,5,true);
-      }
-    } else {
-      lathe(P(pier,shoulder+.041),[[.473,0],[.416,.139],[.314,.2],[.305,.572],[.349,.63],
-        [.167,1.46],[.198,1.55],[.057,1.86]],8,trim,SLATE);
-      lathe(P(pier,shoulder+1.854),[[.08,0],[.096,.128],[.053,.193],[0,.524]],6,brass,BRASS);
-      for(const x of [-.271,.271]){
-        const p=P(pier,shoulder+.58,x);
-        tube(p,at(p,Y,.276),.13,0,T.stone,SLATE,5,true);
-      }
+// The flying buttresses stand on the podium's other four corners, and leave the way round the
+// tower open under them. Each is a square pier that steps back as it climbs, with blind
+// lancets low down, a gable at the set-off and a spirelet for weight on top, and throws two
+// arches at the tower, each carrying a raking strut with a pierced web between the two. The
+// one by the breach in the gallery has lost its head and its upper span.
+function spireFlyers(F){
+  const T=spireTone,trim=tint(0x857d6f),brass=tint(0xab7843),R0=4.53;
+  for(const deg of [22.5,157.5,202.5,337.5]){
+    const a=deg*PI/180,out=dir(a),along=dir(a+PI/2),back=mul(out,-1),broken=deg===202.5;
+    const P=(r,y,x=0)=>at(spirePolar(r,deg,F+y),along,x),o=P(R0,0);
+    const shade=y=>spireStain(T.stone,P(R0+.3,y));
+    const pier=(profile,k=1)=>spirePier(o,along,out,profile,j=>mul(shade(profile[j][1]),k));
+    const shoulder=broken?7.45:11.8;
+    pier([[.46,-.13],[.46,.2],[.425,.25],[.425,.4],[.39,.44],[.385,.5],[.35,.55]],1.05);
+    spireCourses(o,along,out,.35,.335,.55,2.92,shade);
+    pier([[.335,2.9],[.41,2.97],[.415,3.06],[.31,3.36]],1.15);
+    spireCourses(o,along,out,.31,.3,3.36,5.62,shade);
+    pier([[.3,5.6],[.375,5.67],[.38,5.75],[.27,6.05]],1.15);
+    if(!broken){
+      spireCourses(o,along,out,.27,.262,6.05,8.62,shade);
+      pier([[.262,8.6],[.325,8.66],[.33,8.73],[.25,8.93]],1.15);
+      spireCourses(o,along,out,.25,.24,8.93,11.62,shade);
+      pier([[.24,11.6],[.33,11.7],[.34,11.8],[.22,11.92]],1.15);
+    }else spireCourses(o,along,out,.27,.262,6.05,shoulder,shade);
+    // Shafts in the cut arrises of the second stage, on little moulded feet.
+    for(const i of [-1,1])for(const j of [-1,1]){
+      const q=y=>at(P(R0+i*.272,y),along,j*.272);
+      tube(q(3.3),q(5.63),.043,.04,trim,SLATE,5);
+      for(const y of [3.4,5.54])tube(q(y),q(y+.08),.063,.055,trim,SLATE,5,true);
     }
+    const face0=(n,u,d,y)=>[at(P(R0,y),n,d),u,n];
+    for(const [n,u] of [[out,along],[along,back],[mul(along,-1),out]])
+      spireBlind(...face0(n,u,.352,0),.31,.72,2.15,trim);
+    // The brass lozenge that hangs in the outer one.
+    const Q=(s,y,d=.385)=>P(R0+d,y,s);
+    for(const side of [-1,1])wire([Q(0,2.02),Q(side*.1,1.72),Q(0,1.36)],.02,brass,BRASS,4);
+    tube(Q(0,2.01),Q(0,2.38),.013,.014,T.iron,IRON,4);
+    tube(Q(0,1.38),Q(0,1.27),.036,0,brass,BRASS,6);
+    // A gable on corbels shades the third stage.
+    for(const [n,u] of [[out,along],[along,back],[mul(along,-1),out]]){
+      const g=face0(n,u,.335,5.76);
+      spireGable(...g,.52,.72,.12,trim,{bud:.075,leaves:n===out?2:1});
+      for(const s of [-1,1])tube(at(at(g[0],u,s*.2),Y,-.14),at(at(g[0],u,s*.2),Y,.01),.03,.06,trim,SLATE,5);
+    }
+    farPillar(o[0],o[2],.435,F-.3,F+shoulder);
+
+    // An arch springs out of the pier at 'height' and leans on the tower 'rise' above it. from
+    // cuts away the part near the pier, where one has fallen.
+    const flyer=(height,rise,lift,from=0)=>{
+      const N=8,w=.19;
+      const curve=(t,v)=>{
+        const dr=-1.98,dy=rise*2.65*(1-t)**1.65,l=hypot(dr,dy);
+        return [4.28+dr*t+dy/l*v,height+rise*(1-(1-t)**2.65)-dr/l*v];
+      };
+      const section=[[-w,.07],[-w+.07,0],[w-.07,0],[w,.07],[w,.3],[-w,.3]];
+      for(let i=Math.ceil(from*N);i<N;i++){
+        const c=mul(shade(height),rnd(.85,1.25)),j0=rnd(-.006,.006);
+        const ring=t=>section.map(([x,v])=>{const [r,y]=curve(t,v+(v<.2?j0:-j0));return P(r,y,x*(1+j0))});
+        const p=ring(i/N),q=ring((i+1)/N),mid=mul(add(lerp(p[0],p[3],.5),lerp(q[4],q[5],.5)),.5);
+        for(let e=0;e<6;e++)spireQuad(p[e],p[(e+1)%6],q[(e+1)%6],q[e],e===1?mul(c,.7):c,SLATE,mid,true);
+        if(i===Math.ceil(from*N)&&from){
+          const m=mul(p.reduce((s,v)=>add(s,v)),1/6),tip=at(m,sub(m,mid),.5);
+          for(let e=0;e<6;e++){const f=norm(cross(sub(p[(e+1)%6],p[e]),sub(tip,p[e])));spireFacet(p[e],p[(e+1)%6],tip,dot(f,sub(p[e],m))<0?mul(f,-1):f,mul(c,1.2))}
+        }
+      }
+      // The strut: a ridged coping, white with frost along its upper slopes.
+      const A=[4.27,height+lift],B=[2.36,height+rise+.68],slope=norm([B[0]-A[0],B[1]-A[1]]),up=[-slope[1],slope[0]];
+      if(up[1]<0){up[0]*=-1;up[1]*=-1}
+      const roof=[[-.17,-.12],[.17,-.12],[.17,-.03],[.215,-.02],[.215,.035],[0,.15],[-.215,.035],[-.215,-.02],[-.17,-.03]];
+      const S=(t,[x,v])=>P(mix(A[0],B[0],t)+up[0]*v,mix(A[1],B[1],t)+up[1]*v,x),K=4;
+      for(let i=from?2:0;i<K;i++){
+        const c=mul(trim,rnd(.82,1.1)),p=roof.map(q=>S(i/K+.002,q)),q=roof.map(q=>S((i+1)/K-.002,q)),mid=lerp(S(i/K,[0,-.04]),S((i+1)/K,[0,-.04]),.5);
+        for(let e=0;e<9;e++)spireQuad(p[e],p[(e+1)%9],q[(e+1)%9],q[e],c,SLATE,mid,true);
+        if(from&&i===2)for(let e=1;e<8;e++)spireFacet(p[0],p[e],p[e+1],norm(sub(p[0],q[0])),mul(c,1.25));
+        if(i||from)spireCrocket(S(i/K+.04,[0,.12]),norm(sub(P(3,0),P(2,0))),.1,trim);
+      }
+      block(P(2.5,height+rise-.02),mul(along,.5),mul(Y,.16),mul(out,.44),mul(trim,.95),SLATE);
+      block(P(2.5,height+rise-.17),mul(along,.4),mul(Y,.16),mul(out,.32),mul(trim,.8),SLATE);
+      if(!from){
+        // The web between them near the pier: a ring with three cusps, and a stay above it.
+        const at0=(r,y,x=0)=>P(r,y,x),[er,ey]=curve(.3,.3),sy=mix(A[1],B[1],(A[0]-er)/(A[0]-B[0]));
+        const cy=(ey+sy)/2+.02,cr=er+.06,k=min(.24,(sy-ey)*.42);
+        const ring=Array.from({length:11},(_,i)=>at0(cr+k*cos(i*TAU/10),cy+k*sin(i*TAU/10)));
+        wire(ring,.044,trim,SLATE,4);
+        for(let i=0;i<3;i++){const f=PI/2+i*TAU/3;tube(at0(cr+k*cos(f),cy+k*sin(f)),at0(cr+k*.36*cos(f),cy+k*.36*sin(f)),.04,.012,trim,SLATE,4)}
+        const st=(r,y0,y1)=>tube(at0(r,y0),at0(r,y1),.036,.036,trim,SLATE,5);
+        const [nr,ny]=curve(.42,.28);st(nr,ny,mix(A[1],B[1],(A[0]-nr)/(A[0]-B[0])));
+      }
+      for(let i=0;i<5;i++){
+        const [r,y]=curve(mix(max(from,.35),.97,rnd()),.0),q=P(r,y+.02,rnd(-w,w)*.7);
+        tube(q,at(q,Y,-rnd(.1,.4)),rnd(.013,.024),0,T.ice,ICE,3);
+      }
+    };
+    flyer(5.1,2.5,1.9);
+    if(!broken)flyer(9.26,3.418,2.3);
+    else{
+      flyer(9.26,3.418,2.3,.7);
+      // What is left of the pier's head: a stepped break, rime on it, and a dowel.
+      for(const [x,z,h,w] of [[-.12,.1,.34,.25],[.13,.07,.17,.24],[.02,-.13,.09,.3]]){
+        const c=at(at(P(R0,shoulder+h/2-.03),along,x),out,z),t=rnd(-.12,.12);
+        block(c,mul(along,w),mul(norm([t*along[0],1,t*along[2]]),h),mul(out,w*.95),mul(shade(shoulder),rnd(.9,1.3)),SLATE);
+      }
+      wire([P(R0,shoulder+.2,.06),P(R0+.03,shoulder+.48,.07),P(R0+.12,shoulder+.58,.05)],.014,T.iron,IRON,4);
+      continue;
+    }
+    // The spirelet: a square drum with a gable on every side, and crockets up its corners.
+    const top=P(R0,shoulder+.1),h0=.95,h1=2.75;
+    spirePier(top,along,out,[[.22,0],[.215,h0]],mul(trim,.9),.2);
+    for(const [n,u] of [[out,along],[along,back],[back,mul(along,-1)],[mul(along,-1),out]]){
+      const g=at(at(top,n,.222),Y,.02);
+      spireGable(at(g,Y,.72),u,n,.42,.6,.1,trim,{bud:.05,leaves:0});
+      spireBlind(g,u,n,.18,.06,.46,trim,{r:.028,caps:false});
+    }
+    spirePier(top,along,out,[[.235,h0-.12],[.205,h0+.1],[.03,h1]],trim,.45);
+    for(let i=0;i<4;i++){
+      const d=dir(a+PI/4+i*PI/2);
+      for(let j=0;j<4;j++){const t=(j+.8)/4.6;spireCrocket(at(at(top,Y,mix(h0,h1,t)),d,mix(.235,.03,t)),d,mix(.105,.06,t),trim)}
+    }
+    lathe(at(top,Y,h1-.03),[[.035,0],[.085,.05],[.045,.12],[.11,.2],[.03,.29],[0,.36]],6,trim,SLATE);
+    lathe(at(top,Y,h1+.28),[[.05,0],[.07,.07],[.028,.13],[0,.42]],6,brass,BRASS);
   }
 }
 
