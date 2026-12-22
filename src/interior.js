@@ -159,7 +159,7 @@ const roomSight=[];
   for(const z of [-5.36,-.4])gate([0,1.91,z],[3.06,0,0],[0,.55,0]);
   gate([-2.3,1.89,-5.54],[.54,0,0],[0,1.08,0]);gate([...mirrorAt,mirrorZ],[.3,0,0],[0,.4,0]);
   gate([0,1.98,-.31],[.6,0,0],[0,1.16,0]);
-  for(const o of windows.slice(1))gate(o.side?[3.265*o.side,o.p[1],o.p[2]]:[o.p[0],o.p[1],-.31],o.side?[0,0,o.w/2]:[o.w/2,0,0],[0,o.h/2,0]);
+  for(const o of windows.slice(1))gate(o.p,o.side?[0,0,o.w/2]:[o.w/2,0,0],[0,o.h/2,0]);
 }
 const room={
   tri:[],only:null,
@@ -983,7 +983,7 @@ function hearth(soot,stone){
     // holder just behind its small companion.
     for(const [x,z,k] of [[2.116,-3.99,1],[2.067,-3.851,.56]]){
       const q=[x,1.90,z];
-      const profile=(rows,col,mat)=>showing(n=>n[0]<.55,()=>roomLathe(q,rows.map(([r,h,e])=>[r*k,h*k,e]),k<1?10:14,col,mat,mat===GARNET&&k===1?2:1));
+      const profile=(rows,col,mat)=>roomLathe(q,rows.map(([r,h,e])=>[r*k,h*k,e]),k<1?10:14,col,mat,mat===GARNET&&k===1?2:1);
       profile([[.058,.002],[.074,.024],[.068,.146],[.051,.182],[.019,.217],
         [.017,.278,1],[.024,.286],[.019,.295]],tint(0x621024),GARNET);
       profile([[.08,0],[.081,.018,1],[.0765,.023],[.0785,.037],[.069,.045]],agedGold,BRASS);

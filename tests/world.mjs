@@ -38,6 +38,14 @@ function check(){
       const u=a[i+24]-a[i],v=a[i+25]-a[i+1],w=a[i+26]-a[i+2];
       if(y*w===z*v&&z*u===x*w&&x*v===y*u)
         assert.fail('Collapsed triangle at '+a.slice(i,i+3).join(', ')+' in material '+a[i+11]);
+      // The far side draws closed shapes without their backs. A face wound against its own
+      // normals would be missing there.
+      if(stream.cullable){
+        const c=[y*w-z*v,z*u-x*w,x*v-y*u];
+        let facing=0;
+        for(let j=i;j<i+36;j+=12)facing+=c[0]*a[j+3]+c[1]*a[j+4]+c[2]*a[j+5];
+        if(facing<-.6*hypot(...c))assert.fail('Inside-out triangle at '+a.slice(i,i+3).join(', ')+' in material '+a[i+11]);
+      }
       triangles++;
     }
   }

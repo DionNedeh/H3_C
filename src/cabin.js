@@ -266,7 +266,7 @@ function sideWall(){
       face(A,B,C,D,norm([y0-y1,b-a+1e-9,0]),mul(trim,i<3?.62:.34),WOOD,l,hypot(b-a,y1-y0),s,i*.31);
     }
   }
-  box(3.625,3.715,-2.86,.05,.155,5.5,mul(trim,.55));
+  block([3.625,3.715,-2.86],[0,0,5.5],[0,.155,0],[.05,0,0],mul(trim,.55));
   moulding([3.655,3.8,-.11],[3.655,3.8,-5.59],[[0,-.03],[.012,-.03],[.02,-.012],[.034,.004],[.036,.02],[0,.022]],mul(trim,.66),WOOD,false);
   const paint=tint(0x8b9a86,.95);
   // Each hangs from the barrel on its window's stile. [window, side, lean, missing blades]
@@ -889,8 +889,9 @@ function roof(){
         let size=min(t+.011,step*1.39)+rnd(-.025,.026);
         let p=at(at(at(peak,u,off+b*.5),down,t-size*.5),n,.093+rnd(-.007,.007));
         let col=mul(pick([tint(0x4a4138),tint(0x4f493e),tint(0x463e38),tint(0x514136)]),rnd(.56,1.18));
-        // No walk is high enough to see over the eaves of the two long slopes.
-        if(u===Z&&k>1)skip(2);else shake(p,at(mul(down,size),n,.047),mul(u,b-.005),mul(n,.042),col);
+        // No walk is high enough to see over the eave of the west slope. The one round the
+        // dead tree looks up the east.
+        if(u===Z&&k>1&&down[0]<0)skip(2);else shake(p,at(mul(down,size),n,.047),mul(u,b-.005),mul(n,.042),col);
         off+=b;
       }
     }
@@ -997,7 +998,7 @@ function lantern(){
     for(let j=0;j<rows;j++)for(let i=0;i<k;i++)
       for(const [a,b] of [[0,0],[1,1],[0,1],[0,0],[1,0],[1,1]])V(...glass(j+a,i+b));
   });
-  skip(124);
+  skip(72);
 }
 // The rocking chair stands on the porch in its own stream, so it can rock and turn.
 // Its rockers run along ahead; side runs across the seat.

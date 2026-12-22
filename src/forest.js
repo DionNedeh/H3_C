@@ -736,11 +736,14 @@ function trailVerge(surface){
       const r=rnd(.043,.076)*(1-.082*j),p=at(at(root,Y,r*rnd(1.69,2.28)),off,.32*r);
       tube(root,p,.236*r,.135*r,stem,CLOTH,5);
       // Wet and dark at the crown, paler where the rim has dried, and seldom quite level.
-      const skin=mul(cap,rnd(.62,1.1)),tilt=dir(rnd(0,TAU),0),lean=rnd(.05,.3),wave=rnd(0,TAU);
-      turned(p,[[.1*r,-.12*r,mul(gills,.3)],[.55*r,-.07*r,mul(gills,.5)],[.95*r,-.17*r,mul(gills,.72)],[1.01*r,-.09*r,mul(skin,1.45)],
-        [.93*r,.13*r,skin],[.68*r,.37*r,mul(skin,.8)],[.34*r,.55*r,mul(skin,.6)],[0,.6*r,mul(skin,.52)]],11,skin,CLOTH,(q,j,a)=>{
-        const out=1+(j>1&&j<5?.05*sin(3*a+wave)+.03*sin(5*a):0),x=(q[0]-p[0])*out,z=(q[2]-p[2])*out;
-        return [p[0]+x,q[1]+(x*tilt[0]+z*tilt[2])*lean,p[2]+z];
+      const skin=mul(cap,rnd(.62,1.1));
+      aside(floor(r*1e6)+j,()=>{
+        const tilt=dir(rnd(0,TAU),0),lean=rnd(.05,.3),wave=rnd(0,TAU);
+        turned(p,[[.1*r,-.12*r,mul(gills,.3)],[.55*r,-.07*r,mul(gills,.5)],[.95*r,-.17*r,mul(gills,.72)],[1.01*r,-.09*r,mul(skin,1.45)],
+          [.93*r,.13*r,skin],[.68*r,.37*r,mul(skin,.8)],[.34*r,.55*r,mul(skin,.6)],[0,.6*r,mul(skin,.52)]],11,skin,CLOTH,(q,j,a)=>{
+          const out=1+(j>1&&j<5?.05*sin(3*a+wave)+.03*sin(5*a):0),x=(q[0]-p[0])*out,z=(q[2]-p[2])*out;
+          return [p[0]+x,q[1]+(x*tilt[0]+z*tilt[2])*lean,p[2]+z];
+        });
       });
     }
   }
@@ -769,8 +772,6 @@ function coachTrack(x,z){
   const d=max(abs(x-8.64)-.81,abs(z-12.34)-1.16);
   return .19+.81*smooth(0,.79,d);
 }
-// Little grows on the needles over a tree's roots. Everything there keeps its place and
-// stays small, so the foot of each trunk shows.
 // The gardener's walk, from the yard beside the steps, round the dead tree, to the frame.
 const gardenWalk=[[3.05,3.35],[3.85,2.85],[4.5,2.05],[4.72,1.1],[4.8,.1],[5.15,-.75],[5.95,-1.3],[6.28,-2.05],[6.2,-2.8],[5.7,-3.45],[5.2,-3.95],[5.1,-4.6]];
 function gardenWalkDistance(x,z){
@@ -778,6 +779,8 @@ function gardenWalkDistance(x,z){
   if(x>2&&z<4.5)for(let i=1;i<gardenWalk.length;i++)d=min(d,segmentDistance(x,z,...gardenWalk[i-1],...gardenWalk[i]));
   return d;
 }
+// How tall things grow at a place, from 0 to 1: short along the walk and round the hearse, and
+// small on the needles over a tree's roots, so that the foot of each trunk shows.
 function growth(x,z){
   let k=coachTrack(x,z)*(.2+.8*smooth(.26,.95,gardenWalkDistance(x,z)));
   for(const [a,b,r] of treeFeet){
@@ -1420,7 +1423,7 @@ function coldFrame(surface){
         // Algae creeps in from the corners of each pane.
         for(const [e,h,s,q] of [[a,t,1,1],[b,t,-1,1],[a,t+.47,1,-1],[b,t+.47,-1,-1]]){
           const reach=(b-a)*rnd(.08,.34),climb=rnd(.05,.2)*q,film=mul(tint(0x39422a),rnd(.35,.7));
-          const pts=[panel(e,h,.002),panel(e+s*reach,h,.002),panel(e+s*reach*.42,h+climb*.4,.002),panel(e,h+climb,.002)];
+          const pts=[panel(e,h,.005),panel(e+s*reach,h,.005),panel(e+s*reach*.42,h+climb*.4,.005),panel(e,h+climb,.005)];
           for(const j of s*q>0?[0,2,1,0,3,2]:[0,1,2,0,2,3])V(pts[j],glassNormal,pts[j][0],pts[j][2],film,MOSS);
         }
         const silt=rnd(.03,.065);
@@ -1910,8 +1913,7 @@ function facesAway(){
     return true;
   };
 }
-// The undergrowth is scattered in no order, so that a view of any corner used to draw nearly
-// all of it. Lay the triangles from the given vertex on down again square by square, and leave
+// The undergrowth is scattered in no order, so any view of it would draw nearly all of it. Lay the triangles from the given vertex on down again square by square, and leave
 // out what lies wholly in the ground: the undersides of the stones, the feet of posts and roots.
 function layBySquares(stream,size,head,from=0){
   const all=stream.merged(),rest=all.slice(from*12),faces=facesAway(),order=new Float64Array(rest.length/36);
@@ -1936,6 +1938,7 @@ function layBySquares(stream,size,head,from=0){
 }
 function layOutdoors(){
   layBySquares(terrain,4,99);layBySquares(solid,3,4.5,indoorsEnd);layBySquares(plants,4,2.2);layBySquares(woods,8,3);
+  soil=null; // It holds every sample of the ground.
 }
 
 function forest(){
