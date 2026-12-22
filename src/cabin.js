@@ -1278,10 +1278,20 @@ function copperEaves(){
           V(lip(k,z,r),norm([-side*cos(a),-sin(a),0]),s+z,.03*k,mul(skin(k),tone),IRON);
         }
       }
-      if(j)for(const i of [2,4,6,8]){
-        // Solder and lime have wept from the joint.
-        const a=lip(i-.4,z0+.012,1.03),b=lip(i+.4,z0+.012,1.03);
-        face(a,b,lip(i+.4,z0-.03,1.03),lip(i-.4,z0-.03,1.03),norm(p(cos((i-steps)*PI/steps),-.6,0)),mul(patina,1.7),IRON,.03,.04);
+      // A soldered seam runs round each joint, and the lime that has wept from it fades out
+      // along the next length.
+      if(j)for(let i=0;i<steps;i++){
+        const row=k=>{
+          const wept=.03+.05*farHash(j*17+k,side),seam=mul(lerp(skin(k),patina,.6),1.18);
+          return [[z0+.009,1.016,mul(skin(k),.6)],[z0+.004,1.034,seam],[z0-.014,1.034,seam],[z0-.02,1.02,mul(seam,.93)],[z0-.02-wept,r+.003,mul(skin(k),tone)]]
+            .map(([z,out,c])=>[lip(k,z,out),norm([-side*cos(k*PI/steps),-sin(k*PI/steps),0]),s+z,.03*k,c,IRON]);
+        };
+        const A=row(i),B=row(i+1);
+        for(let n=1;n<A.length;n++){
+          const q=[A[n-1],B[n-1],B[n],A[n-1],B[n],A[n]];
+          if(side<0)q.reverse();
+          for(const v of q)V(...v);
+        }
       }
     }
     tube(lip(steps,-6.359),lip(steps,.585),.017,.017,mul(copper,1.25),BRASS,7,true);
