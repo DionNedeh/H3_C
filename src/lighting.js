@@ -894,12 +894,18 @@ void main(){
   // ravine and the crags on the hills take the rock relief from the side instead.
   float cliff=1.-smoothstep(.57,.8,slope.y);
   if(cliff>.001){
-    vec2 w=slope.xz*slope.xz;w*=w;w/=max(w.x+w.y,1e-5);
-    vec4 a=textureGrad(relief,vec3(P.zy*.31,2.),px.zy*.31,py.zy*.31);
-    vec4 b=textureGrad(relief,vec3(P.xy*.31,2.),px.xy*.31,py.xy*.31);
-    vec3 hewn=vec3(0.,a.a-.5,a.g-.5)*w.x+vec3(b.g-.5,b.a-.5,0.)*w.y;
-    tilt=mix(tilt,hewn*4.6,cliff);
-    data=mix(data,a*w.x+b*w.y,cliff);
+    vec3 hewn=vec3(0.);
+    vec4 rock=vec4(.5);
+    float close_=1.-smoothstep(45.,85.,dist);
+    if(close_>0.){
+      vec2 w=slope.xz*slope.xz;w*=w;w/=max(w.x+w.y,1e-5);
+      vec4 a=textureGrad(relief,vec3(P.zy*.31,2.),px.zy*.31,py.zy*.31);
+      vec4 b=textureGrad(relief,vec3(P.xy*.31,2.),px.xy*.31,py.xy*.31);
+      hewn=(vec3(0.,a.a-.5,a.g-.5)*w.x+vec3(b.g-.5,b.a-.5,0.)*w.y)*4.6*close_;
+      rock=mix(rock,a*w.x+b*w.y,close_);
+    }
+    tilt=mix(tilt,hewn,cliff);
+    data=mix(data,rock,cliff);
   }
   n=normalize(n-tilt);
   float gloss=53.,spec=.15+smoothstep(.22,.68,data.b)*.431;
@@ -955,7 +961,7 @@ void main(){
     frost=max(frost,outer*(1.-stone)*(.4+.42*drift));
     vec2 toward=normalize(v.xz);
     float climb=v.y/max(length(v.xz),.05),soft=.05+dist*.0011,shade=0.;
-    for(int i=0;i<5;i++){
+    if(stand>.02)for(int i=0;i<5&&shade<.7;i++){
       vec2 cell=floor((P.xz+toward*(float(i)*2.7+.4))/4.2);
       vec4 r=nt(cell+91.);
       if(r.x>stand*.83)continue;
@@ -1143,21 +1149,27 @@ void main(){
     float foot=max(length(dFdx(P.xz)),length(dFdy(P.xz)));
     float open=1.-smoothstep(.09,.62,foot),close_=1.-smoothstep(.02,.15,foot);
     float shoal=fb1(P.xz*.19+clock*.014);
-    vec2 swell=(valueNoise(P.xz*.9+clock*.04).rg-.5)*.0076*open;
-    vec2 cap=(valueNoise(P.xz*5.8-vec2(clock*.09,-clock*.06)).rg-.5)*.0021*close_;
-    float wake=dot(P.xz,vec2(-1.4,3.4));
-    vec2 ripple=(swell+cap)*(.35+1.1*shoal)+sin(5.*wake+.91*clock+shoal*9.)*vec2(-.00035,.0009)*close_;
+    vec2 ripple=vec2(0.);
+    if(open>0.)ripple=(valueNoise(P.xz*.9+clock*.04).rg-.5)*.0076*open;
+    if(close_>0.)ripple+=(valueNoise(P.xz*5.8-vec2(clock*.09,-clock*.06)).rg-.5)*.0021*close_;
+    ripple*=.35+1.1*shoal;
+    if(close_>0.)ripple+=sin(5.*dot(P.xz,vec2(-1.4,3.4))+.91*clock+shoal*9.)*vec2(-.00035,.0009)*close_;
     vec3 wn=normalize(vec3(ripple.x*15.,1.,ripple.y*15.));
     float fresnel=.03+.8*pow(1.-max(dot(v,wn),0.),5.);
     vec3 mirror;
     if(mirrorMode==3){
-      vec2 at=clamp(gl_FragCoord.xy*pixel+ripple,pixel,1.-pixel),smear=vec2(0.,.0015+.0075*(1.-open)*(.4+shoal));
-      mirror=texture(mirrorMap,at).rgb*.4+texture(mirrorMap,min(at+smear,1.-pixel)).rgb*.3+texture(mirrorMap,max(at-smear,pixel)).rgb*.3;
+      vec2 at=clamp(gl_FragCoord.xy*pixel+ripple,pixel,1.-pixel);
+      mirror=texture(mirrorMap,at).rgb;
+      if(open<.98){
+        vec2 smear=vec2(0.,.0075*(1.-open)*(.4+shoal));
+        mirror=mirror*.4+texture(mirrorMap,min(at+smear,1.-pixel)).rgb*.3+texture(mirrorMap,max(at-smear,pixel)).rgb*.3;
+      }
     }else mirror=farMistColor(reflect(-v,wn))*.8;
     // The mirrored view already holds the air along the whole path, down to the water and up
     // to the eye. Only what the water itself sends back still has to cross that air.
     vec3 own=C*.06+farLamps(P,wn,v,220.,1.2,vec3(1.))*.025;
-    float glint=pow(max(0.,dot(wn,normalize(farMoon+v))),240.)*.48+pow(max(0.,dot(wn,normalize(farMoon+v))),38.)*.05;
+    float sheen=max(0.,dot(wn,normalize(farMoon+v)));
+    float glint=pow(sheen,240.)*.48+pow(sheen,38.)*.05;
     vec3 shimmer=vec3(.58,.66,.84)*glint*smoothstep(2.,26.,dist);
     color=vec4(farMist(own,P,-v,dist)*(1.-fresnel)+mirror*fresnel+shimmer*exp(-dist*.008),1.);return;
   }
