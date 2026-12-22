@@ -250,6 +250,80 @@ void main(){
   C=paint.rgb*(.54+.45*normal.z)+vec3(.23,.18,.16)*sheen;
   gl_Position=vp*vec4(P,1.);
 }`;
+// The flames on the hearth: tongues of hot gas, each a card standing toward the viewer with
+// its shape drawn by climbing noise, added over the coals and logs built in interior.js.
+// Each is [x, y, z of its root, height], [width, clock offset, strength].
+const hearthTongues=[
+  [[2.605,.96,-3.545,.36],[.17,0,1]],[[2.54,.95,-3.645,.28],[.13,3.1,.9]],[[2.56,.95,-3.45,.29],[.13,7.3,.9]],
+  [[2.68,1.0,-3.63,.34],[.13,11.9,.8]],[[2.7,1.0,-3.44,.31],[.13,16.4,.8]],[[2.46,.95,-3.55,.16],[.1,21.7,.7]],
+  [[2.42,.985,-3.72,.11],[.085,27.2,.75]],[[2.43,.98,-3.385,.12],[.085,31.8,.75]],[[2.77,1.075,-3.55,.27],[.12,38.3,.55]]
+];
+const flameVS=`#version 300 es
+precision highp float;
+layout(location=0) in vec4 root;
+layout(location=1) in vec3 form;
+uniform mat4 vp;
+uniform vec3 eye;
+out vec3 P;
+out vec2 q;
+flat out vec2 own;
+void main(){
+  int i=gl_VertexID;
+  q=vec2(i==0||i==3||i==5?-1.:1.,i<2||i==3?0.:1.);
+  vec2 d=normalize(eye.xz-root.xz);
+  // Lean the card back under a viewer who looks down into the fire.
+  float tip=clamp((eye.y-root.y)/max(.4,distance(eye.xz,root.xz)),0.,1.)*.45;
+  P=root.xyz+vec3(d.y,0.,-d.x)*q.x*form.x+q.y*root.w*vec3(-d.x*tip,1.,-d.y*tip);
+  own=form.yz;
+  gl_Position=vp*vec4(P,1.);
+}`;
+const flameFS=`#version 300 es
+precision highp float;
+in vec3 P;
+in vec2 q;
+flat in vec2 own;
+uniform float hearth;
+`+noiseGLSL+air+`
+out vec4 color;
+void main(){
+  if(portalOpen>.5)enter(P);
+  float h=q.y,t=clock*1.1+own.x;
+  // Two slow curls climb and one quick flutter rides on them, all of it growing with height.
+  // Near its tip a tongue may split in two, and thinner gas shows through as streaks.
+  float curl=fb1(vec2(q.x*.42+own.x*3.7,h*.9-t*.95))-.5,flutter=fb1(vec2(q.x*1.1-own.x,h*2.1-t*1.9))-.5;
+  float x=q.x+h*(2.3*curl+.14*sin(t*2.7+own.x*5.))+1.1*h*flutter;
+  float reach=.6+.55*fb1(vec2(own.x*5.1,t*.55)),y=h/reach;
+  float fork=.62*smoothstep(.35,1.,y)*smoothstep(.42,.62,fb1(vec2(own.x*7.7,t*.8)));
+  float width=.7*pow(max(0.,1.-y),.7)*smoothstep(-.4,.2,y)*(1.-.45*step(.001,fork)*smoothstep(.35,.7,y));
+  float body=1.-smoothstep(.1,1.,abs(abs(x)-fork)/max(width,.001));
+  body*=1.-smoothstep(.72,1.,y);
+  float streak=fb1(vec2(x*2.2+own.x,h*1.1-t*1.4));
+  body*=smoothstep(0.,.3,h)*(.3+1.35*streak);
+  if(body<.004)discard;
+  // Deep red at the edges, orange through the body, yellow where it is thickest.
+  vec3 c=mix(vec3(.7,.075,.008),vec3(1.9,.62,.1),smoothstep(.08,.55,body));
+  c=mix(c,vec3(2.9,1.55,.45),smoothstep(.5,1.05,body)*(1.-.7*y));
+  color=vec4(c*body*own.y*hearth,0.);
+}`;
+function hearthFire(gl,program){
+  const use=program(flameVS,flameFS),vao=gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(hearthTongues.flat(2)),gl.STATIC_DRAW);
+  for(const [i,size,start] of [[0,4,0],[1,3,16]]){
+    gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,28,start);
+    gl.vertexAttribDivisor(i,1);
+  }
+  gl.bindVertexArray(null);
+  // Added over the finished solid scene; the light it gives is already in the room's own.
+  return (params,planes)=>{
+    if(farOutside(planes,[2.25,.9,-3.95],[2.94,1.5,-3.2]))return;
+    gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+    use(params);gl.bindVertexArray(vao);
+    gl.drawArraysInstanced(gl.TRIANGLES,0,6,hearthTongues.length);
+    gl.disable(gl.BLEND);gl.depthMask(true);
+  };
+}
 function houseSpiders(gl,program){
   const use=program(spiderVS,batFS),mesh=new Stream(),saved=batch;
   batch=mesh;aside(9352,spiderMesh);batch=saved;
@@ -263,7 +337,9 @@ function houseSpiders(gl,program){
     gl.vertexAttribDivisor(i,1);
   }
   gl.bindVertexArray(null);
+  const fire=hearthFire(gl,program);
   return (params,planes)=>{
+    fire(params,planes);
     let count=0;
     for(const run of spiderRuns){
       const [center,,normal,a]=run,toEye=sub(params.eye,center);
