@@ -76,16 +76,39 @@ function farMereLine(){
   });
   return farMereLoop;
 }
-// Signed distance to the shoreline in metres: positive over the water, negative ashore.
-function farMereEdge(x,z){
-  const L=farMereLine(),n=L.length;
-  let best=Infinity,inside=false;
-  for(let i=0,j=n-1;i<n;j=i++){
-    const [ax,az]=L[j],[bx,bz]=L[i];
-    if((az>z)!==(bz>z)&&x<(bx-ax)*(z-az)/(bz-az)+ax)inside=!inside;
-    best=min(best,segmentDistance(x,z,ax,az,bx,bz));
+// The same line as plain numbers [x, z], closed on itself, and round each run of eight of its
+// pieces a box [x0, x1, z0, z1].
+let farMereRuns=null;
+function farMereCutLine(){
+  const L=farMereLine(),n=L.length,P=new Float64Array([L[n-1],...L].flat()),B=new Float64Array(Math.ceil(n/8)*4);
+  for(let o=0;o<B.length;o+=4){
+    const run=[L[(o*2+n-1)%n],...L.slice(o*2,o*2+8)],xs=run.map(p=>p[0]),zs=run.map(p=>p[1]);
+    B.set([min(...xs),max(...xs),min(...zs),max(...zs)],o);
   }
-  return inside?best:-best;
+  return farMereRuns={P,B,near:0};
+}
+// Signed distance to the shoreline in metres: positive over the water, negative ashore.
+// The ground, the snow and the plants ask for it many thousand times each, mostly close to
+// where they asked last. So it starts at the run that was nearest then, and passes over
+// every other whose box is farther off than the best so far, unless that run lies level with
+// the point and may count toward which side of the line it is on.
+function farMereEdge(x,z){
+  const R=farMereRuns||farMereCutLine(),{P,B}=R,first=R.near,all=B.length;
+  let best=Infinity,inside=false;
+  for(let i=0;i<all;i+=4){
+    const o=(first+i)%all;
+    if(z<B[o+2]||z>=B[o+3]){
+      const p=max(B[o]-x,0,x-B[o+1]),q=max(B[o+2]-z,z-B[o+3]);
+      if(p*p+q*q>=best)continue;
+    }
+    for(let k=o*4,end=min(k+16,P.length-2);k<end;k+=2){
+      const ax=P[k],az=P[k+1],bx=P[k+2],bz=P[k+3],dx=bx-ax,dz=bz-az;
+      if((az>z)!==(bz>z)&&x<dx*(z-az)/dz+ax)inside=!inside;
+      const t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1)),p=x-ax-dx*t,q=z-az-dz*t,d=p*p+q*q;
+      if(d<best){best=d;R.near=o}
+    }
+  }
+  return inside?sqrt(best):-sqrt(best);
 }
 // How far out from the island's dry ground (0 at its edge, below 0 on it), in metres.
 function farMereIsland(x,z){
@@ -401,9 +424,9 @@ function farMereLimb(points,radii,col,K,steps=2,lobes=0){
 }
 // A stone: a block with its corners struck off by cuts flat breaks, half sunk round c. size is
 // its half width, half height and half depth; soft (0..1) wears the edges round. The faces
-// it lies on are left out unless under asks for them.
+// it lies on are left out unless under asks for them. Returns the corners of each face.
 function farMereRock(c,size,turn,col,cuts=11,soft=.28,under=false){
-  const B=[-1,1],ct=cos(turn),st=sin(turn),rim=lerp(col,tint(0xa7b0b4),.14);
+  const B=[-1,1],ct=cos(turn),st=sin(turn),rim=lerp(col,tint(0xa7b0b4),.14),shown=[];
   let faces=[];
   for(let a=0;a<3;a++)for(const s of B){
     const e=(p,q)=>{const v=[0,0,0];v[a]=s;v[(a+1)%3]=p*s;v[(a+2)%3]=q;return v};
@@ -433,6 +456,7 @@ function farMereRock(c,size,turn,col,cuts=11,soft=.28,under=false){
     n=norm(n);
     if(dot(n,sub(mid,c))<0){n=mul(n,-1);P.reverse()}
     if(!under&&n[1]<-.45)continue;
+    shown.push(P);
     const worn=p=>norm(lerp(n,norm([(p[0]-c[0])/size[0],(p[1]-c[1])/size[1],(p[2]-c[2])/size[2]]),soft));
     P.forEach((p,k)=>{
       const q=P[(k+1)%P.length];
@@ -440,6 +464,25 @@ function farMereRock(c,size,turn,col,cuts=11,soft=.28,under=false){
       for(const v of [mid,p,q])V(v,worn(v),v[0]+v[1]*.3,v[2]+v[1]*.75,v===mid?col:rim,ROCK);
     });
   }
+  return shown;
+}
+// Keeps the walker out of such a stone: a wall along it, as long and as thick as the part of
+// it that stands more than a step clear of the ground or the ice. A lower one can be walked over.
+function farMereRockWall(faces,c,turn){
+  const ct=cos(turn),st=sin(turn),lo=[Infinity,Infinity],hi=[-Infinity,-Infinity];
+  const take=p=>[(p[0]-c[0])*ct+(p[2]-c[2])*st,(p[2]-c[2])*ct-(p[0]-c[0])*st].forEach((q,k)=>{lo[k]=min(lo[k],q);hi[k]=max(hi[k],q)});
+  for(const P of faces){
+    const h=P.map(([x,y,z])=>y-max(farGround(x,z),farMere.level+.04)-.25);
+    P.forEach((p,k)=>{
+      const j=(k+1)%P.length;
+      if(h[k]>0)take(p);
+      if((h[k]>0)!==(h[j]>0))take(lerp(p,P[j],h[k]/(h[k]-h[j])));
+    });
+  }
+  const half=hi.map((q,k)=>(q-lo[k])/2),r=min(...half),k=half[0]>r?0:1,run=half[k]-r;
+  if(r<.1)return;
+  const end=s=>{const q=lo.map((l,i)=>l+half[i]+(i===k?s*run:0));return [c[0]+q[0]*ct-q[1]*st,c[2]+q[0]*st+q[1]*ct]};
+  farWall(...end(-1),...end(1),2*r);
 }
 // A loop of rope or wire round (x, y, z), lying flat.
 function farMereRing(c,r,thick,col,m,k=10,tilt=[0,0]){
@@ -1001,7 +1044,7 @@ function farMereWillowKit(){
     if(!limbs)make();
     for(const [points,radii,order,age] of limbs){
       if(lod===2&&order===2)continue;
-      const fat=order>1?[1,1.9,3.6][lod]:1;
+      const fat=order>1?[1,1.12,1.8][lod]:1;
       farMereLimb(points,radii.map(r=>r*fat),order>1?lerp(T.bark,silk,age):bark,[[12,7,3,3],[8,5,3,3],[5,3,3,3]][lod][order],[[2,2,3,1],[1,1,2,1],[1,1,1,1]][lod][order],order?0:4);
     }
     // The knuckles, scarred and swollen where the whips were cut.
@@ -2450,9 +2493,9 @@ function farMereIsle(){
       const x=cx+cos(a)*far,z=cz+sin(a)*far;
       if(hypot(x+91.7,z+105.6)<1.7+w||farMereWayDistance(x,z)<.7+w)return;
       const c=[x,farGround(x,z)+h*(.5-sink),z];
-      farMereRock(c,[w,h,d],a+rnd(-.5,.5)+PI/2,mul(T.stone,rnd(.62,1.02)),w>.7?13:9);
+      const turn=a+rnd(-.5,.5)+PI/2,faces=farMereRock(c,[w,h,d],turn,mul(T.stone,rnd(.62,1.02)),w>.7?13:9);
       rocks.push([c,w,h,d]);
-      if(farMereDepth(x,z)<.2&&c[1]+h*.8>farGround(x,z)+.32)farPillar(x,z,min(w,d)*.85);
+      farMereRockWall(faces,c,turn);
     };
     for(let i=0;i<8;i++){
       const a=i*TAU/8+rnd(-.18,.18),big=rnd(.75,1.25),r=farMere.islandRadius*rnd(.93,1.03);
@@ -2599,7 +2642,7 @@ function farMereReedKit(name,tall,stems,spread){
     for(let j=0;j<stems;j+=lod===2?2:1){
       const s=plants[j],{h,col}=s,foot=mul(col,.3),pale=lerp(col,rime,.4);
       const p=t=>[s.base[0]+s.lean[0]*h*t**s.bend,s.base[1]+h*t,s.base[2]+s.lean[1]*h*t**s.bend];
-      const W=[.0052,.0085,.014][lod],steps=[3,2,1][lod],stem=Array.from({length:steps+1},(_,i)=>p(s.snap*i/steps));
+      const W=[.0052,.0062,.0125][lod],steps=[3,3,1][lod],stem=Array.from({length:steps+1},(_,i)=>p(s.snap*i/steps));
       for(const turn of lod||j%2?[s.face]:[s.face,s.face+PI/2])
         farMereBlade(stem,stem.map((_,i)=>W*(1-.55*s.snap*i/steps)),dir(turn),dir(turn+PI/2,.12),foot,col);
       if(s.snap<1){
@@ -2609,29 +2652,27 @@ function farMereReedKit(name,tall,stems,spread){
         continue;
       }
       // Leaves spring from the joints of the stem, stream out and droop.
-      for(const [t,yaw,L,droop] of s.leaves.slice(0,[3,1,0][lod])){
-        const o=dir(yaw),root=p(t),side=dir(yaw+PI/2),k=lod?.012:.0085;
+      for(const [t,yaw,L,droop] of s.leaves.slice(0,[3,2,1][lod])){
+        const o=dir(yaw),root=p(t),side=dir(yaw+PI/2),k=[.0085,.0107,.022][lod];
         const q=u=>add(root,[o[0]*L*u*.8,L*(.62*u-(.4+.75*droop)*u*u),o[2]*L*u*.8]);
-        const pts=lod?[root,q(.5),q(1)]:[root,q(.25),q(.6),q(1)];
-        farMereBlade(pts,lod?[k*.6,k,0]:[k*.5,k,k*.7,0],side,norm([-o[0]*.5,.42,-o[2]*.5+.5]),mul(col,.8),pale);
+        const pts=[[root,q(.25),q(.6),q(1)],[root,q(.45),q(1)],[root,q(.75)]][lod];
+        farMereBlade(pts,[[k*.5,k,k*.7,0],[k,k*.8,0],[k,0]][lod],side,norm([-o[0]*.5,.42,-o[2]*.5+.5]),mul(col,.8),pale);
       }
       if(!s.plume)continue;
       // The plume: a nodding rachis with its strands combed over to one side.
       const top=p(1),L=.24*s.size,nod=.35+.5*s.leaves[1][3];
       const rach=u=>add(top,[L*(.14*u+nod*u*u),L*(.9*u-nod*.75*u*u)-.02,L*.14*sin(s.face)*u]);
       const husk=lerp(mul(T.plume,.38+.34*s.size),rime,.05),tip=lerp(husk,rime,.32);
-      if(lod===2){farMereBlade([p(.93),rach(.5),rach(1)],[.005,.03,0],dir(s.face),dir(s.face+PI/2,.1),husk,tip);continue}
-      const w=lod?.02:.0026;
-      farMereBlade([p(.96),rach(.35),rach(.72),rach(1.08)],[lod?.004:.0024,w,w*.7,0],Z,norm([-.35,.1,1]),lod?husk:lerp(col,husk,.5),tip);
-      if(lod){if(j%2)farMereBlade([p(.97),rach(.45),rach(.95)],[.004,w*.8,0],X,norm([1,.1,-.3]),husk,tip);continue}
-      for(let k=0;k<24;k++){
-        const u=k/24,root=rach(u*.98),z=sin(k*2.4+s.face*3),l=L*(.46-.24*u)*(.55+.7*((k*7+j)%6)/6);
+      if(lod<2)farMereBlade(lod?[p(.96),rach(.5),rach(1.08)]:[p(.96),rach(.35),rach(.72),rach(1.08)],lod?[.003,.0036,0]:[.0024,.0026,.00182,0],Z,norm([-.35,.1,1]),lerp(col,husk,.5),tip);
+      // Farther off fewer strands, as much broader and in the same places, keep its outline.
+      for(let i=0;i<24;i+=[1,2.4,7][lod]){
+        const k=floor(i),u=k/24,root=rach(u*.98),z=sin(k*2.4+s.face*3),l=L*(.46-.24*u)*(.55+.7*((k*7+j)%6)/6);
         const end=add(root,[l*(.36+.4*u+.15*sin(k*1.7)),l*(.55-1.3*u),l*z*.62]);
-        farMereBlade([root,end],[.0036,0],norm([-.4,.8,.45*z+.1]),norm([-.2,.1,z>0?1:-1]),husk,tip);
+        farMereBlade([root,end],[[.0036,.0075,.026][lod],0],norm([-.4,.8,.45*z+.1]),norm([-.2,.1,z>0?1:-1]),husk,tip);
       }
     }
   };
-  return farMereKit(name,[[build,5],[build,22],[build,90]],{shadow:false});
+  return farMereKit(name,[[build,7],[build,20],[build,90]],{shadow:false});
 }
 // Reedmace: long strap leaves standing in a fan, some folded at a kink, and here and there
 // a stalk with a brown velvet head, rime on its shoulder.
@@ -2658,12 +2699,12 @@ function farMereMaceKit(name){
         return add(p,[o[0]*d*.6,-d*s.drop,o[2]*d*.6]);
       };
       const stops=lod===2?[0,s.kink||.55,1]:s.kink?[0,s.kink*.5,s.kink,s.kink+.015,1]:lod?[0,.5,1]:[0,.3,.58,.82,1];
-      const w=[.0082,.0115,.021][lod],pts=stops.map(q);
+      const w=[.0082,.0096,.021][lod],pts=stops.map(q);
       farMereBlade(pts,stops.map(t=>t===1?0:w*(1-.45*t*t)),side,norm(add(mul(o,-.9),[0,s.kink?.3:.22,0])),mul(col,.32),lerp(col,rime,.28));
     }
     for(const s of lod===2?stalks.slice(0,4):stalks){
       const p=t=>[s.base[0]+s.lean[0]*s.h*t*t,s.base[1]+s.h*t,s.base[2]+s.lean[1]*s.h*t*t];
-      const W=[.0042,.007,.012][lod],foot=mul(s.col,.35),h0=p(1),up=norm(sub(p(1),p(.9)));
+      const W=[.0042,.0056,.012][lod],foot=mul(s.col,.35),h0=p(1),up=norm(sub(p(1),p(.9)));
       for(const v of lod===2?[X]:[X,Z])farMereBlade(lod?[p(0),p(1)]:[p(0),p(.5),p(1)],lod?[W,W*.7]:[W,W*.85,W*.7],v,v===X?Z:X,foot,s.col);
       const L=s.len,r=s.r*(lod===2?1.5:1),k=[7,4,3][lod],top=at(h0,up,L),tone=lerp(s.head,rime,.36);
       if(lod===2){tube(h0,top,r,r*.9,s.head,CLOTH,3);continue}
