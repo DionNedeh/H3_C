@@ -662,7 +662,8 @@ function charredTimber(a,b,w,h,col,{burn=[0,0],up=Y,bite=.12}={}){
 // wall is there: how many metres in from the edge of the burn, negative where it is gone.
 // Boards break off along the grain where the edge crosses them, blacker toward it. holes are
 // openings framed in the wall, [x0, x1, y0, y1]. x0 may be fn(y) where a rake cuts the boards.
-function burntBoards(P,x0,x1,y0,rows,alive,wood,{rise=.196,holes=[],thick=.045}={}){
+// scorch(x, y) blackens sound wood, from 0 to 1.
+function burntBoards(P,x0,x1,y0,rows,alive,wood,{rise=.196,holes=[],thick=.045,scorch=()=>0}={}){
   const lanes=4,soot=tint(0x14110f),lap=.034;
   for(let j=0;j<rows;j++){
     const y=y0+j*rise;
@@ -677,7 +678,7 @@ function burntBoards(P,x0,x1,y0,rows,alive,wood,{rise=.196,holes=[],thick=.045}=
       for(const [a,b] of cuts)parts=parts.flatMap(([p,q])=>[[p,min(q,a)],[max(p,b),q]]).filter(([p,q])=>q-p>.04);
       for(const [a,b] of parts){
         const Q=(x,f,d)=>P(x,y+f*(rise+.018)-slip+rake*(x-a)/(b-a),lap*(1-f)+d);
-        const tone=(x,f)=>lerp(soot,base,smooth(-.05,.62,alive(x,y+f*rise)+.2*(farNoise(x*3.1+j,y*5)-.5)));
+        const tone=(x,f)=>lerp(soot,base,smooth(-.05,.62,alive(x,y+f*rise)+.2*(farNoise(x*3.1+j,y*5)-.5))*(1-scorch(x,y+f*rise)));
         const strip=(f0,f1,xs,open)=>{
           // xs lists [x, how much of the board's thickness is left] along it. A burned end draws
           // in to a splinter as well as thinning.
@@ -841,6 +842,17 @@ function ruinRail(x,z,s){
 // The surviving end of the loft has sheared away from the ridge and
 // leans back into the house. Work in its own plane to keep the siding,
 // leaded fan, broken purlins and scraps of slate on the same timbers.
+// How black the back wall is at (x, y): the fire came out at the head of the door and of the
+// window and licked up the boards and on up the gable, spreading and fading as it went.
+function ruinScorch(x,y){
+  let s=0;
+  for(const [c,half,head,foot,k] of [[-2.3,.66,3.1,.7,.95],[1.32,.54,2.69,1.5,.85]]){
+    const side=abs(x-c)+.3*(farNoise(x*2.7+c,y*2.3)-.5),up=y-head;
+    if(up>0)s=max(s,k*smooth(half+.32+.3*up,half-.25+.12*up,side)*exp(-up*.62)*(.65+.6*farNoise(x*5.3,y*.9)));
+    else if(y>foot)s=max(s,.75*k*smooth(half+.4,half,side)*smooth(foot-.2,head,y));
+  }
+  return clamp(s);
+}
 function burntGable(){
   const cinder=tint(0x352a23),charcoal=tint(0x251e1a);
   const iron=tint(0x4a3d34),pewter=tint(0x9c9285),bronze=tint(0x916744);
@@ -919,7 +931,7 @@ function burntGable(){
   const hole=(x,y)=>(hypot((x+1.86)/.42,(y-4.36)/.21)-1)*.21;
   const right=y=>mix(.7,-.74,smooth(4.25,5.25,y))+.5*(farNoise(y*2.6,6.6)-.5);
   burntBoards((x,y,d)=>p(x,y,-.098-d),y=>-3.4+(y-sill)*1.083,.72,sill+.05,13,
-    (x,y)=>min(right(y)-x,hypot(x+.069,y-5.365)-.7,hole(x,y)),()=>mul(cinder,rnd(.85,1.2)));
+    (x,y)=>min(right(y)-x,hypot(x+.069,y-5.365)-.7,hole(x,y)),()=>mul(cinder,rnd(.85,1.2)),{scorch:ruinScorch});
   // A fragmentary fan of old blue glass. Build each piece from the
   // surviving rim inwards. Missing lobes leave open air above the door.
   const wheel=(r,a,depth=-.138)=>p(-.069+cos(a)*r,5.365+sin(a)*r,depth);
@@ -1239,7 +1251,6 @@ function ruinFoot(){
   // Frozen snow: on the window's sill, the footing's top course, the cheeks of the steps.
   const out=[0,0,-1];
   ledgeSnow([.74,1.546,-5.785],[1.9,1.546,-5.785],.1,.05,out);
-  ledgeSnow([-3.44,3.605,-5.62],[-1.2,3.605,-5.62],.09,.04,out);
   for(const [x,z0,z1] of [[-3.15,-6.28,-5.74],[-1.45,-6.2,-5.74]])ledgeSnow([x,.95,z0],[x,.95,z1],.17,.03,x<-2?X:[-1,0,0]);
 }
 
@@ -1337,7 +1348,7 @@ function ruin(){
   });
   box(-2.3,3.11,-5.62,1.5,.06,.1,charred(.8),CHAR);
   aside(farSeed('ruin/north'),()=>burntBoards((x,y,d)=>[x,y,-5.738-d],-3.44,3.44,.705,14,north,wood,
-    {holes:[[-2.96,-1.64,.6,3.16],[.78,1.86,1.49,2.69]]}));
+    {holes:[[-2.96,-1.64,.6,3.16],[.78,1.86,1.49,2.69]],scorch:ruinScorch}));
   // A burned-out sash. Fragments remain bedded in the lower and side
   // rebates, with one leaded diamond still hanging from the lintel.
   aside(3294,()=>{
