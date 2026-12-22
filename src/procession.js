@@ -175,20 +175,26 @@ function windHarp(ground,base,light){
   // outline and the string lengths use the same function.
   const chord=t=>[1.97*t-.985,2.33+.322*cos(t*TAU+.416)+.234*t,0];
   const soundBoard=t=>[1.902*t-.951,.749+.286*(2*t-1)**2,0];
-  for(let j=0;j<24;j++){
-    const a=chord(j/24),b=chord((j+1)/24);
-    tube(a,b,.091,.091,copper,BRASS,8);
-    tube(at(a,Z,.082),at(b,Z,.082),.022,.022,gold,BRASS,5);
-    if(j===8)continue;
-    const p=soundBoard(j/24),q=soundBoard((j+1)/24);
-    beam(p,q,.154,.216,ebony,WOOD);
-    tube(at(p,Z,.108),at(q,Z,.108),.014,.014,gold,BRASS,5);
+  const run=(fn,n,z,a=0,b=1)=>Array.from({length:n+1},(_,i)=>at(fn(mix(a,b,i/n)),Z,z));
+  farSweep(run(chord,24,0),Array(25).fill(.091),8,copper,BRASS);
+  farSweep(run(chord,24,.082),Array(25).fill(.02),5,gold,BRASS);
+  // The sound board is one bent plank each side of the split, which has torn it to a point.
+  for(const [a,b] of [[0,8/24],[9/24,1]]){
+    const n=Math.round((b-a)*24),line=run(soundBoard,n,0,a,b),rows=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([u,v])=>line.map((q,i)=>{
+      const d=norm(sub(line[min(n,i+1)],line[max(0,i-1)])),torn=b<1&&i===n||a>0&&!i;
+      return add(q,[-d[1]*.077*u+(torn?.03*u*(a>0?1:-1):0),d[0]*.077*u,.108*v]);
+    }));
+    for(let k=0;k<4;k++)weatheredSkin([rows[k],rows[(k+1)%4]],(j,i)=>mul(ebony,.8+.5*farNoise(i*.6,k*4)),WOOD);
+    for(const e of [0,n]){const [A,B,C,D]=rows.map(r=>r[e]);face(A,B,C,D,mul(norm(sub(line[min(n,e+1)],line[max(0,e-1)])),e?1:-1),mul(ebony,1.5),END_GRAIN,.15,.21)}
+    farSweep(run(soundBoard,n,.108,a,b),Array(n+1).fill(.013),5,gold,BRASS);
   }
   for(const s of [-1,1]){
     const x=1.043*s;
     const y=chord(s<0?0:1)[1];
-    lathe([x,0,0],[[.193,.451],[.172,.578],[.111,.642],[.147,.667],[.105,.849],
-      [.076,y-.29],[.121,y-.181],[.159,y-.079],[.091,y+.058],[0,y+.329]],9,iron);
+    lathe([x,0,0],[[.193,.451],[.172,.578],[.111,.642],[.147,.667],[.105,.849]],12,iron);
+    lathe([x,0,0],[[.084,y-.29],[.121,y-.181],[.159,y-.079],[.091,y+.058],[0,y+.329]],12,iron);
+    // A fluted shaft: the light breaks along it instead of sliding down one smooth side.
+    weatheredTurn([x,0,0],[[.105,.845,.16],[.08,y-.286,.16]],36,(j,i)=>mul(iron,i%4<2?1.1:.7),IRON,{lobes:9});
     for(const h of [.612,.758,y-.197]){
       lathe([x,h,0],[[.096,0],[.147,.007],[.147,.03],[.102,.045]],9,gold,BRASS);
       skip(2);
@@ -260,6 +266,15 @@ function windHarp(ground,base,light){
     }
     wire(arc,.019,gold,BRASS,6);
   }
+  // Snow along the crest of the upper chord and over the plinth.
+  const P=[],D=[];
+  for(let i=0;i<=24;i++){
+    const c=chord(i/24),d=norm(sub(chord((i+1)/24),chord((i-1)/24))),level=smooth(.3,.8,abs(d[0]))*min(1,i*.5,(24-i)*.5),h=.045*level*(.3+1.1*farNoise(i*.55,3.7)),up=[-d[1],d[0],0];
+    P.push([-.95,-.45,.45,.95].map((a,j)=>at(at(c,up,.091*cos(a)+[-.012,h,h,-.012][j]),Z,.091*sin(a))));D.push([-.012,h,h,-.012]);
+  }
+  villageSheet(P,D);
+  villageSnowOn([-1.18,.471,.4],[1.18,.471,.4],[1.18,.471,-.4],[-1.18,.471,-.4],.05,{lip:.02,bare:.38});
+  villageSnowOn([-1.3,.373,.55],[1.3,.373,.55],[1.3,.373,.41],[-1.3,.373,.41],.045,{lip:.025,seat:true,step:.26});
   light(0,1.626,.248,[.172,.48,.601],3.72);
 }
 
@@ -435,14 +450,20 @@ function burialPlot({frame,name,sources},ground){
     const width=w*.86;
     for(const s of [-1,1])curb([s*width,.246],[s*width,1.263]);
     curb([-width,1.263],[width,1.263]);
-    const soil=ground(x,z+.8);
-    lump([x,soil-.039,z+.8],[width-.044,.143,.432],tint(0x44352e),SOIL,8,4,.1);
-    for(let i=0;i<3;i++){
-      const a=x+rnd(-.17,.17),b=z+1.224+rnd(.12,.22);
-      const root=[a,ground(a,b)-.034,b],seed=add(root,[rnd(-.095,.095),rnd(.193,.403),.025]);
-      tube(root,seed,.008,.003,tint(0x826451),BARK,4);
-      lump(seed,[.026,.049,.029],i?gold:pale,ROCK,5,3,.07);
+    // The grave has sunk and drifted over. What seeded on it in summer stands dead at its foot.
+    groundDrift(x-.03,z+.74,width*1.1,.6,.13,0,ground);
+    for(let i=0;i<4;i++){
+      const a=x+rnd(-.3,.3)*w,b=z+1.13+rnd(-.05,.06),root=[a,ground(a,b)-.03,b],top=add(root,[rnd(-.09,.09),rnd(.2,.42),rnd(-.05,.08)]);
+      farTwig(root,top,.009,tint(0x826451));
+      for(let k=0;k<3;k++){const o=lerp(root,top,.55+.2*k);farTwig(o,add(o,[rnd(-.07,.07),rnd(.03,.1),rnd(-.05,.05)]),.013,k?pale:gold,.6)}
     }
+    // Snow over the crown of the stone, back from its face.
+    const P=[],D=[],span=outline.length>8?[.2,.8]:[.3,.7];
+    for(let i=0;i<=7;i++){
+      const t=mix(span[0],span[1],i/7),e=(outline.length-1)*t,k=min(outline.length-2,floor(e)),q=lerp(outer[k],outer[k+1],e-k),deep=.05*sin(PI*i/7)*(.6+.8*farNoise(i*.8+x,z)),up=norm([q[0]*.7,q[1]-h+w*.4,0]);
+      P.push([-.2,-.12,.1,.2].map((d,j)=>at(p(q[0],q[1],d),up,[-.012,deep,deep*.8,-.012][j])));D.push([-.012,deep,deep*.8,-.012]);
+    }
+    villageSheet(P,D);
   }
   marker(0,-.372,0);
   marker(-1.562,-.071,-1);
