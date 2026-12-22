@@ -2081,7 +2081,7 @@ function farMereAxe(p,h){
   farMereSkin([[0,0,0,0].map(()=>at(c,f,-.0555)),...S.map(([d,w,t])=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>at(at(at(c,f,d),h,a*w-(d>.1?.012:0)),s,b*t)))],
     i=>i===3?tint(0x5b5a57):T.iron,IRON);
   const helve=[-.045,.12,.34,.56,.66].map((l,i)=>at(at(c,h,l),f,[0,.004,-.012,.004,.022][i]));
-  farMereLimb(helve,[.015,.015,.014,.016,.019],T.wood,6,1);
+  wire(helve,.0155,mul(T.wood,1.35),WOOD,7);
 }
 // A net hung from a to b on a head rope, sagging, its slack diamond mesh gathered into folds
 // that hang down about depth metres.
