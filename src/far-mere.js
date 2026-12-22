@@ -247,6 +247,81 @@ function farMereSlab(a,b,ya0,yb0,ya1,yb1,n,th,col,m=WOOD){
   face(A0,A1,C1,C0,mul(side,-1),mul(col,.83),m,h,th,s,t+.5);
   face(B0,B1,D1,D0,side,mul(col,.83),m,h,th,s,t+.7);
 }
+// A limb of a tree as one unbroken skin: a smooth curve through points, radii[i] thick at
+// each, cut into steps between them. lobes flutes a trunk into ribs that wind round it.
+// Returns the curve, so that whatever hangs from it can be tied to the wood itself.
+function farMereLimb(points,radii,col,K,steps=2,lobes=0){
+  const n=points.length-1,path=[],R=[],turn=rnd(0,TAU);
+  for(let i=0;i<n;i++){
+    const p0=points[max(0,i-1)],p1=points[i],p2=points[i+1],p3=points[min(n,i+2)];
+    for(let s=i?1:0;s<=steps;s++){
+      const t=s/steps,t2=t*t,t3=t2*t;
+      path.push([0,1,2].map(k=>.5*(2*p1[k]+(p2[k]-p0[k])*t+(2*p0[k]-5*p1[k]+4*p2[k]-p3[k])*t2+(3*p1[k]-p0[k]-3*p2[k]+p3[k])*t3)));
+      R.push(mix(radii[i],radii[i+1],t));
+    }
+  }
+  const girth=TAU*radii[0];
+  let u=null,prev=null,l=turn;
+  for(let j=0;j<path.length;j++){
+    const d=norm(sub(path[min(j+1,path.length-1)],path[max(j-1,0)]));
+    u=norm(u?at(u,d,-dot(u,d)):cross(d,abs(d[1])<.9?Y:X));
+    const v=cross(d,u),ring=[];
+    if(j)l+=hypot(...sub(path[j],path[j-1]));
+    for(let i=0;i<=K;i++){
+      const a=(i%K)*TAU/K,r=R[j]*(1+(lobes?.13*sin(lobes*a+l*.9+turn)+.07*sin(2*a-l*1.7):.09*sin(3*a+l*5+turn)));
+      const n=add(mul(u,cos(a)),mul(v,sin(a)));
+      ring.push([at(path[j],n,r),n,l,girth*i/K]);
+    }
+    if(prev)for(let i=0;i<K;i++){
+      const A=prev[i],B=prev[i+1],C=ring[i+1],D=ring[i];
+      for(const [p,n,s,t] of R[j]>.0005?[A,D,C,A,C,B]:[A,D,B])V(p,n,s,t,col,BARK);
+    }
+    prev=ring;
+  }
+  return path;
+}
+// A stone: a block with its corners struck off by cuts flat breaks, half sunk round c. size is
+// its half width, half height and half depth; soft (0..1) wears the edges round. The faces
+// it lies on are left out unless under asks for them.
+function farMereRock(c,size,turn,col,cuts=11,soft=.28,under=false){
+  const B=[-1,1],ct=cos(turn),st=sin(turn),rim=lerp(col,tint(0xa7b0b4),.14);
+  let faces=[];
+  for(let a=0;a<3;a++)for(const s of B){
+    const e=(p,q)=>{const v=[0,0,0];v[a]=s;v[(a+1)%3]=p*s;v[(a+2)%3]=q;return v};
+    faces.push([e(-1,-1),e(1,-1),e(1,1),e(-1,1)]);
+  }
+  for(let i=0;i<cuts;i++){
+    const n=norm(i?[rnd(-1,1),rnd(-.35,.95),rnd(-1,1)]:[rnd(-.35,.35),1,rnd(-.35,.35)]),h=i?rnd(.74,1.04):rnd(.68,.95),cap=[];
+    faces=faces.map(f=>{
+      const out=[];
+      f.forEach((p,k)=>{
+        const q=f[(k+1)%f.length],dp=dot(p,n)-h,dq=dot(q,n)-h;
+        if(dp<=0)out.push(p);
+        if((dp<0)!==(dq<0)&&abs(dp-dq)>1e-9){const m=lerp(p,q,dp/(dp-dq));out.push(m);cap.push(m)}
+      });
+      return out;
+    }).filter(f=>f.length>2);
+    if(cap.length<6)continue;
+    const mid=mul(cap.reduce(add),1/cap.length),u=norm(cross(n,abs(n[1])<.9?Y:X)),v=cross(n,u);
+    faces.push(cap.map(p=>[atan2(dot(sub(p,mid),v),dot(sub(p,mid),u)),p]).sort((p,q)=>p[0]-q[0]).map(p=>p[1]));
+  }
+  for(const f of faces){
+    const P=f.map(([x,y,z])=>[c[0]+x*size[0]*ct-z*size[2]*st,c[1]+y*size[1],c[2]+x*size[0]*st+z*size[2]*ct]).filter((p,k,all)=>hypot(...sub(p,all[(k+1)%all.length]))>.004);
+    if(P.length<3)continue;
+    const mid=mul(P.reduce(add),1/P.length);
+    let n=[0,0,0];
+    P.forEach((p,k)=>{n=add(n,cross(sub(p,mid),sub(P[(k+1)%P.length],mid)))});
+    n=norm(n);
+    if(dot(n,sub(mid,c))<0){n=mul(n,-1);P.reverse()}
+    if(!under&&n[1]<-.45)continue;
+    const worn=p=>norm(lerp(n,norm([(p[0]-c[0])/size[0],(p[1]-c[1])/size[1],(p[2]-c[2])/size[2]]),soft));
+    P.forEach((p,k)=>{
+      const q=P[(k+1)%P.length];
+      if(hypot(...cross(sub(p,mid),sub(q,mid)))<1e-6)return;
+      for(const v of [mid,p,q])V(v,worn(v),v[0]+v[1]*.3,v[2]+v[1]*.75,v===mid?col:rim,ROCK);
+    });
+  }
+}
 // A loop of rope or wire round (x, y, z), lying flat.
 function farMereRing(c,r,thick,col,m,k=10,tilt=[0,0]){
   const pts=[];
@@ -319,19 +394,21 @@ function farMereBuild(){
   farMereJetty();
   farMereBoathouse();
   farMereBoats();
-  farMereIsle();
-  farMereStones();
+  aside(farSeed('mere/stones'),farMereStones);
   farMereIce();
-  farMereShoreLife();
-  farMereRelics();
+  aside(farSeed('mere/isle'),farMereIsle);
+  aside(farSeed('mere/shore'),farMereShoreLife);
+  aside(farSeed('mere/relics'),farMereRelics);
   aside(farSeed('mere/drowned'),farMereChapel);
   aside(farSeed('mere/bell'),farMereBell);
   aside(farSeed('mere/fishery'),farMereFishery);
   aside(farSeed('mere/banks'),()=>{
     farMereShale();
+    const willow=farMereWillowKit();
     for(const [x,z,turn,h] of [[-64.4,-90,.933*PI,3.7],[-83,-111.8,1.721,3.381],
       [-125.9,-92,-.254,4.26],[-79.6,-66.18,-1.431,3.163]]){
-      farMereWillow(x,z,turn,h);
+      farPlace(willow,x,z,{turn,scale:h});
+      farPillar(x,z,.107*h,farGround(x,z)-1,farGround(x,z)+.8*h);
     }
   });
   farMereFloors();
@@ -523,78 +600,106 @@ function farMereFishery(){
 }
 
 // Two aisles of a flooded chapel run toward the jetty. Only the
-// transverse arch survives above the water. Its piers stand entirely
-// in the deep channel, clear of the ice and the way onto the island.
+// transverse arch survives above the water, with a piece of the wall
+// behind it and the stumps of the nave. All of it stands in the deep
+// channel, clear of the ice and the way onto the island.
 function farMereChapel(){
-  const T=farMereTone,L=farMere.level,stone=tint(0x706c67),pale=tint(0xa39e94);
-  const gold=tint(0xb59162),green=tint(0x4d5b54),black=tint(0x312f31);
+  const T=farMereTone,L=farMere.level,stone=tint(0x64605a),pale=tint(0x7b776e);
+  const gold=tint(0xb59162),green=tint(0x37433e);
   const a=-.498,u=dir(a),n=dir(a+PI/2),base=[-104.25,L,-97.8];
   const Q=(x,y,z=0)=>at(at(at(base,u,x),n,z),Y,y);
-  const bar=(x,y,z,w,h,d,c)=>block(Q(x,y,z),mul(u,w),mul(Y,h),mul(n,d),c,SLATE);
+  const bar=(x,y,z,w,h,d,c)=>block(Q(x,y,z),mul(u,w),mul(Y,h),mul(n,d),c,ROCK);
   const foot=(x,z)=>{
     const [px,,pz]=Q(x,0,z);
     return min(-.15,farGround(px,pz)-L-.34);
   };
   const span=2.04,spring=3.16,apex=spring+sqrt(3)*span;
-  // Short broken courses rising behind and in front of the crossing.
-  // A tapered masonry plinth emerges from the dark water at each foot.
-  const pier=(x,z,top,complete)=>{
-    const bottom=foot(x,z),p=Q(x,0,z),r=.502;
-    farPillar(p[0],p[2],.541,L+bottom,L+top+.133);
-    tube(Q(x,bottom,z),Q(x,.195,z),.634,.562,mul(black,1.06),SLATE,8,true,a+PI/8);
-    const count=Math.ceil((top-.193)/.344);
-    for(let i=0;i<count;i++){
-      const y=mix(.185,top,i/count),h=mix(.185,top,(i+1)/count);
-      const tone=lerp(green,stone,smooth(0,.975,y));
-      const radius=i===count-1&&!complete?.37:r;
-      tube(Q(x,y,z),Q(x,h,z),r,radius,mul(tone,rnd(.65,1.14)),SLATE,8,false,a+PI/8);
-    }
-    bar(x,.282,z,1.052,.112,1.052,green);
-    if(!complete){
-      // An uneven cap of mortar with a few small pieces still bonded.
-      tube(Q(x,top-.065,z),Q(x,top+.035,z),.411,.376,T.stone,SLATE,8,true,a+PI/8);
-      const dx=rnd(-.171,.175);
-      bar(x+dx,top+.09,z-.057,.35,.137,.461,mul(stone,.86));
-      lump(Q(x+dx,top+.154,z),[.182,.059,.193],pale,PLASTER,6,2,.14);
-      return;
-    }
-    for(const side of [-1,1]){
-      const f=z+side*.425;
-      for(const dx of [-.169,.169]){
-        tube(Q(x+dx,.293,f),Q(x+dx,top-.137,f),.104,.083,pale,SLATE,6);
-        tube(Q(x+dx,top-.31,f),Q(x+dx,top-.14,f),.099,.157,stone,SLATE,6);
-      }
-      const P=(dx,y)=>Q(x+dx,y,f+side*.047);
-      // A blind lancet cut into the wet face of the pier.
-      face(P(-.111,.524),P(.111,.524),P(.111,2.41),P(-.111,2.41),mul(n,side),black,SLATE,.222,1.886);
-      face(P(-.111,2.41),P(.111,2.41),P(.074,2.508),P(-.074,2.508),mul(n,side),black,SLATE,.222,.098);
-      for(const p of [P(-.074,2.508),P(.074,2.508),P(0,2.621)])V(p,mul(n,side),dot(p,u),p[1],black,SLATE);
-      aside(seed,()=>{
-        bar(x,.509,f+side*.042,.328,.057,.104,pale);
-        tube(P(0,2.612),at(P(0,2.612),n,side*.065),.049,.037,gold,BRASS,6,true);
-      });
-      for(const way of [-1,1]){
-        wire([P(.14*way,2.23),P(.089*way,2.497),P(0,2.637)],.035,stone,SLATE,5);
-      }
-    }
-    bar(x,top-.151,z,1.08,.177,1.171,stone);
-    bar(x,top-.034,z,1.147,.085,1.226,pale);
-    for(let j=0;j<7;j++){
-      const b=Q(x+rnd(-.521,.525),top-.068,z+(j%2?-.594:.594));
-      tube(b,at(b,Y,-rnd(.128,.566)),rnd(.016,.045),0,tint(0x9cbbcc),ICE,4);
+  // Weed and wet darken the stone up to where the lake once stood.
+  const wet=(y,c)=>mul(lerp(green,c,smooth(.1,.95,y)),mix(.5,1,smooth(0,.7,y)));
+  // An eight-sided drum from height y0 to y1, its arrises struck off top and bottom so that
+  // every joint is a shadow. The top is closed where nothing stands on it.
+  const drum=(x,z,y0,y1,r,c,cap=false,turn=0)=>{
+    const e=.022,at8=(i,rr,y)=>{const t=turn+(i+.5)*PI/4;return Q(x+cos(t)*rr,y,z+sin(t)*rr)};
+    for(let i=0;i<8;i++){
+      const t=turn+(i+1)*PI/4,m=add(mul(u,cos(t)),mul(n,sin(t))),w=r*.765;
+      for(const [ra,ya,rb,yb,tilt,k] of [[r-e,y0,r,y0+e,-.8,.55],[r,y0+e,r,y1-e,0,1],[r,y1-e,r-e,y1,.8,1.05]])
+        face(at8(i,ra,ya),at8(i+1,ra,ya),at8(i+1,rb,yb),at8(i,rb,yb),norm(at(m,Y,tilt)),mul(c,k),ROCK,w,yb-ya,i*w+x,ya+z);
+      if(cap)for(const p of [Q(x,y1,z),at8(i+1,r-e,y1),at8(i,r-e,y1)])V(p,Y,dot(p,u),dot(p,n),c,ROCK);
     }
   };
+  // Struck stones in a heap: where masonry has broken away, or gone down into the lake.
+  const rubble=(x,y,z,w,h,d,c)=>farMereRock(Q(x,y,z),[w,h,d],a+rnd(-.5,.5),mul(c,rnd(.7,1.1)),8,.12);
+  const collar=(x,z,r)=>{
+    const p=Q(x,.03,z),t=rnd(0,TAU);
+    farMereFloe(p,Array.from({length:10},(_,j)=>{const b=t+(j+rnd(-.3,.3))*TAU/10,q=r*rnd(.92,1.45);return [cos(b)*q,sin(b)*q]}),X,Z,Y,.06,tint(0x2b3843),tint(0x9db4c0));
+  };
+  // A pier of drums on a stepped plinth awash at the foot, with slender shafts bound to its
+  // two faces. A complete one carries the arch; a broken one ends in torn courses.
+  const pier=(x,z,top,complete)=>{
+    const bottom=foot(x,z),p=Q(x,0,z);
+    farPillar(p[0],p[2],.541,L+bottom,L+top+.133);
+    drum(x,z,bottom,.13,.66,wet(0,stone),true);
+    drum(x,z,.1,.33,.545,wet(.2,stone),true);
+    collar(x,z,.72);
+    const count=max(1,Math.round((top-.33)/.31));
+    for(let i=0;i<count;i++){
+      const y=mix(.33,top,i/count),h=mix(.33,top,(i+1)/count),off=complete?.006:.022;
+      drum(x+rnd(-off,off),z+rnd(-off,off),y,h,.43+rnd(-.008,.008),mul(wet(y,stone),rnd(.8,1.14)),!complete&&i===count-1);
+    }
+    for(const side of [-1,1])for(const dx of [-.19,.19]){
+      const f=z+side*.415,h=complete?top-.3:top*rnd(.35,1.02);
+      drum(x+dx,f,.3,.43,.135,wet(.3,pale),true);
+      if(h<.6)continue;
+      tube(Q(x+dx,.42,f),Q(x+dx,h,f),.082,.08,mul(pale,.9),ROCK,7,!complete);
+      if(h>2)tube(Q(x+dx,1.74,f),Q(x+dx,1.81,f),.1,.1,pale,ROCK,7,true);
+    }
+    if(!complete){
+      const k=top>1?4:3;
+      for(let i=0;i<k;i++){
+        const t=i*TAU/k+rnd(-.4,.4),h=rnd(.07,.21);
+        rubble(x+cos(t)*.17,top+h*.55,z+sin(t)*.17,rnd(.18,.28),h,rnd(.15,.24),stone);
+      }
+      return;
+    }
+    // The capital swells in three rolls to its square abacus.
+    drum(x,z,top-.36,top-.29,.5,pale,true);
+    drum(x,z,top-.29,top-.2,.475,stone);
+    drum(x,z,top-.2,top-.11,.545,pale,true);
+    bar(x,top-.07,z,1.12,.1,1.16,stone);
+    bar(x,top+.005,z,1.2,.07,1.25,pale);
+    for(let j=0;j<9;j++){
+      const b=Q(x+rnd(-.56,.56),top-.028,z+(j%2?-.6:.6));
+      tube(b,at(b,Y,-rnd(.1,.5)),rnd(.012,.03),0,T.ice,ICE,4);
+    }
+  };
+  // A length of coursed wall along the aisle from z0 to z1: rise(t) is how high it still
+  // stands at t, gap(t, y) whether an opening has been left there.
+  const wall=(x,z0,z1,rise,gap=()=>false)=>{
+    const l=abs(z1-z0),way=Math.sign(z1-z0),low=min(foot(x,z0),foot(x,(z0+z1)/2),foot(x,z1)),h=.31;
+    bar(x,(low+.1)/2,(z0+z1)/2,.62,.1-low,l,wet(0,stone));
+    for(let j=0;j<12;j++){
+      const y=.1+j*h;
+      for(let s=-(j%2)*.29;s<l-.05;s+=.58){
+        const s0=max(0,s),s1=min(l,s+.58),t=(s0+s1)/2/l,top=rise(t);
+        if(s1-s0<.12||y+h*.5>top||gap(t,y+h*.5))continue;
+        const c=mul(wet(y,stone),rnd(.72,1.16)),z=z0+way*(s0+s1)/2;
+        if(y+h*1.5>top)rubble(x+rnd(-.03,.03),y+h*.42,z,.23,h*rnd(.5,.72),(s1-s0)*.52,mul(c,1.1));
+        else block(Q(x+rnd(-.014,.014),y+h/2,z),mul(u,.44+rnd(-.02,.02)),mul(Y,h-.012),mul(n,s1-s0-.014),c,ROCK);
+      }
+    }
+  };
+  const X1=span+.359;
   for(const side of [-1,1]){
-    const x=side*(span+.359);
+    const x=side*X1;
     pier(x,0,spring,true);
-    pier(x,-3.81,side<0?.587:1.298,false);
-    pier(x,4.135,side<0?1.475:.48,false);
-    pier(x,8.26,side<0?.697:.883,false);
+    pier(x,-3.81,side<0?.75:2.55,false);
+    pier(x,4.135,side<0?1.3:.62,false);
+    pier(x,8.26,side<0?.8:1.05,false);
     // A fallen lintel is still caught between two shattered piers.
     if(side<0){
-      const q=Q(x+.257,1.309,4.26),r=Q(x+.275,-.411,7.74);
-      beam(q,r,.371,.428,T.stone,SLATE);
-      beam(at(q,u,.194),at(r,u,.194),.092,.106,pale,SLATE);
+      const q=Q(x+.257,1.43,4.4),r=Q(x+.275,-.411,7.74);
+      beam(q,r,.371,.428,mul(stone,.9),ROCK);
+      beam(at(q,u,.194),at(r,u,.194),.092,.106,pale,ROCK);
     }
 
     // The intrados and extrados of a pointed arch end at different
@@ -603,41 +708,79 @@ function farMereChapel(){
       const r=span*2+d,angle=t*Math.acos(span/r);
       return Q(side*(r*cos(angle)-span),spring+r*sin(angle),z);
     };
-    for(let i=0;i<13;i++){
-      const lo=i/13,hi=(i+1)/13,depth=.324;
-      const c=mul(stone,rnd(.69,1.14)),v=mul(c,.694);
-      const inner=arc(lo,0,-depth),upper=arc(lo,.524,-depth);
-      const inner1=arc(hi,0,-depth),upper1=arc(hi,.524,-depth);
-      const rise=p=>at(p,n,depth*2);
-      for(const dir of [-1,1]){
-        const z=dir*depth;
-        face(arc(lo,0,z),arc(hi,0,z),arc(hi,.524,z),arc(lo,.524,z),mul(n,dir),c,SLATE,.36,.524);
-        tube(arc(lo,.013,z),arc(hi,.013,z),.066,.066,pale,SLATE,5);
-        tube(arc(lo,.439,z),arc(hi,.439,z),.087,.087,stone,SLATE,5);
+    // Eleven cut stones a side, each a little proud or shy of the next, with an open joint
+    // between them and a roll of moulding on every edge.
+    for(let i=0;i<11;i++){
+      const lo=i/11+(i?.0035:0),hi=(i+1)/11-(i<10?.0035:0),depth=.324+rnd(-.014,.014),out=.524+rnd(-.018,.018);
+      const c=mul(stone,rnd(.68,1.16)),steps=2;
+      for(let k=0;k<steps;k++){
+        const t0=mix(lo,hi,k/steps),t1=mix(lo,hi,(k+1)/steps);
+        for(const d of [-1,1])face(arc(t0,.06,d*depth),arc(t1,.06,d*depth),arc(t1,out,d*depth),arc(t0,out,d*depth),mul(n,d),c,ROCK,.18,.46,i*.36+k*.18,0);
+        for(const [d,up,tone] of [[.0,-1,mul(c,.7)],[out,1,lerp(c,pale,.5)]]){
+          const p=arc(t0,d,-depth),q=arc(t1,d,-depth);
+          let m=norm(cross(sub(q,p),n));
+          if(m[1]*up<0)m=mul(m,-1);
+          face(p,q,arc(t1,d,depth),arc(t0,d,depth),m,tone,ROCK,hypot(...sub(p,q)),depth*2,i*.36,0);
+        }
       }
-      const edge=(p,q,up,tone)=>{
-        let normal=norm(cross(sub(q,p),n));
-        if(normal[1]*up<0)normal=mul(normal,-1);
-        face(p,q,rise(q),rise(p),normal,tone,SLATE,hypot(...sub(p,q)),depth*2);
-      };
-      edge(inner,inner1,-1,v);
-      edge(upper,upper1,1,lerp(c,pale,rnd(.25,.69)));
+      for(const [t,s] of [[lo,-1],[hi,1]]){
+        const m=norm(sub(arc(t+s*.01,.2,0),arc(t,.2,0)));
+        face(arc(t,0,-depth),arc(t,out,-depth),arc(t,out,depth),arc(t,0,depth),m,mul(c,.4),ROCK,out,depth*2);
+      }
+      for(const d of [-1,1]){
+        tube(arc(lo,.02,d*(depth-.015)),arc(hi,.02,d*(depth-.015)),.062,.062,pale,ROCK,6);
+        tube(arc(lo,.17,d*(depth-.005)),arc(hi,.17,d*(depth-.005)),.034,.034,mul(stone,.8),ROCK,5);
+        tube(arc(lo,.44,d*depth),arc(hi,.44,d*depth),.078,.078,mul(pale,.9),ROCK,6);
+      }
+      // Crockets climb the back of it.
+      if(i>1&&i<10&&i%2===0&&!(side>0&&i===4)){
+        const p=arc((lo+hi)/2,out-.01,0),m=norm(sub(arc((lo+hi)/2,1,0),p)),tip=at(at(p,m,.17),Y,.05);
+        tube(p,tip,.075,.03,stone,ROCK,5);
+        lump(at(tip,Y,.02),[.075,.055,.085],pale,ROCK,6,4,.12);
+      }
     }
     // A broken pinnacle on one side. The intact one still carries
     // three projecting courses, each throwing a sharp little shadow.
     const x0=side*(span+.456),h=side<0?1.536:.488;
-    bar(x0,spring+h*.5,0,.584,h,.579,stone);
-    bar(x0,spring+h,0,.769,.116,.784,mul(stone,1.09));
+    bar(x0,spring+h*.5,0,.56,h,.56,stone);
+    for(const d of [-1,1])bar(x0,spring+h*.5,d*.285,.26,h*.8,.035,mul(stone,.45));
+    bar(x0,spring+h,0,.72,.1,.74,pale);
     if(side<0){
-      lathe(Q(x0,spring+h+.049),[[.461,0],[.344,.079],[.298,.393],[.363,.459],
-        [.097,1.411],[.168,1.554],[0,1.939]],6,pale,SLATE);
-      for(const way of [-1,1]){
-        const p=Q(x0,spring+h+.058,way*.324);
-        tube(p,at(p,Y,.655),.146,0,stone,SLATE,5,true);
+      const cap=spring+h+.05;
+      for(const d of [-1,1])for(const e of [-1,1])tube(Q(x0+e*.27,cap,d*.27),Q(x0+e*.27,cap+.52,d*.27),.075,0,stone,ROCK,4,true,PI/4);
+      drum(x0,0,cap,cap+.34,.26,stone);
+      drum(x0,0,cap+.34,cap+.42,.31,pale,true);
+      tube(Q(x0,cap+.42,0),Q(x0,cap+2.02,0),.25,.045,stone,ROCK,8,false,a+PI/8);
+      for(let i=0;i<12;i++){
+        const y=.62+floor(i/4)*.4,r=mix(.25,.045,(y-.42)/1.6),t=i*PI/2,p=Q(x0+cos(t)*r*.8,cap+y,sin(t)*r*.8);
+        tube(p,at(at(p,add(mul(u,cos(t)),mul(n,sin(t))),.095),Y,.07),.045,.02,pale,ROCK,4,true);
       }
+      drum(x0,0,cap+1.98,cap+2.05,.095,pale,true);
+      lump(Q(x0,cap+2.15,0),[.075,.12,.075],pale,ROCK,7,5,.08);
     } else {
-      tube(Q(x0,spring+h,0),Q(x0+.131,spring+h+.511,.065),.364,.157,stone,SLATE,5,true);
+      for(let i=0;i<4;i++)rubble(x0+(i%2-.5)*.24,spring+h+.1+i*.05,(floor(i/2)-.5)*.24,.17,rnd(.1,.24),.17,stone);
     }
+  }
+  // Behind the arch a piece of the south wall still stands, one jamb of its window and the
+  // spring of the tracery over it; the rest steps down into the water.
+  wall(X1,-4.15,-8.5,t=>t<.2?3.55:t<.31?2.9:t<.62?.98:mix(1.65,.3,(t-.62)/.38),(t,y)=>t>.3&&t<.62&&y>1.02);
+  {
+    const z=t=>-4.15-4.35*t,jamb=z(.3),sill=1.03;
+    bar(X1,sill+.03,z(.46),.56,.085,1.5,pale);
+    tube(Q(X1+.16,sill,jamb-.02),Q(X1+.16,2.9,jamb-.02),.055,.055,pale,ROCK,6);
+    tube(Q(X1-.16,sill,jamb-.02),Q(X1-.16,2.9,jamb-.02),.055,.055,pale,ROCK,6);
+    const rib=[0,.2,.42,.62].map(t=>Q(X1,2.75+.92*sin(t*1.4),jamb-.02-1.35*(1-cos(t*1.5))));
+    for(let i=1;i<4;i++)beam(rib[i-1],at(rib[i],sub(rib[i],rib[i-1]),.04),.17,.3-.03*i,mul(stone,rnd(.8,1.1)),ROCK);
+    beam(Q(X1,sill+.05,z(.46)),Q(X1,sill+.72,z(.46)),.13,.1,pale,ROCK);
+    rubble(X1,sill+.76,z(.46),.06,.1,.07,pale);
+  }
+  // Low remains of the arcade on the other side, and of the nave toward the jetty.
+  wall(-X1,-.65,-3.3,t=>mix(1.25,.5,abs(t-.15)*1.2));
+  wall(X1,4.75,7.7,t=>.42+.34*(t>.72)+.2*(t<.16));
+  // Stones that went down with the roof, their backs above the water.
+  for(const [x,z,w,h,d] of [[.4,-2.9,.46,.3,.34],[1.15,-3.5,.33,.24,.3],[-.8,5.7,.55,.32,.36],[-1.35,6.5,.3,.26,.42],
+    [3.35,2.1,.42,.26,.3],[3.5,6.1,.36,.22,.5],[-3.4,1.7,.5,.33,.36],[.2,9.4,.4,.24,.3],[1.05,9.9,.24,.2,.28],[3.3,-6.6,.5,.3,.36]]){
+    rubble(x,.05,z,w,h,d,wet(.35,stone));
   }
   // The rose has lost most of its glass. The remaining wine-coloured
   // panes are solid triangles in the leading, with no transparent layer.
@@ -647,14 +790,14 @@ function farMereChapel(){
     const arc=Array.from({length:k+1},(_,i)=>on(i*TAU/k,radius));
     wire(arc,size,tone,m,6);
   };
-  rim(r,.118,stone,SLATE,32);
+  rim(r,.118,stone,ROCK,32);
   rim(.159,.047,gold,BRASS,12);
   for(let i=0;i<8;i++){
     const t=i*PI/4;
     const heel=on(t,.167),tip=on(t,r),wine=tint(i===3?0x95503e:0x7f2332,.285);
     for(const side of [-1,1]){
       const knee=on(t+.24*side,.611);
-      wire([heel,knee,tip],.054,stone,SLATE,5);
+      wire([heel,knee,tip],.054,stone,ROCK,5);
       if(i===0||i===3||i===6&&side===-1){
         for(const p of side>0?[heel,knee,tip]:[heel,tip,knee])V(p,n,dot(p,u),p[1],wine,LAMP);
       }
@@ -662,17 +805,26 @@ function farMereChapel(){
     tube(on(t,.976,-.16),on(t,.976,.16),.055,.058,gold,BRASS,6,true);
   }
   // Brace the wheel into the arch at the top and the two springers.
-  tube(Q(0,cy+r),Q(0,apex+.145),.101,.121,stone,SLATE,7);
+  tube(Q(0,cy+r),Q(0,apex+.145),.101,.121,stone,ROCK,7);
   for(const side of [-1,1]){
     const spur=Q(side*2.108,spring-.104);
     const knuckle=Q(side*1.51,cy-.657);
-    wire([spur,knuckle,Q(side*.929,cy-.449)],.129,pale,SLATE,6);
+    wire([spur,knuckle,Q(side*.929,cy-.449)],.129,pale,ROCK,6);
     const high=Q(side*.759,cy+.735);
     // The arch crosses this height at x = sqrt(4s² - h²) - s.
     const h=high[1]-L-spring,dx=sqrt(4*span*span-h*h)-span;
-    tube(high,Q(side*(dx+.118),cy+.735),.069,.08,stone,SLATE,6);
+    tube(high,Q(side*(dx+.118),cy+.735),.069,.08,stone,ROCK,6);
   }
-  lathe(Q(0,apex+.453),[[.328,0],[.31,.267],[.138,.53],[.224,.638],[.072,.843],[0,1.319]],7,pale,SLATE);
+  // The finial on the crown: four leaves round a knop, and a spike above it.
+  drum(0,0,apex+.42,apex+.66,.24,stone,true);
+  tube(Q(0,apex+.62,0),Q(0,apex+1.16,0),.15,.07,stone,ROCK,8,false,a+PI/8);
+  drum(0,0,apex+1.1,apex+1.18,.13,pale,true);
+  for(let i=0;i<4;i++){
+    const t=i*PI/2,o=add(mul(u,cos(t)),mul(n,sin(t))),p=at(Q(0,apex+1.18),o,.05);
+    tube(p,at(at(p,o,.17),Y,.12),.06,.035,pale,ROCK,5);
+    lump(at(at(p,o,.185),Y,.135),[.065,.05,.065],pale,ROCK,6,4,.12);
+  }
+  tube(Q(0,apex+1.16,0),Q(0,apex+1.68,0),.06,.012,stone,ROCK,6,true);
   // A single lamp remains hanging in the empty doorway. Emissive
   // glass makes it visible in the reflection without a local light.
   const hook=Q(0,cy-r);
@@ -687,26 +839,9 @@ function farMereChapel(){
 function farMereShale(){
   const line=farMereLine(),T=farMereTone;
   const stones=[tint(0x655f59),tint(0x434042),tint(0x625e56)];
-  const slab=(x,z,u,n,r,width,height)=>{
-    const origin=[x,farGround(x,z)-.035,z];
-    const pt=(a,b,h)=>at(at(at(origin,u,a*r),n,b*width),Y,h*height);
-    const ring=[[-1,-.07],[-.45,-.938],[.64,-.77],[1,.349],[.45,1],[-.85,.72]];
-    const skew=rnd(-.22,.22);
-    const upper=ring.map(([a,b])=>pt(a*.938,b*.796,1+a*skew+b*.246+rnd(-.09,.057)));
-    const toe=ring.map(([a,b])=>pt(a,b,-1.38));
-    const center=pt(0,0,1.041),base=mul(pick(stones),rnd(.82,1.21));
-    const rim=lerp(base,tint(0xc5ced2),rnd(.07,.364));
-    for(let i=0;i<ring.length;i++){
-      const j=(i+1)%ring.length;
-      const a=upper[i],b=upper[j];
-      let normal=norm(cross(sub(b,center),sub(a,center)));
-      if(normal[1]<0)normal=mul(normal,-1);
-      for(const p of [center,b,a])V(p,normal,p[0],p[2],p===center?base:rim,ROCK);
-      const side=norm(cross(sub(b,a),sub(toe[i],a)));
-      face(a,b,toe[j],toe[i],dot(side,sub(a,center))<0?mul(side,-1):side,
-        mul(base,rnd(.56,.86)),ROCK,hypot(...sub(a,b)),height*2);
-    }
-  };
+  // Each lies canted into the bank, along the shore.
+  const slab=(x,z,u,n,r,width,height)=>farMereRock([x,farGround(x,z)+height*rnd(-.1,.35),z],
+    [r,height,width*1.25],atan2(u[2],u[0])+rnd(-.2,.2),mul(pick(stones),rnd(.7,1.05)),9,.2);
   for(let i=0;i<line.length;i+=6){
     const [x,z]=line[i],[a,b]=line[(i+1)%line.length];
     const u=norm([a-x,0,b-z]),n=cross(u,Y);
@@ -727,44 +862,44 @@ function farMereShale(){
   }
 }
 
-// Old pollarded willows, cut down to their knuckles. Bark, crown,
-// split branches and trailing whips all grow from the same joints.
-function farMereWillow(x,z,a,H){
-  const T=farMereTone,ground=farGround(x,z);
-  const base=[x,ground-.264,z],u=dir(a),v=dir(a+PI/2);
-  const arm=(p,f,rise,reach)=>at(at(p,dir(f),reach*H),Y,rise*H);
-  const knot=at(at(base,u,.085*H),Y,.416*H);
-  const crown=at(at(knot,u,H*.142),Y,.38*H);
-  const old=mul(T.bark,1.098),silk=tint(0x897965);
-  tube(base,knot,.128*H,.078*H,T.bark,BARK,8);
-  tube(knot,crown,.081*H,.105*H,old,BARK,8);
-  lump(crown,[H*.133,H*.114,H*.136],old,BARK,8,4,.18);
-  farPillar(x,z,.107*H,ground-1,crown[1]);
-  for(let i=0;i<6;i++){
-    const f=i*PI/3+rnd(-.23,.139);
-    const toe=arm(base,f,0,rnd(.223,.484));
-    toe[1]=farGround(toe[0],toe[2])-.083;
-    tube(lerp(base,knot,.552),toe,.089*H,.015*H,T.bark,BARK,5);
-    const wrist=arm(crown,f,rnd(.21,.49),rnd(.125,.309));
-    const broken=i===2;
-    tube(crown,wrist,H*.055,H*(broken?.038:.022),T.bark,BARK,6,broken);
-    if(broken)continue;
-    const tip=arm(wrist,f,rnd(.03,.261),rnd(.208,.419));
-    tube(wrist,tip,H*.024,H*.01,old,BARK,5);
-    const fork=arm(wrist,f+.51,rnd(.166,.361),rnd(.166,.307));
-    tube(wrist,fork,H*.019,H*.008,old,BARK,4);
-    // The fine twigs silhouette against the water in staggered veils.
-    for(let j=0;j<6;j++){
-      const joint=lerp(wrist,j<4?tip:fork,j<4?1-j*.218:1-(j-4)*.39);
-      const bend=arm(joint,f+rnd(-.52,.52),rnd(-.244,.034),rnd(.087,.203));
-      const end=at(at(bend,Y,-rnd(.175,.618)*H),v,rnd(-.183,.156));
-      const mid=at(lerp(bend,end,.45),u,.038*H);
-      const c=lerp(T.bark,silk,rnd(.17,.83));
-      tube(joint,bend,.027,.017,c,BARK,4);
-      tube(bend,mid,.018,.009,c,BARK,3);
-      tube(mid,end,.011,0,c,BARK,3);
+// Old pollarded willows, cut back to their knuckles year after year. Each knuckle throws a
+// sheaf of long whips that climb, arch over and trail down to the ice. One metre tall here;
+// each is placed at its own height.
+function farMereWillowKit(){
+  const T=farMereTone,bark=mul(T.bark,1.05),silk=tint(0x897965);
+  let limbs=null,fists=null;
+  const make=()=>{
+    limbs=[[[[0,-.08,0],[.005,.06,.004],[.055,.2,.02],[.09,.4,-.015],[.17,.6,.02],[.215,.71,.01],[.235,.785,0]],[.2,.145,.118,.1,.108,.142,.05],0]];
+    fists=[];
+    for(let i=0;i<7;i++){
+      const f=i*TAU/7+rnd(-.3,.3),c=cos(f),s=sin(f),reach=rnd(.26,.5);
+      limbs.push([[[c*.07,.1,s*.07],[c*.17,.025,s*.17],[c*reach,-.05,s*reach]],[.06,.036,.01],1]);
     }
-  }
+    for(let i=0;i<8;i++){
+      const f=i*TAU/8+rnd(-.25,.25),far=rnd(.13,.3),rise=rnd(.02,.2),A=(h,o)=>[.215+cos(f)*o,h,sin(f)*o];
+      const root=A(.68,0),fist=A(.72+rise,far);
+      limbs.push([[root,A(.69+rise*.3,far*.55),fist],[.055,.036,.027],1]);
+      fists.push(fist);
+      if(i===3)continue;
+      for(let j=0;j<11;j++){
+        const g=f+rnd(-1.2,1.2),L=rnd(.4,1),up=rnd(.12,.42),span=rnd(.14,.42),q=(o,h)=>[fist[0]+cos(g)*o*L,fist[1]+h*L,fist[2]+sin(g)*o*L];
+        const tip=[q(0,0),q(span*.42,up*.92),q(span*.95,up*.72),q(span*1.2,up-rnd(.4,.95))];
+        tip[3][1]=max(tip[3][1],.13);
+        limbs.push([tip,[.0066,.0044,.003,0],2+j%2,rnd(.1,.8)]);
+      }
+    }
+  };
+  const build=lod=>{
+    if(!limbs)make();
+    for(const [points,radii,order,age] of limbs){
+      if(lod===2&&order===3)continue;
+      const fat=order>1?[1,1.5,2.6][lod]:1;
+      farMereLimb(points,radii.map(r=>r*fat),order>1?lerp(T.bark,silk,age):bark,[[12,7,3,3],[8,5,3,3],[5,3,3,3]][lod][order],[[2,2,3,3],[1,1,2,2],[1,1,1,1]][lod][order],order?0:4);
+    }
+    // The knuckles, scarred and swollen where the whips were cut.
+    if(lod<2)for(const p of fists)lump(p,[.037,.034,.037],mul(T.bark,.85),BARK,lod?5:7,lod?3:4,.22);
+  };
+  return farMereKit('willow',[[build,20],[build,60],[build,Infinity]]);
 }
 
 // A punched and folded copper bat pivots above the roof ridge. A
@@ -1899,169 +2034,228 @@ function farMereBoats(){
   farPlace(boat,-120.8,-101.4,{y:L-.52,turn:2.4,lean:[.26,-.14]});
 }
 
-// The island's lower crown spreads across the water in front of the moon.
-// Follow the instanced tree's lean, so hooks and roots meet its actual trunk.
-function farMereWidow(segs,rows){
-  const T=farMereTone,brass=tint(0xad8750),bark=tint(0x423737);
-  const place=([x,y,z])=>[0,4,8].map(i=>rows[i]*x+rows[i+1]*y+rows[i+2]*z+rows[i+3]);
-  const trunk=h=>{
-    for(const [a,b,,,order] of segs)if(!order&&a[1]<=h&&b[1]>=h)return place(lerp(a,b,(h-a[1])/(b[1]-a[1])));
-    return place([0,h,0]);
-  };
-  // Dead roots grip the slope, tips buried in the sloping turf.
-  for(let k=0;k<11;k++){
-    const a=k*TAU/11,d=dir(a),across=dir(a+PI/2);
-    let p=trunk(rnd(.22,.67)),radius=rnd(.105,.235);
-    for(let j=0;j<4;j++){
-      const q=at(at(p,d,rnd(.48,.74)),across,rnd(-.28,.28));
-      q[1]=farGround(q[0],q[2])+radius*(j===3?-1.3:j===0?.85:.26);
-      tube(p,q,radius,radius*.64,bark,BARK,6);
-      if(j===1){
-        const b=at(at(q,d,.7),across,rnd(-.67,.67));
-        b[1]=farGround(b[0],b[2])-.065;
-        tube(q,b,radius*.6,.019,T.bark,BARK,4);
-      }
-      radius*=.64;p=q;
-    }
-  }
-  const boughs=[
-    [1.25,[-1.2,2.7,.3],[-2.18,3.85,.1],[-3.22,3.61,-.24],[-4.58,4.57,.15],[-5.16,4.5,.01]],
-    [1.25,[1.26,2.55,.5],[2.22,2.75,.18],[3.09,3.34,.25],[4.07,3.01,.04],[4.89,3.29,-.2]],
-    [1.91,[-.06,3.2,-1.15],[.4,3.8,-1.85],[.23,4.36,-2.87],[.53,5.27,-3.41],[.39,5.63,-3.89]],
-    [3.15,[-.69,5.21,.15],[-1.55,5.8,.63],[-2.38,5.86,.51],[-2.81,6.93,.71],[-3.75,7.31,.96]],
-    [3.53,[.75,5.24,-.27],[1.16,6.21,.48],[2.1,6.86,.53],[2.19,7.47,.41],[2.67,8.04,.74]],
-    [4.47,[-.26,6.85,-.52],[-.15,7.11,-1.32],[-1.04,7.51,-2.17],[-1.16,8.37,-2.89]]
-  ];
-  const foot=trunk(0);
-  boughs.forEach(([h,...path],k)=>{
-    let p=trunk(h),r=k<3?.243:.164;
-    let tie;
-    for(let i=0;i<path.length;i++){
-      const q=add(foot,path[i]),t=norm(sub(q,p)),end=i===path.length-1;
-      const nr=end?.008:r*.73;
-      // Knees like old knuckles where the tree changes direction. Keep
-      // each chain and each fork pinned to the bent centre line.
-      const lateral=norm(cross(t,Y)),mid=at(at(lerp(p,q,.56),lateral,.157*sin(31*i+k)),Y,.127*cos(5*i+k));
-      const along=f=>f<.56?lerp(p,mid,f/.56):lerp(mid,q,(f-.56)/.44);
-      tube(at(p,t,-r*.44),lerp(p,mid,1.064),r,nr*1.17,bark,BARK,i<3?7:5);
-      tube(lerp(mid,p,.06),at(q,t,nr*.51),nr*1.17,nr,bark,BARK,i<3?7:5);
-      if(i<3)aside(farSeed('mere/knuckle'+k+i),()=>{
-        lump(mid,[r*.92,r,r*.96],mul(T.bark,.8),BARK,7,4,.19);
-      });
-      for(const sign of [-1,1]){
-        const d=norm(add(t,[rnd(-1.35,1.35),rnd(.4,2.3),sign*rnd(.46,1.26)]));
-        const a=along(rnd(.49,.98)),b=at(a,d,rnd(.45,1.3)),c=at(b,norm(add(d,dir(rnd(0,TAU),.26))),rnd(.29,.9));
-        tube(a,b,r*.38,r*.15,bark,BARK,5);
-        tube(b,c,r*.15,.003,T.bark,BARK,4);
-        tube(lerp(a,b,.7),at(b,dir(rnd(0,TAU),.9),rnd(.27,.72)),r*.105,.002,T.bark,BARK,3);
-        aside(farSeed('mere/twig'+k+i+sign),()=>{
-          const tip=at(c,dir(rnd(0,TAU),rnd(-.56,1.14)),rnd(.29,.81));
-          const fork=lerp(b,c,.58);
-          tube(fork,tip,.018,.006,T.bark,BARK,3);
-          tube(lerp(fork,tip,.58),at(tip,dir(rnd(0,TAU),.86),.25),.009,0,T.bark,BARK,3);
-          if(rnd()<.37)tube(b,at(at(b,Y,-rnd(.19,.68)),lateral,.09),.013,.002,T.bark,BARK,3);
-        });
-      }
-      if(k<3&&(i===2||i===3)){
-        const hook=along(.6),lit=i===2,stem=at(hook,Y,i===2?-.86-rnd(.01,.26):-.6);
-        if(lit)tie=hook;
-        else aside(farSeed('mere/ribbon'+k),()=>{
-          // The remnants of a funeral garland. Trace the cord from
-          // the lantern's knot to the bell so both ends touch bark.
-          const silk=tint(0x751c2c),cord=Array.from({length:11},(_,j)=>{
-            const f=j/10;
-            return at(lerp(tie,hook,f),Y,-.557*4*f*(1-f));
-          });
-          wire(cord,.014,T.rope,CLOTH,4);
-          const across=norm([hook[0]-tie[0],0,hook[2]-tie[2]]),out=cross(across,Y);
-          for(const j of [2,5,8]){
-            const start=cord[j],drop=rnd(.287,.651);
-            const tail=(i,s)=>{
-              const t=i/6,w=.064*(1-.6*t),twist=1.9*t;
-              const right=add(mul(across,cos(twist)),mul(out,sin(twist)));
-              return at(at(at(at(start,Y,-drop*t),across,.043*sin(t*6)),out,.059*t),right,s*w);
-            };
-            if(j===5){
-              const seat=at(start,Y,-.224);
-              tube(start,seat,.008,.009,T.iron,IRON,4);
-              lathe(at(seat,Y,-.133),[[0,0],[.049,.082],[.029,.119],[.012,.14]],6,tint(0x954241),GARNET);
-              lathe(at(seat,Y,-.038),[[.043,0],[.042,.033],[.008,.056]],6,brass,BRASS);
-            }else for(let i=0;i<6;i++){
-              const a=tail(i,-1),b=tail(i,1),c=tail(i+1,1),d=tail(i+1,-1);
-              face(a,b,c,d,norm(cross(sub(b,a),sub(d,a))),silk,BROCADE,1,1/6,0,i/6);
-            }
-          }
-        });
-        wire([hook,stem],.013,T.iron,IRON,5);
-        // Mourning lanterns and the small, silent bells between them.
-        if(lit){
-          const base=at(stem,Y,-.31);
-          lathe(base,[[0,0],[.124,.052],[.124,.084],[.091,.094]],6,brass,BRASS);
-          lathe(base,[[.069,.09],[.091,.17],[.071,.24]],6,tint(0xc6e4f9,1.33),LAMP);
-          lathe(base,[[.118,.227],[.079,.261],[.01,.314]],6,T.iron);
-          for(let j=0;j<4;j++){
-            const post=at(base,dir(j*PI/2),.099);
-            tube(at(post,Y,.057),at(post,Y,.246),.009,.009,T.iron,IRON,4);
-          }
-          if(k===0)farLight(at(base,Y,.134),[.74,1.17,1.8],6.1);
-        }else{
-          lathe(at(stem,Y,-.205),[[.114,0],[.117,.022],[.075,.077],[.061,.163],[.008,.215]],8,brass,BRASS);
-          tube(stem,at(stem,Y,-.238),.009,.014,T.iron,IRON,4);
+// ---- The island's great dead tree. Its boughs are laid out by hand, in metres from the
+// foot of the trunk (x east, y up, z toward the jetty): one reaches low over the water to
+// the west, one rises east and bends to cradle the moon for whoever stands at the jetty's
+// end. The rest of the crown grows from them, finer with every fork.
+const farMereWidowBoughs=[
+  // The trunk and its leader.
+  {pts:[[0,-.35,0],[.02,.3,0],[.1,1.05,.05],[-.06,1.9,0],[.12,2.75,-.05],[.5,3.75,.05],[.33,4.95,-.15],[.95,6.25,0],[.72,7.6,.25],[1.3,8.9,.1],[1.2,10.1,.3]],
+    r:[.98,.64,.5,.47,.39,.3,.24,.17,.11,.06,.012],from:5},
+  {pts:[[0,1.6,0],[-.8,2.35,.2],[-1.75,3.25,.3],[-2.82,3.7,0],[-3.9,3.72,-.2],[-4.9,4.45,.05],[-5.9,4.72,.2],[-6.9,5.5,0]],
+    r:[.36,.28,.235,.195,.155,.115,.07,.012],hang:[3,4]},
+  {pts:[[.05,1.95,0],[.95,2.75,.25],[1.9,3.75,.15],[3,4.5,.1],[4.1,4.88,-.05],[5.2,5.15,.05],[6.15,6.1,.1],[6.55,7.2,0]],
+    r:[.33,.26,.215,.17,.135,.1,.06,.012],hang:[3,4]},
+  {pts:[[.1,2.5,-.05],[.1,3.3,-1.1],[.45,4,-2],[.3,4.55,-3],[.6,5.45,-3.7],[.5,6.1,-4.4]],r:[.27,.2,.16,.115,.07,.012],hang:[2,3]},
+  {pts:[[-.05,2.2,.05],[-.5,3.3,.9],[-1.2,4,1.6],[-1.5,4.9,2.4],[-2.3,5.4,2.9],[-2.5,6.3,3.4]],r:[.26,.19,.15,.105,.06,.012]},
+  {pts:[[.38,4.5,-.05],[-.5,5.4,.2],[-1.5,5.9,.5],[-2.3,6.9,.5],[-3.3,7.2,.6],[-3.9,8.1,.5]],r:[.2,.15,.115,.08,.045,.01]},
+  {pts:[[.6,5.4,-.1],[1.6,6.7,-.5],[2.2,7.8,-.4],[3.2,8.4,-.6],[3.7,9.3,-.5]],r:[.16,.11,.08,.045,.01]},
+  {pts:[[.85,6.9,.1],[0,7.9,.2],[-.7,8.5,0],[-1,9.6,.2]],r:[.11,.075,.045,.01]},
+  // A limb the wind took, snapped off short.
+  {pts:[[.05,2.3,0],[.55,2.75,.75],[.8,3.35,1.2]],r:[.22,.15,.12],stub:true}
+];
+function farMereWidowKit(){
+  const T=farMereTone,bark=mul(T.bark,.86),rime=tint(0xa9b8c1),beard=tint(0x6f7876);
+  let limbs=null,frost=null;
+  const make=()=>{
+    limbs=[];frost=[];
+    const grow=(points,radii,order,from)=>{
+      const n=points.length-1,l=points.slice(1).reduce((s,p,i)=>s+hypot(...sub(p,points[i])),0);
+      if(order===4)return;
+      const gap=[.6,.5,.36,.3][order],count=floor(l*(1-from/n)/gap);
+      let side=rnd()<.5?1:-1;
+      for(let i=0;i<count;i++){
+        const f=mix(from,n-.12,(i+rnd(.15,.85))/count),k=min(n-1,floor(f)),root=lerp(points[k],points[k+1],f-k);
+        const d=norm(sub(points[k+1],points[k])),r=mix(radii[k],radii[k+1],f-k);
+        side=-side;
+        // Forks leave the bough sideways, climb, and at last hook over.
+        const across=norm(cross(d,abs(d[1])<.85?Y:[cos(i*2.4),0,sin(i*2.4)])),tail=1-.55*f/n;
+        const L=max(.22,min(l*.52,[3.1,1.7,.85,.5][order])*tail*rnd(.6,1.25)),go=add(mul(d,rnd(.35,.8)),add(mul(across,side*rnd(.5,1)),mul(Y,rnd(-.15,.75))));
+        const q=[root];
+        let w=norm(go);
+        const m=[4,4,3,2][order];
+        for(let j=1;j<=m;j++){
+          q.push(at(q[j-1],w,L/m));
+          w=norm(add(w,[rnd(-.5,.5),rnd(-.3,.55)-(j>=m-1?.35:0),rnd(-.5,.5)]));
         }
+        const r0=min(r*.62,[.075,.032,.015,.008][order]),rr=q.map((_,j)=>j===m?0:r0*(1-.72*j/m));
+        limbs.push({points:q,radii:rr,order:order+1});
+        grow(q,rr,order+1,.8);
       }
-      p=q;r=nr;
+    };
+    for(const b of farMereWidowBoughs){
+      limbs.push({points:b.pts,radii:b.r,order:0,trunk:b.from>0,stub:b.stub});
+      if(!b.stub)grow(b.pts,b.r,0,b.from||1.6);
     }
-  });
+    // Hoar and old lichen hanging in beards from the undersides of the boughs.
+    for(const {points,radii,order,trunk,stub} of limbs.slice()){
+      if(order>1||stub)continue;
+      const n=points.length-1;
+      for(let i=trunk?6:order?0:1;i<n;i++)for(let j=0;j<(order?1:4);j++){
+        const f=rnd(),p=lerp(points[i],points[i+1],f),r=mix(radii[i],radii[i+1],f);
+        if(rnd()<(order?.66:.2))continue;
+        frost.push({p:at(p,Y,-r*.8),r,L:rnd(.16,.62)*(order?.75:1),ice:rnd()<.22,phase:rnd(0,TAU),seeds:[rnd(),rnd(),rnd(),rnd(),rnd()]});
+      }
+    }
+  };
+  const build=lod=>{
+    if(!limbs)make();
+    for(const {points,radii,order,trunk,stub} of limbs){
+      if(order>[4,3,1][lod])continue;
+      const K=trunk?[16,9,6][lod]:[[9,6,4,3,3],[6,4,3,3],[4,3,3]][lod][order],steps=[[3,2,1,1,1],[2,1,1,1],[1,1,1]][lod][order];
+      const wide=[0,.006,.02][lod],col=order>1?mul(bark,1.12):bark;
+      const path=farMereLimb(points,wide?radii.map(r=>r&&r+wide):radii,col,K,steps,trunk?5:0);
+      if(stub&&!lod){
+        // Splinters round the torn heart of the lost limb.
+        const e=path[path.length-1],d=norm(sub(e,path[path.length-2])),u=norm(cross(d,Y)),v=cross(d,u);
+        for(let i=0;i<9;i++){
+          const a=i*TAU/9,o=add(mul(u,cos(a)),mul(v,sin(a))),r=.115;
+          tube(at(at(e,o,r*.62),d,-.05),at(at(e,o,r*(.5+.3*sin(i*3))),d,.1+.16*abs(sin(i*2.3+1))),.045,.004,mul(T.bark,i%2?1.7:.8),BARK,4);
+        }
+        tube(at(e,d,-.06),at(e,d,.012),.1,.09,mul(T.bark,.5),BARK,7,true);
+      }
+    }
+    if(lod===2)return;
+    for(const {p,r,L,ice,phase,seeds} of frost){
+      if(ice){
+        for(let i=0;i<(lod?1:3);i++){
+          const q=add(p,[(seeds[i]-.5)*.18,0,(seeds[i+1]-.5)*.12]);
+          tube(at(q,Y,r*.3),at(q,Y,-L*(.35+.5*seeds[i+2])),.006+r*.03+(lod?.005:0),0,T.ice,ICE,lod?3:4);
+        }
+        continue;
+      }
+      for(let i=0;i<(lod?2:5);i++){
+        const o=dir(phase+i*1.3),q=add(p,[o[0]*r*.5,r*.25,o[2]*r*.5]),l=L*(.5+seeds[i]*.8);
+        farMereBlade([q,at(at(q,o,.05*l),Y,-l*.45),at(at(q,o,.015),Y,-l)],[lod?.016:.009,lod?.02:.012,0],dir(phase+i),dir(phase+i+PI/2,-.1),beard,rime);
+      }
+    }
+  };
+  return farMereKit('island tree',[[build,27],[build,80],[build,Infinity]]);
+}
+// What was hung in it: mourning lanterns, the small, silent bells between them, and the
+// remnants of a funeral garland tied from one to the other.
+function farMereWidowGifts(foot){
+  const T=farMereTone,brass=tint(0xad8750);
+  let k=0;
+  for(const {pts,r,hang} of farMereWidowBoughs){
+    if(!hang)continue;
+    const [tie,hook]=hang.map(i=>at(add(foot,pts[i]),Y,-r[i]*.82)),lateral=norm(cross(sub(hook,tie),Y));
+    const stem=at(tie,Y,k?-rnd(.6,.95):1.076-tie[1]),base=at(stem,Y,-.31);
+    lathe(base,[[0,0],[.124,.052],[.124,.084],[.091,.094]],6,brass,BRASS);
+    lathe(base,[[.069,.09],[.091,.17],[.071,.24]],6,tint(0xc6e4f9,1.33),LAMP);
+    lathe(base,[[.118,.227],[.079,.261],[.01,.314]],6,T.iron);
+    for(let j=0;j<4;j++){
+      const post=at(base,dir(j*PI/2),.099);
+      tube(at(post,Y,.057),at(post,Y,.246),.009,.009,T.iron,IRON,4);
+    }
+    if(!k)farLight(at(base,Y,.134),[.74,1.17,1.8],6.1);
+    const bell=at(hook,Y,-.6);
+    lathe(at(bell,Y,-.205),[[.114,0],[.117,.022],[.075,.077],[.061,.163],[.008,.215]],8,brass,BRASS);
+    tube(bell,at(bell,Y,-.238),.009,.014,T.iron,IRON,4);
+    for(const [from,to,i] of [[tie,stem,0],[hook,bell,1]]){
+      wire([from,to],.012,T.iron,IRON,5);
+      // Turns of old rope over the bark.
+      const p=pts[hang[i]],d=norm(sub(pts[hang[i]+1],pts[hang[i]-1])),c=add(foot,p),u=norm(cross(d,Y)),v=cross(d,u);
+      for(const s of [-.022,.02])wire(Array.from({length:10},(_,j)=>at(at(at(c,d,s),u,cos(j*TAU/9)*r[hang[i]]*1.09),v,sin(j*TAU/9)*r[hang[i]]*1.09)),.014,T.rope,CLOTH,4);
+    }
+    const silk=tint(0x751c2c),cord=Array.from({length:11},(_,j)=>at(lerp(tie,hook,j/10),Y,-.557*4*j/10*(1-j/10)));
+    wire(cord,.014,T.rope,CLOTH,4);
+    const across=norm([hook[0]-tie[0],0,hook[2]-tie[2]]),out=cross(across,Y);
+    for(const j of [2,5,8]){
+      const start=cord[j],drop=rnd(.287,.651);
+      const tail=(i,s)=>{
+        const t=i/6,w=.064*(1-.6*t),twist=1.9*t,right=add(mul(across,cos(twist)),mul(out,sin(twist)));
+        return at(at(at(at(start,Y,-drop*t),across,.043*sin(t*6)),out,.059*t),right,s*w);
+      };
+      if(j===5){
+        const seat=at(start,Y,-.224);
+        tube(start,seat,.008,.009,T.iron,IRON,4);
+        lathe(at(seat,Y,-.133),[[0,0],[.049,.082],[.029,.119],[.012,.14]],6,tint(0x954241),GARNET);
+        lathe(at(seat,Y,-.038),[[.043,0],[.042,.033],[.008,.056]],6,brass,BRASS);
+      }else for(let i=0;i<6;i++){
+        const a=tail(i,-1),b=tail(i,1),c=tail(i+1,1),d=tail(i+1,-1);
+        face(a,b,c,d,norm(cross(sub(b,a),sub(d,a))),silk,BROCADE,1,1/6,0,i/6);
+      }
+    }
+    k++;
+  }
 }
 
-// ---- The island: a low hump of frozen turf and stone with one great dead tree, a cairn
-// on its south side with a lantern on it that nobody lights, and a stake at the landing.
+// ---- The island: a low hump of frozen turf breaking out in rock, gripped by the roots of
+// one great dead tree; a cairn on its south side with a lantern on it that nobody lights,
+// and a stake at the landing.
 function farMereIsle(){
-  const L=farMere.level,[cx,cz]=farMere.island,T=farMereTone;
-  let segs,barkSeed;
-  aside(farSeed('mere/island tree'),()=>{segs=farTreeSkeleton('crook');barkSeed=seed});
-  const emit=lod=>aside(barkSeed,()=>farTreeEmit(segs,lod,mul(T.bark,.92)));
-  const tree=farMereKit('island tree',[[emit,26],[emit,80],[emit,Infinity]]);
-  farPlace(tree,cx-.5,cz+.6,{turn:2.1,scale:1.38,lean:[.05,-.04]});
-  aside(farSeed('mere/branches'),()=>farMereWidow(segs,tree.places[0].rows));
-  farPillar(cx-.5,cz+.6,.5);
-  // Stones round its edge, half sunk, some standing out in the water.
-  for(let i=0;i<11;i++){
-    const a=i/11*TAU+rnd(-.2,.2),r=farMere.islandRadius*rnd(.8,1.18),x=cx+cos(a)*r,z=cz+sin(a)*r;
-    const size=[rnd(.3,.85),rnd(.22,.55),rnd(.3,.7)],col=mul(T.stone,rnd(.75,1.15));
-    if(hypot(x+91.7,z+105.6)<1.6)continue;
-    lump([x,farGround(x,z)-size[1]*rnd(.2,.55),z],size,col,ROCK,11,6,.12);
-    if(size[0]>.55&&farMereDepth(x,z)<.2)farPillar(x,z,size[0]*.8);
-  }
-  // The cairn: flat stones stacked to a man's waist, a dark lantern on top.
+  const [cx,cz]=farMere.island,T=farMereTone,tx=cx-.5,tz=cz+.6,foot=[tx,farGround(tx,tz),tz];
   const kx=cx+1.5,kz=cz-2.3,g=farGround(kx,kz);
-  let y=g-.05;
-  for(let i=0;i<7;i++){
-    const r=.45-i*.045,h=rnd(.07,.11);
-    lump([kx+rnd(-.04,.04),y+h,kz+rnd(-.04,.04)],[r*rnd(.9,1.1),h,r*rnd(.85,1.05)],mul(T.stone,rnd(.7,1.1)),ROCK,9,4,.1);
-    y+=h*1.7;
-  }
+  aside(farSeed('mere/island tree'),()=>{
+    farPlace(farMereWidowKit(),tx,tz);
+    farMereWidowGifts(foot);
+  });
+  farPillar(tx,tz,.62);
+  aside(farSeed('mere/island rock'),()=>{
+    // Boulders shouldering out of the turf all round the waterline, in twos and threes, the
+    // landing on the south side left open.
+    const rocks=[];
+    const set=(a,far,w,h,d,sink=.3)=>{
+      const x=cx+cos(a)*far,z=cz+sin(a)*far;
+      if(hypot(x+91.7,z+105.6)<1.7+w||farMereWayDistance(x,z)<.7+w)return;
+      const c=[x,farGround(x,z)+h*(.5-sink),z];
+      farMereRock(c,[w,h,d],a+rnd(-.5,.5)+PI/2,mul(T.stone,rnd(.62,1.02)),w>.7?13:9);
+      rocks.push([c,w,h,d]);
+      if(farMereDepth(x,z)<.2&&c[1]+h*.8>farGround(x,z)+.32)farPillar(x,z,min(w,d)*.85);
+    };
+    for(let i=0;i<8;i++){
+      const a=i*TAU/8+rnd(-.18,.18),big=rnd(.75,1.25),r=farMere.islandRadius*rnd(.93,1.03);
+      set(a,r,big,rnd(.42,.68),big*rnd(.5,.75));
+      set(a+rnd(.2,.32),r*rnd(.96,1.12),rnd(.35,.62),rnd(.24,.42),rnd(.3,.5),.4);
+      if(i%2)set(a-rnd(.18,.3),r*rnd(1.02,1.16),rnd(.25,.5),rnd(.18,.34),rnd(.25,.45),.45);
+    }
+    // Two shelves of the same rock higher up, in the angles of the roots.
+    set(1.95,2.6,1.15,.5,.8,.55);set(-.35,2.7,.95,.42,.7,.55);
+    // How high the ground or the stone on it stands at (x, z).
+    const lie=(x,z)=>{
+      let y=max(farGround(x,z),farMere.level-.12);
+      for(const [c,w,h,d] of rocks){const q=hypot((x-c[0])/w,(z-c[2])/max(w*.8,d));if(q<.8)y=max(y,c[1]+h*.74*sqrt(1-q*q))}
+      return y;
+    };
+    // The roots: buttresses at the bole, then long fingers over turf and stone to the water.
+    for(let i=0;i<11;i++){
+      const a=i*TAU/11+rnd(-.16,.16),long=i%3===1,far=long?rnd(4.6,5.9):rnd(2.1,3.4),r=rnd(.19,.27),wind=rnd(-.35,.35);
+      if(cos(a-atan2(kz-tz,kx-tx))>.93)continue;
+      const at2=(t,h)=>{
+        const f=a+wind*sin(t*4+i)*.55*min(1,t*2),q=mix(.42,far,t),x=tx+cos(f)*q,z=tz+sin(f)*q;
+        return [x,h===undefined?lie(x,z)+r*(.62-.75*t):foot[1]+h,z];
+      };
+      const n=long?6:4,pts=[at2(0,.95),at2(.1,.42)];
+      for(let j=1;j<=n;j++)pts.push(at2(.1+.9*j/n));
+      pts[n+1][1]-=.16;
+      const path=farMereLimb(pts,pts.map((_,j)=>r*(j?1-.86*(j-1)/n:1.1)),mul(T.bark,.9),8,2);
+      // One fork off each.
+      const s=path[floor(path.length*.55)],b=a+(i%2?.62:-.62),L=rnd(.8,1.6);
+      const e=[1,2].map(j=>{const x=s[0]+cos(b)*L*j/2,z=s[2]+sin(b)*L*j/2;return [x,lie(x,z)+(j===1?.045:-.07),z]});
+      farMereLimb([s,...e],[r*.5,r*.3,.012],mul(T.bark,.9),5);
+    }
+  });
+  // The cairn: flat stones stacked to a man's waist, a dark lantern on top.
+  let y=g-.03;
+  aside(farSeed('mere/cairn stones'),()=>{
+    for(let i=0;i<8;i++){
+      const r=.47-i*.037,h=rnd(.062,.088);
+      farMereRock([kx+rnd(-.05,.05),y+h*.62,kz+rnd(-.05,.05)],[r*rnd(.88,1.12),h*1.04,r*rnd(.8,1)],rnd(0,TAU),mul(T.stone,rnd(.6,1.05)),15,.6,true);
+      y+=h*1.62;
+    }
+    y+=.03;
+  });
   farMereLantern([kx,y+.19,kz],false,1);
   aside(farSeed('mere/cairn'),()=>{
-    // The unlit lantern rests on a brass tray. Strands of old
-    // offerings and split willow roots lie around the foot of the cairn.
+    // The unlit lantern rests on a brass tray. Old offerings hang from its rim on short
+    // cords, each a worn token or two.
     lathe([kx,y-.081,kz],[[.094,0],[.106,.052],[.186,.073],[.187,.096],[0,.096]],10,tint(0x946539),BRASS);
-    const bronze=tint(0xa48051);
-    for(let i=0;i<8;i++){
-      const a=i*TAU/8,d=dir(a),u=dir(a+PI/2),p=[kx,g,kz];
-      const line=[at(at(p,d,.194),Y,.618),at(at(p,d,.327),Y,.438),at(at(p,d,.43),Y,.239)];
-      wire(line,.008,T.rope,CLOTH,4);
-      tube(at(line[2],d,-.163),at(line[2],d,.029),.011,.016,T.iron,IRON,4);
-      const r=at(line[1],d,.017);
-      tube(at(r,d,-.043),r,.042,.038,bronze,BRASS,6,true);
-      const toe=at(at(p,d,rnd(.588,1.066)),u,rnd(-.18,.18));
-      toe[1]=farGround(toe[0],toe[2])-.035;
-      const root=at(at(p,d,.26),Y,.086),fork=at(lerp(root,toe,.48),Y,.06);
-      tube(root,fork,.034,.023,T.bark,BARK,4);
-      tube(fork,toe,.024,.008,T.bark,BARK,4);
-      const bud=at(toe,u,.177);
-      bud[1]=farGround(bud[0],bud[2])-.015;
-      tube(fork,bud,.011,.004,T.bark,BARK,3);
+    for(let i=0;i<7;i++){
+      const d=dir(i*TAU/7+rnd(-.25,.25)),top=at(at([kx,y-.006,kz],d,.183),Y,0),end=at(at(top,Y,-rnd(.1,.27)),d,.012);
+      tube(top,end,.0045,.0045,T.rope,CLOTH,3);
+      tube(at(end,d,-.005),at(end,d,.005),.021,.019,mul(tint(0xa48051),rnd(.4,.85)),BRASS,8,true);
+      if(i%3===0)tube(at(at(end,Y,.052),d,-.004),at(at(end,Y,.052),d,.004),.014,.013,T.iron,IRON,6,true);
     }
   });
   farPillar(kx,kz,.48);
@@ -2190,9 +2384,9 @@ function farMereReedKit(name,tall,stems,spread){
   return farMereKit(name,[[build,11],[build,34],[build,90]],{shadow:false});
 }
 // Reedmace: long strap leaves standing in a fan, some folded at a kink, and here and there
-// a stalk with a brown velvet head, rime on its shoulder, the oldest bursting into down.
+// a stalk with a brown velvet head, rime on its shoulder.
 function farMereMaceKit(name){
-  const T=farMereTone,rime=tint(0xaeb7bd),down=tint(0x9d9079);
+  const T=farMereTone,rime=tint(0xaeb7bd);
   let leaves=null,stalks=null;
   const build=lod=>{
     leaves??=Array.from({length:34},(_,j)=>{
@@ -2203,7 +2397,7 @@ function farMereMaceKit(name){
     stalks??=Array.from({length:6},(_,j)=>{
       const f=j*TAU/6+rnd(-.4,.4),r=rnd(.04,.24);
       return {base:[cos(f)*r,-.08,sin(f)*r],h:rnd(1.25,2.05),lean:[rnd(-.1,.14),rnd(-.1,.1)],len:rnd(.13,.19),
-        r:rnd(.0115,.0145),col:mul(T.straw,rnd(.6,1)),head:mul(T.head,rnd(.75,1.25)),burst:j%3===1};
+        r:rnd(.0115,.0145),col:mul(T.straw,rnd(.6,1)),head:mul(T.head,rnd(.75,1.25))};
     });
     for(let j=0;j<leaves.length;j+=[1,1,3][lod]){
       const s=leaves[j],{o,h,out,col}=s,side=norm(add(dir(atan2(o[2],o[0])+PI/2),mul(o,s.twist)));
@@ -2228,13 +2422,6 @@ function farMereMaceKit(name){
         tube(at(h0,up,L*rings[i-1][0]),at(h0,up,L*rings[i][0]),r*rings[i-1][1],r*rings[i][1],i===rings.length-1?tone:s.head,GRASS,k);
       const spike=at(top,up,L*.62);
       for(const v of [X,Z])farMereBlade([at(top,up,-.01),spike],[W*.55,0],v,v===X?Z:X,s.col,lerp(s.col,rime,.5));
-      if(s.burst&&!lod){
-        // Down spilling from one side of a split head.
-        for(let i=0;i<9;i++){
-          const a=i*2.4,root=at(at(h0,up,L*(.3+.06*i)),dir(a*.35),r*.8),end=add(root,[.022*cos(a)+.03,.008-.006*i,.026*sin(a)]);
-          farMereBlade([root,lerp(root,end,.6),end],[.004,.013,.003],norm([sin(a),.8,cos(a)]),norm([cos(a),.25,sin(a)]),down,lerp(down,rime,.45));
-        }
-      }
     }
   };
   return farMereKit(name,[[build,11],[build,34],[build,90]],{shadow:false});
