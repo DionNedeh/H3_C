@@ -1319,7 +1319,7 @@ const burntFountain=[6.96,-10.13];
 function ruinFountain(){
   const [x,z]=burntFountain,o=[x,farGround(x,z),z];
   const stone=tint(0x7d756a),damp=tint(0x4e4a44),moss=tint(0x545a45),iron=tint(0x4f4e46);
-  const bronze=tint(0x8d7046),copper=tint(0x46605a),ice=tint(0x9fb8c8,.34),snow=mul(tint(0xb9c4d0),.5);
+  const bronze=tint(0x8d7046),copper=tint(0x46605a),ice=tint(0x9fb8c8,.34);
   const p=(a,r,y)=>at(at(o,dir(a),r),Y,y);
   farPillar(x,z,1.12,o[1]-.36,o[1]+2.51);
   // Damp and moss low down and under the bowls, dry pale stone above.
@@ -1369,10 +1369,11 @@ function ruinFountain(){
   weatheredTurn(o,[[.955,1.166],[.6,1.172],[.25,1.176],[0,1.176]],28,tint(0x39434d),ICE);
   const drift=(a0,a1,r0,r1,y,h)=>{
     const n=Math.ceil((a1-a0)*8);
-    weatheredSkin([[r1,0],[mix(r0,r1,.7),.8],[mix(r0,r1,.35),1],[r0,0]].map(([r,f])=>Array.from({length:n+1},(_,i)=>{
-      const a=mix(a0,a1,i/n),e=sin(PI*clamp(i/n*.96+.02))**.6*(.5+.8*farNoise(a*4+y,2.2));
-      return p(a,r+(r===r1?0:(1-e)*(r1-r0)*.5),y+h*f*e-.008);
-    })),snow,PLASTER);
+    const lie=Array.from({length:n+1},(_,i)=>[[r1,0],[mix(r0,r1,.7),.8],[mix(r0,r1,.35),1],[r0,0]].map(([r,f])=>{
+      const a=mix(a0,a1,i/n),e=sin(PI*clamp(i/n*.96+.02))**.6*(.5+.8*farNoise(a*4+y,2.2)),t=h*f*e-.008;
+      return [p(a,r+(r===r1?0:(1-e)*(r1-r0)*.5),y+t),t];
+    }));
+    villageSheet(lie.map(q=>q.map(e=>e[0])),lie.map(q=>q.map(e=>e[1])));
   };
   drift(3.95,6.4,.62,.985,1.168,.06);drift(4.2,5.9,1.055,1.125,1.293,.032);drift(.5,1.7,1.06,1.12,1.294,.024);
   // The iron stem and the scalloped upper bowl, green where the water ran.
@@ -1390,25 +1391,71 @@ function ruinFountain(){
     tube(tip,at(at(tip,dir(a),.012),Y,-low*.5),.03,.02,ice,ICE,6);
     tube(at(at(tip,dir(a),.012),Y,-low*.5),at(at(tip,dir(a),.014),Y,-low),.02,.002,ice,ICE,6);
   }
-  // Icicles round the upper bowl, and on two sides of it a frozen fall down to the ice below.
-  const falls=[2.45,5.35];
-  for(let i=0;i<34;i++){
-    const a=i/34*TAU+rnd(-.05,.05),near=min(...falls.map(f=>abs(((a-f+PI*3)%TAU)-PI)));
-    if(near<.24)continue;
-    const l=rnd(.05,.2)+.34*smooth(.55,.85,farNoise(a*2.6,9.4))+.3*(1-smooth(.24,.6,near)),q=p(a,.535,2.03),r=rnd(.012,.02)+l*.018;
-    tube(q,at(at(q,Y,-l*.45),dir(a),-.006),r,r*.6,ice,ICE,5);tube(at(at(q,Y,-l*.45),dir(a),-.006),at(q,Y,-l),r*.6,.001,ice,ICE,5);
+  // Icicles round the upper bowl in bunches, and on two sides of it a frozen fall.
+  const falls=[2.45,5.35],icicle=(q,l,out)=>{
+    const r=.008+l*rnd(.035,.055),m=at(at(q,Y,-l*.4),out,rnd(-.008,.004));
+    tube(q,m,r,r*.62,mul(ice,rnd(.8,1.3)),ICE,5);tube(m,at(m,Y,-l*.6),r*.62,.001,ice,ICE,5);
+  };
+  for(let i=0;i<30;i++){
+    const a=i/30*TAU+rnd(-.09,.09),near=min(...falls.map(f=>abs(((a-f+PI*3)%TAU)-PI))),bunch=farNoise(cos(a)*2.4+3,sin(a)*2.4);
+    if(near<.4||bunch<.36)continue;
+    icicle(p(a,.535,2.03),rnd(.03,.09)+.42*smooth(.36,.8,bunch)*rnd(.3,1),dir(a));
   }
-  for(const f of falls){
-    for(let i=0;i<13;i++){
-      const a=f+(i-6)*.046+rnd(-.022,.022),r=.545+(i%2)*.028+rnd(-.008,.012),wide=i%4===2?rnd(.036,.046):rnd(.009,.026),foot=i%3===1?rnd(1.3,1.72):1.16;
-      const q=[p(a,r,2.045),p(a+rnd(-.02,.02),r+rnd(.012,.04),rnd(1.72,1.86)),p(a+rnd(-.03,.03),r+rnd(.03,.06),rnd(1.38,1.52)),p(a+rnd(-.02,.02),r+rnd(.05,.09),foot)];
-      if(foot>1.2)q[2]=lerp(q[1],q[3],.5);
-      for(let j=1;j<4;j++)tube(q[j-1],q[j],wide*[.8,1.05,.85][j-1],wide*[1.05,.85,foot>1.2?.05:1.5][j-1],mul(ice,rnd(.7,1.3)),ICE,5);
-    }
-    const mound=p(f,.65,1.17);
-    lump(mound,[.17,.05,.17],ice,ICE,9,3,.16);
+  for(const f of falls)aside(farSeed('fountain/fall'+f),()=>fountainFall(p,f,ice));
+  // What ran on over the big bowl's lip hangs below it under each fall.
+  for(const f of falls)for(const [c,n] of [[-.2,4],[.13,3]])for(let i=0;i<n;i++){
+    const a=f+c+(i-(n-1)/2)*.042+rnd(-.014,.014);
+    icicle(p(a,1.106,1.222),i===1?rnd(.2,.3):rnd(.05,.17),dir(a));
   }
   weatheredTurn(o,[[.075,1.955],[.06,2.03],[.1,2.07],[.105,2.1],[.075,2.12],[.12,2.17,.1],[.15,2.24,.12],[.125,2.33,.12],[.07,2.4,.08],[.04,2.43],[.055,2.46],[.04,2.5],[0,2.57]],14,aged,BRASS,{lobes:7});
+}
+
+// Water frozen as it spilled over the upper bowl at the angle f: ribs of ice of every length
+// and thickness that have run together into one sheet. The long ones reach the bowl below and
+// spread there; the rest end in points at odd heights. p(a, r, y) places a point round it.
+function fountainFall(p,f,ice){
+  const lip=2.052,floor=1.172,drop=lip-floor,ribs=[];
+  // Each rib: its angle from the middle, half its width (radians) and its length. Two or
+  // three stand on the ice below, never side by side at the same width.
+  for(let c=-.4;c<.4;){
+    const w=rnd(.022,.05)+(rnd()<.3?rnd(.02,.04):0),mid=1-smooth(.1,.4,abs(c+w));
+    ribs.push([c+w,w,drop*clamp(rnd(.16,.4)+rnd(0,.95)*mid,.1,1.25)]);
+    c+=w*rnd(1.1,1.7);
+  }
+  ribs.push([rnd(-.12,-.05),rnd(.07,.09),drop*1.4],[rnd(.1,.17),rnd(.045,.06),drop*1.3]);
+  const C=40,R=10,swell=[],web=a=>.07+.15*farNoise(a*9+f,2)*(1-smooth(.2,.42,abs(a)));
+  const cols=Array.from({length:C+1},(_,i)=>{
+    swell.push([]);
+    const a=mix(-.43,.43,i/C)+.012*(farNoise(i*1.3,f)-.5);
+    // How far down the ice hangs here: the longest rib over this column, or the thin web.
+    let l=web(a);
+    for(const [c,w,len] of ribs){const e=abs(a-c)/w;if(e<1)l=max(l,len*(1-e**3))}
+    l=min(l,drop+.012);
+    return Array.from({length:R},(_,j)=>{
+      const t=j/(R-1),h=l*t**.9,y=lip-h,k=h/drop;
+      let out=0;
+      for(const [c,w,len] of ribs){
+        // A rib tapers to its own tip, wavers a little and thickens where it stands on the ice.
+        const live=1-(h/len)**2.2;
+        if(live<=0)continue;
+        const q=w*(.45+.55*live)*(1+.35*(farNoise(h*9,c*31)-.4)),e=(a-c-.02*(farNoise(h*4,c*17)-.5))/q;
+        if(abs(e)<1)out=max(out,.75*q*sqrt(1-e*e)*(1-.35*k));
+      }
+      swell[i][j]=out;
+      // Over the lip in a round bead, then down and a little outward, and out along the bowl.
+      const over=j?0:-.045,foot=l>=drop?.13*smooth(.72,1,k)**2:0;
+      return p(f+a*(1+.25*foot),.553+over+.055*k+out*(j?1:.4)+foot*(.6+.9*farNoise(a*8,f)),y-(j?0:.004));
+    });
+  });
+  const rows=Array.from({length:R},(_,j)=>cols.map(c=>c[R-1-j]));
+  // Clear and dark in the furrows between the ribs, cloudy along their backs.
+  weatheredSkin(rows,(j,i)=>mul(ice,.45+1.5*smooth(.004,.05,swell[i][R-1-j])+.5*farNoise(i*.42,j*.6+f)),ICE);
+  // The splash froze in low lobes round the foot.
+  const lobes=16;
+  weatheredSkin([[1,0],[.74,.55],[.4,.9],[.06,1]].map(([q,h])=>Array.from({length:lobes},(_,i)=>{
+    const a=i/lobes*TAU,w=.12+.12*farNoise(cos(a)*1.9+f,sin(a)*1.9),m=p(f+.02,.71,floor-.012+.075*h*(.7+.6*farNoise(i*.9,q*3)));
+    return add(m,[cos(a)*w*q*1.25,0,sin(a)*w*q*1.25]);
+  })),mul(ice,1.25),ICE,{loop:true});
 }
 
 // The chimney's facing: rubble in courses, two or three stones to a side with their corners
@@ -1448,92 +1495,86 @@ function ruinChimney(cx,cz){
   }
 }
 
-// The kitchen garden on the rise beside the gate, as the last autumn left it: three beds edged
-// with boards, cabbages gone to rags under the frost, bell glasses set over the tender rows and
-// a line of bean poles with the dead vine still on it.
+// The kitchen garden on the level of the yard, between the fountain and the gate, as the last
+// autumn left it: two raised beds two boards high, one of cabbages and kale gone to rags under
+// the frost, the other half dug, with bell glasses still set over its last row.
 function ruinGarden(){
-  const board=tint(0x4b4036),earth=tint(0x5a5148),green=tint(0x6f7a62),pale=tint(0x9aa39a),iron=tint(0x3c3733);
-  const O=[4.35,-17.1],u=norm([-.31,0,1]),v=cross(Y,u); // u runs along the beds, toward the house
-  const spot=(a,b,h=0)=>{const x=O[0]+u[0]*a+v[0]*b,z=O[1]+u[2]*a+v[2]*b;return [x,farGround(x,z)+h,z]};
-  const rail=(a0,b0,a1,b1,h)=>{
-    const n=Math.ceil(hypot(a1-a0,b1-b0)/1.3);
-    for(let i=0;i<n;i++){
-      const p=spot(mix(a0,a1,i/n),mix(b0,b1,i/n),h-.07),q=spot(mix(a0,a1,(i+1)/n),mix(b0,b1,(i+1)/n),h-.07+rnd(-.02,.015));
-      beam(p,at(q,norm(sub(q,p)),-.012),.19,.034,mul(board,rnd(.7,1.15)),WOOD);
+  const board=tint(0x584a3d),earth=tint(0x4a423a),green=tint(0x6b7862),pale=tint(0x9aa39a),iron=tint(0x3c3733);
+  const rim=.3,snowOver=(P,D,under,ground)=>villageSheet(P,D,{ground,paint:(i,j)=>[under,SNOW,smooth(-.012,.05,D[i][j])]});
+  // spot(a, b, h) is a metres along a bed and b across it, h above the yard.
+  const bed=(x,z,lean,L,w,turned)=>{
+    const u=norm([lean,0,1]),v=cross(Y,u),g=farGround(x,z),spot=(a,b,h=0)=>[x+u[0]*a+v[0]*b,g+h,z+u[2]*a+v[2]*b];
+    // Two boards to a side, one over the other, each a little out of line with the next.
+    for(const y of [.065,.215])for(const s of [-1,1]){
+      const cut=y>.1?rnd(-.35,.1)*L:rnd(.1,.35)*L,sag=()=>rnd(-.008,.008);
+      for(const [a0,a1] of [[-L-.02,cut-.006],[cut+.006,L+.02]])
+        beam(spot(a0,s*(w+.02)+sag(),y+sag()),spot(a1,s*(w+.02)+sag(),y+sag()),.144,.036,mul(board,rnd(.65,1.15)),WOOD);
+      beam(spot(s*L,-w,y+sag()),spot(s*L,w,y+sag()),.144,.036,mul(board,rnd(.65,1.15)),WOOD);
     }
-  };
-  const beds=[[-1.55,2.2],[0,2.5],[1.55,1.9]];
-  beds.forEach(([b,L],k)=>{
-    const w=.47,top=(a,c)=>.075+.05*cos(c/w*PI*2.5)*(k===2?1:.6)+.05*(farNoise(a*2.7+k*9,c*4)-.5);
-    const rows=Array.from({length:9},(_,j)=>Array.from({length:Math.ceil(L*3.4)+1},(_,i)=>{
-      const a=-L+2*L*i/Math.ceil(L*3.4),c=w-2*w*j/8;return spot(a,b+c,top(a,c)+.02);
-    }));
-    weatheredSkin(rows,mul(earth,.9),SOIL);
-    for(const s of [-1,1])if(!(k===2&&s>0))rail(-L,b+s*(w+.02),L,b+s*(w+.02),.13);
-    for(const s of [-1,1])rail(s*L,b-w,s*L,b+w,.13);
-    for(const s of [-1,1])for(const e of [-1,1]){const q=spot(e*L,b+s*(w+.02));post(q[0],q[1]+.03,q[2],.06,.3,.06,mul(board,.85),WOOD)}
-  });
-  // A cabbage: a ring of outer leaves fallen open round what is left of the heart.
-  const cabbage=(a,b,r)=>{
-    const c=spot(a,b,.09),turn=rnd(0,TAU);
-    if(rnd()<.6)lump(at(c,Y,r*.3),[r*.46,r*.42,r*.46],mul(lerp(green,pale,.6),rnd(.35,.6)),PLASTER,7,4,.14);
-    else tube(at(c,Y,-.03),at(at(c,Y,r*.8),dir(turn),r*.2),r*.13,r*.09,mul(board,1.3),WOOD,5,true);
-    for(let i=0;i<7;i++){
-      const f=turn+i*TAU/7+rnd(-.2,.2),d=dir(f),e=dir(f+PI/2),l=r*rnd(.85,1.25),lift=rnd(.1,.55)*r,col=mul(lerp(green,pale,rnd(0,.7)),rnd(.3,.62));
-      const q=(s,t,h)=>at(at(at(c,d,s*l),e,t*l*.42),Y,h);
-      const rows=[[q(.12,.2,.02),q(.12,0,.0),q(.12,-.2,.02)],[q(.55,1,lift*1.15),q(.55,0,lift*.7),q(.55,-1,lift*1.1)],[q(1,.55,lift*.5),q(1.1,0,lift*.25),q(1,-.55,lift*.35)]];
-      weatheredSkin(rows,col,CLOTH);
+    for(const s of [-1,1])for(const e of [-1,0,1]){
+      const [px,py,pz]=spot(e*(L-.05),s*(w-.03),.1);
+      post(px,py,pz,.055,e?.54:.42,.055,mul(board,rnd(.7,.95)),WOOD);
     }
-  };
-  for(let i=0;i<8;i++)for(const s of [-1,1])if(rnd()<.8)cabbage(-1.95+i*.56+rnd(-.08,.08),-1.55+s*.23,rnd(.12,.18));
-  // Bell glasses, rimed over. One has been kicked off its row and one is a broken ring.
-  const bell=(c,broken)=>{
-    farGlass(()=>weatheredTurn(c,[[.2,0],[.204,.012],[.192,.03],[.186,.12],[.166,.21],...(broken?[]:[[.12,.28],[.055,.315],[.03,.32]])],14,[.012,.018,.022],GLASS_PANE));
-    weatheredTurn(c,[[.199,-.01],[.209,.004],[.2,.016]],14,mul(pale,.5),ICE);
-    if(!broken)weatheredTurn(c,[[.024,.314],[.022,.34],[.036,.36],[.03,.385],[0,.395]],8,mul(pale,.4),ICE);
-    // Rime has crept up the side away from the house.
-    weatheredSkin([[.208,.008],[.199,.026],[.195,.045]].map(([r,h],j)=>Array.from({length:11},(_,i)=>{
-      const f=-3+i*.28;return at(at(c,dir(f),r),Y,h*(j?.5+farNoise(i*1.7+c[0]*3,j)*1.3:1));
-    })),mul(pale,.3),PLASTER);
-  };
-  for(const [a,b,br] of [[-1.7,-.05,0],[-.95,.06,0],[-.2,-.02,1],[.5,.05,0],[1.95,.03,0]]){
-    const c=spot(a,b,.09);
-    bell(c,br);farPillar(c[0],c[2],.2,c[1]-.3,c[1]+(br?.21:.39));
-  }
-  for(let i=0;i<5;i++){const [px,py,pz]=spot(.55+i*.42,rnd(-.25,.25),.07);tube([px,py,pz],[px+rnd(-.05,.05),py+rnd(.12,.34),pz+rnd(-.05,.05)],.012,.004,mul(board,1.2),BARK,4)}
-  // The spade left standing in the bare bed.
-  {
-    const s=spot(.8,1.5),lean=norm([.16,1,-.1]),grip=at(s,lean,1.02);
-    tube(at(s,lean,.2),grip,.018,.016,tint(0x5d4a38),WOOD,6);
-    tube(at(grip,v,-.07),at(grip,v,.07),.015,.015,tint(0x5d4a38),WOOD,6,true);
-    block(at(s,lean,.07),mul(v,.19),mul(lean,.3),mul(norm(cross(v,lean)),.012),iron,IRON);
-    farPillar(s[0],s[2],.06,s[1]-.2,s[1]+1.05);
-  }
-  // Bean poles in crossed pairs with a ridge pole tied along them, the vine dead on the string.
-  const q=(a,h)=>{const x=8.15+.25*a,z=-16.4+a*.97;return [x,farGround(x,z)+h,z]},side=norm([.97,0,-.25]);
-  let last=null;
-  for(let i=0;i<6;i++){
-    const a=-1.8+i*.74,x=q(a+rnd(-.05,.05),1.52+rnd(-.05,.05)),gone=i===4;
-    for(const s of [-1,1]){
-      if(gone&&s>0)continue;
-      const f=at(q(a+rnd(-.08,.08),0),side,s*.42);f[1]=farGround(f[0],f[2])-.05;
-      tube(f,at(x,sub(x,f),rnd(.08,.18)),.017,.011,mul(board,rnd(.8,1.3)),BARK,5);
-      let w=at(f,Y,.06);
-      for(let j=1;j<7;j++){
-        const e=at(lerp(f,x,j/7),dir(j*2.4+i),.035);
-        tube(w,e,.007,.006,mul(board,.8),BARK,3);
-        if(rnd()<.55){
-          const d=dir(rnd(0,TAU),-.7),t=at(e,d,rnd(.06,.12)),r=mul(cross(norm(d),Y),.028),n=norm(cross(r,d)),c=mul(tint(0x7d705a),rnd(.5,1));
-          for(const g of [e,add(lerp(e,t,.5),r),t,e,t,sub(lerp(e,t,.5),r)])V(g,n,g[0],g[1],c,CLOTH);
-        }
-        w=e;
+    // The soil has sunk away from the boards. One bed lies in rows, the other as the spade left it.
+    const soil=(a,c)=>rim-.075-.05*smooth(.6,1,abs(c)/w)+(turned?.07*(farNoise(a*3.1+x,c*4.2)-.4)*smooth(-L*.1,L*.3,a):.018*cos(c/w*PI*2.5))+.03*(farNoise(a*2.3+x,c*3+9)-.5);
+    const n=Math.ceil(L*4);
+    weatheredSkin(Array.from({length:7},(_,j)=>Array.from({length:n+1},(_,i)=>{const a=-L+2*L*i/n,c=w-2*w*j/6;return spot(a,c,soil(a,c))})),earth,SOIL);
+    // Snow lies where the boards keep the wind off it.
+    const P=[],D=[];
+    for(let i=0;i<=14;i++){
+      const p=[],d=[];
+      for(let j=0;j<=6;j++){
+        const a=mix(-L,L,i/14)*.995,c=mix(-w,w,j/6)*.99,t=.17*(farFbm(a*1.1+x*3,c*1.6+z,3)-.47)+.035*smooth(.2,1,c/w*(turned?-1:1));
+        p.push(spot(a,c,soil(a,c)+max(t,-.03)));d.push(max(t,-.03));
       }
+      P.push(p);D.push(d);
     }
-    if(last)tube(last,x,.016,.015,mul(board,1.1),BARK,5);
-    last=x;
+    snowOver(P,D,mul(earth,.8),0);
+    const side=(a0,b0,a1,b1)=>{const p=spot(a0,b0),q=spot(a1,b1);farWall(p[0],p[2],q[0],q[2],.05,g-.4,g+rim)};
+    for(const s of [-1,1]){side(-L,s*w,L,s*w);side(s*L,-w,s*L,w)}
+    return {spot,soil,u,v};
+  };
+  const kitchen=bed(3.68,-12.05,.05,1.25,.5,false),dug=bed(5.45,-12.72,-.06,1.22,.48,true);
+  const set=({spot,soil},a,b,h=0)=>spot(a,b,soil(a,b)+h);
+  // A cabbage: outer leaves cupped round what is left of the heart, their tips fallen.
+  const cabbage=(c,r)=>{
+    const turn=rnd(0,TAU),n=6;
+    lump(at(c,Y,r*.42),[r*.5,r*.46,r*.5],mul(lerp(green,pale,.55),rnd(.4,.6)),PLASTER,7,4,.1);
+    for(let i=0;i<n;i++){
+      const f=turn+i*TAU/n+rnd(-.2,.2),d=dir(f),e=dir(f+PI/2),l=r*rnd(.9,1.2),rise=rnd(.6,1.1),col=mul(lerp(green,pale,rnd(0,.6)),rnd(.3,.55));
+      const q=(s,t,h)=>at(at(at(c,d,s*l),e,t*l),Y,h*r*rise);
+      weatheredSkin([[q(.12,.16,.04),q(.12,0,0),q(.12,-.16,.04)],[q(.52,.5,.66),q(.56,0,.4),q(.52,-.5,.62)],
+        [q(.92,.42,.8),q(1,0,.52),q(.92,-.42,.72)],[q(1.16,.16,.42),q(1.22,0,.34),q(1.16,-.16,.4)]],(j)=>mul(col,[.5,1,1.25,1][j]),CLOTH);
+    }
+  };
+  for(let i=0;i<3;i++)for(const s of [-1,1])if(i!==1||s>0)cabbage(set(kitchen,-.96+i*.46+rnd(-.05,.05),s*.23,-.01),rnd(.13,.18));
+  // Kale: the leaves hang from the head of a bare stalk.
+  for(const [a,b,h] of [[.42,-.22,.44],[.55,.2,.32],[.98,-.2,.28],[1.0,.22,.5]]){
+    const p=set(kitchen,a,b,-.03),t=add(p,[rnd(-.06,.06),h,rnd(-.06,.06)]),turn=rnd(0,TAU);
+    tube(p,t,.019,.014,mul(green,.45),BARK,5);
+    for(let i=0;i<7;i++){
+      const d=dir(turn+i*2.4),e=cross(Y,d),l=rnd(.15,.24),o=at(t,Y,-.02*i),col=mul(lerp(green,pale,rnd(0,.5)),rnd(.26,.5));
+      const q=(s,w,y)=>at(at(at(o,d,s*l),e,w*l),Y,y*l);
+      weatheredSkin([[q(.05,.05,0),q(.05,-.05,0)],[q(.5,.24,.2),q(.5,-.24,.2)],[q(.86,.27,-.18),q(.86,-.27,-.18)],[q(.93,.08,-.75),q(.93,-.08,-.75)]],(j)=>mul(col,[.6,1.2,1,.8][j]),CLOTH);
+    }
   }
-  const e0=q(-1.9,0),e1=q(1.95,0);
-  farWall(e0[0],e0[2],e1[0],e1[2],.5,min(e0[1],e1[1])-.2,max(e0[1],e1[1])+1.6);
+  // Three bell glasses in a row, upright, each with a small lettuce dead inside it.
+  for(const a of [-.9,-.32,.26]){
+    const c=set(dug,a,.02,-.012);
+    farGlass(()=>weatheredTurn(c,[[.215,0],[.219,.014],[.206,.032],[.2,.16],[.182,.255],[.135,.325],[.066,.362],[.03,.37]],12,[.014,.021,.026],GLASS_PANE));
+    weatheredTurn(c,[[.214,-.012],[.226,.003],[.215,.018]],12,mul(pale,.62),ICE);
+    weatheredTurn(c,[[.032,.364],[.024,.388],[.044,.412],[.04,.438],[0,.45]],7,mul(pale,.55),ICE);
+    cabbage(c,rnd(.075,.095));
+  }
+  // The spade left standing where the digging stopped.
+  {
+    const s=set(dug,.8,-.1),v=dug.v,lean=norm([.13,1,-.16]),grip=at(s,lean,1.02),ash=tint(0x6a5642);
+    tube(at(s,lean,.2),grip,.018,.016,ash,WOOD,5);
+    tube(at(grip,v,-.07),at(grip,v,.07),.015,.015,ash,WOOD,5,true);
+    block(at(s,lean,.07),mul(v,.19),mul(lean,.3),mul(norm(cross(v,lean)),.012),iron,IRON);
+  }
+  // Snow the wind has left between the two.
+  villageMound(4.58,-12.45,.4,1.25,.055,.03,farGround,13);
 }
 
 // What came down along the back wall: ash banked against the footing, boards and slates off
