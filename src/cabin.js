@@ -238,6 +238,7 @@ function cabin(){
   aside(26036,porchCage);
   aside(26037,roofBoards);
   aside(26038,sideWall);
+  aside(26040,roofMoss);
   aside(26039,()=>{
     // Cut nails in the deck, two to a board over each joist. The odd one has rusted away.
     for(const z of [.17,1.02,1.83])deck.forEach(([y0,y1],i)=>{
@@ -327,6 +328,16 @@ function sheathing(peak,u,down,n,t0,t1,half,width){
     }
   }
 }
+// Cushions of moss where the shakes stay wet: along the porch eave, thickest at its ends, and
+// here and there up the front of the main roof.
+function roofMoss(){
+  const down=norm([0,-.793,2.485]),up=norm([0,2.485,.793]);
+  for(const [x,n,spread] of [[-3.55,9,.42],[-2.31,5,.3],[-.62,4,.22],[1.42,6,.34],[2.93,8,.4],[3.72,5,.2]])
+    for(let i=0;i<n;i++){
+      const r=rnd(.028,.075),t=2.6-abs(rnd(-.32,.32)),q=at(at(at([0,4.055,-.097],X,clamp(x+rnd(-spread,spread),-3.92,3.92)),down,t),up,.118);
+      lump(q,[r*rnd(.9,1.5),r*rnd(.36,.55),r],mul(pick([tint(0x59632f),tint(0x4a5a30),tint(0x6b6a38)]),rnd(.6,1.15)),MOSS,7,4,.16);
+    }
+}
 function roofBoards(){
   sheathing([0,4.055,-.097],X,norm([0,-.793,2.485]),norm([0,2.485,.793]),.1,2.56,3.95,.152);
   const len=hypot(4.059,3.516);
@@ -363,32 +374,31 @@ function clapboards(a,b,out,axis,ids,col){
     }
   }
 }
-// Keep the grain continuous along the tread. The worn lip is broader where
-// boots land and tapers to a narrow chamfer at either end of the stair.
+// The front board of a tread, in one piece so the grain runs through. Boots have dished it
+// and rubbed the nose round where they land; towards the newels it is still nearly square.
 function treadNose(y,z,w,col){
-  const s=rnd(0,8),t=rnd(0,8);
-  const section=(x,d)=>[
-    [x,y-.0465,z-.083],[x,y+.0465,z-.083],[x,y+.0465,z+.083-d],
-    [x,y+.0465-d*.7,z+.083],[x,y-.0465,z+.083]
-  ];
-  let a=section(-w/2,.007);
-  const end=(row,side)=>{
+  const s=rnd(0,8),t=rnd(0,8),down=[-.093,0,.075,.155,.17,.186,.262];
+  const section=f=>{
+    const x=f*w,worn=exp(-pow((x-.04)/.46,2)),d=.012+.022*worn,dip=.0055*worn,top=y+.0465,lip=z+.083;
+    const pts=[[x,y-.0465,z-.083],[x,top,z-.083],[x,top-dip*.35,z-.008],[x,top-dip,lip-d],
+      [x,top-dip-d*.28,lip-d*.35],[x,top-dip-d*.85,lip],[x,y-.0465,lip]];
+    const n=pts.slice(1).map((p,j)=>norm([0,p[2]-pts[j][2],pts[j][1]-p[1]]));
+    const at2=(j,q)=>n[q]&&dot(n[j],n[q])>.42?norm(add(n[j],n[q])):n[j];
+    return {x,pts,n:n.map((_,j)=>[at2(j,j-1),at2(j,j+1)]),
+      c:[.6,.82,1,1.16+.3*worn,1.2+.34*worn,1.1,.78].map(k=>mul(col,k))};
+  };
+  let a=section(-.5);
+  const end=(q,side)=>{
     const c=mul(col,.74);
-    for(const j of side>0?[1,2,3]:[3,2,1]){
-      const pair=side>0?[j,j+1]:[j+1,j];
-      for(const i of [0,...pair]){
-        const p=row[i];
-        V(p,mul(X,side),p[1]-y,p[2]-z,c,END_GRAIN);
-      }
-    }
+    for(let j=1;j<6;j++)for(const p of side>0?[q.pts[0],q.pts[j],q.pts[j+1]]:[q.pts[0],q.pts[j+1],q.pts[j]])
+      V(p,mul(X,side),p[1]-y,p[2]-z,c,END_GRAIN);
   };
   end(a,-1);
-  for(const [x,d] of [[-.51,.016],[.07,.031],[.56,.019],[w/2,.006]]){
-    const b=section(x,d);
-    for(let i=0;i<5;i++){
-      const j=(i+1)%5,u=sub(a[j],a[i]);
-      face(a[i],b[i],b[j],a[j],norm(cross(u,X)),i===2?mul(col,1.28):col,WOOD,
-        b[i][0]-a[i][0],hypot(...u),s+a[i][0],t+i*.12);
+  for(const f of [-.4,-.26,-.13,.02,.15,.28,.41,.5]){
+    const b=section(f);
+    for(let j=0;j<6;j++){
+      const put=(q,k)=>V(q.pts[j+k],q.n[j][k],s+q.x,t+down[j+k],q.c[j+k],WOOD);
+      put(a,0);put(b,1);put(b,0);put(a,0);put(a,1);put(b,1);
     }
     a=b;
   }
@@ -541,7 +551,13 @@ function sash(p,w,h,side,id){
   bar(0,-b-.13,.109,w+.368,.076,.237,trim);
     aside(7729+id,()=>{
       // A stepped drip cap and two sawn consoles under the deep sill.
-      const cap=mul(trim,.78),brass=tint(0xb08852);
+      const cap=mul(trim,.78),brass=mul(tint(0xb08852),.62);
+      // A cove beds the flashing on the casing, and a bead runs round inside the frame.
+      moulding(pt(-a-.166,b+.098,.112),pt(a+.166,b+.098,.112),[[0,-.018],[.004,-.018],[.012,-.004],[.03,.008],[.056,.013],[0,.016]],mul(trim,.72));
+      for(const d of [-1,1]){
+        bar(d*(a+.004),0,.1005,.011,h-.02,.009,mul(trim,1.1));
+        bar(0,d*(b-.0005),.112,w+.012,.011,.009,mul(trim,1.05));
+      }
       bar(0,b+.198,.103,w+.415,.023,.196,cap);
       bar(0,-b-.167,.126,w+.316,.021,.189,mul(oak,.64));
       for(const d of [-1,1]){
@@ -789,9 +805,9 @@ function porchJoinery(){
       tube(p(x,anchor),p(x,y-.093),.045,.012,bronze,BRASS,6);
     }
     // Stepped capitals and a slim bead down the entry reveal.
-    for(const [y,w,h] of [[.935,.164,.19],[2.966,.176,.058],[3.073,.198,.094]])
-      box(d*.66,y,.045,w,h,.236,walnut);
-    tube(p(.667,.998,.13),p(.667,3.014,.13),.017,.017,bronze,BRASS,6);
+    moulded([d*.662,0,.028],.0725,.116,[[.01,.82],[.01,.99],[.003,1.008],[0,1.014]],walnut,WOOD,{lid:false});
+    moulded([d*.662,0,.028],.0725,.116,[[0,2.925],[.009,2.934],[.009,2.95],[.003,2.96],[.003,2.99],[.014,3.012],[.026,3.024],[.026,3.118]],walnut,WOOD,{lid:false});
+    tube(p(.667,1.02,.13),p(.667,2.92,.13),.014,.014,mul(bronze,.5),BRASS,6);
     // Square stage brackets below the skirt where the stair stringers meet it.
     box(d*1.114,.607,2.014,.203,.198,.058,dark);
     tube(p(1.114,.61,2.034),p(1.114,.61,2.059),.035,.026,steel,IRON,7,true);
@@ -834,7 +850,7 @@ function eaveCarving(){
     const x=.58*(i-6.5);
     box(x,3.103,2.375,.098,.192,.078,cap);
     tube([x,3.105,2.407],[x,3.105,2.427],.029,.019,agedGold,BRASS,6,true);
-    if(i!==11)lathe([x,2.891,2.371],[[0,0],[.028,.031],[.016,.068],[.037,.099],[.044,.125]],7,paint,WOOD);
+    if(i!==11)turned([x,2.891,2.371],[[0,0,1.3],[.02,.01,1.2],[.028,.03],[.022,.052,.8],[.015,.066,.7],[.03,.078],[.037,.099],[.044,.125,.7]],8,paint);
   }
   // Carved shoulders along the gable verge and a fan above the attic.
   for(const d of [-1,1]){
@@ -967,8 +983,8 @@ function lantern(){
     turned(p(0,1.05,0),[[.008,0],[.02,.02],[.027,.045],[.034,.056],[.049,.119],[.104,.132]],10,iron,IRON);
     const k=24,rows=9,glass=(j,i)=>{
       const v=j/rows,y=mix(-.17,.176,v),a=i*TAU/k,pane=i%4/4,mid=sin(pane*PI);
-      const heat=exp(-pow((v-.43)/.24,2))*pow(mid,1.4),edge=.3+.7*smooth(0,.16,v)*(1-smooth(.78,1,v));
-      const c=[3*edge+13.5*heat,.98*edge+6.4*heat,.18*edge+1.9*heat],r=mix(.078,.104,v);
+      const heat=exp(-pow((v-.43)/.27,2))*pow(mid,1.4),edge=.3+.7*smooth(0,.16,v)*(1-smooth(.78,1,v));
+      const c=[3*edge+16*heat,.98*edge+7.7*heat,.18*edge+2.4*heat],r=mix(.078,.104,v);
       return [at(p(0,y,0),dir(a),r),norm(at(dir(a),Y,-.075)),a,v,c,GLOW];
     };
     for(let j=0;j<rows;j++)for(let i=0;i<k;i++)
@@ -1026,7 +1042,7 @@ function chair(){
       beam(p(x,.16,-.25),p(x,.16,.23),.039,.036,c);
       tube(p(x,.04,-.228),p(x,.129,-.246),.033,.031,c,WOOD,7);
       tube(p(x,.04,.226),p(x,.129,.226),.033,.031,c,WOOD,7);
-      lathe(p(x,1.19,-.411),[[.031,0],[.017,.021],[.033,.048],[.019,.071],[.003,.078]],7,oak,WOOD);
+      turned(p(x,1.19,-.411),[[.031,0],[.018,.016],[.02,.024],[.032,.04],[.032,.054],[.02,.071],[0,.078]],9,oak);
       let from=p(x,1.19,-.406);
       for(let j=1;j<=6;j++){
         const tip=p(x*(1-j/6),1.19+.061*sin(j*PI/12),-.406);
@@ -1072,8 +1088,8 @@ function rockerCushion(p){
     }
     // Turned collars below the arms and little brass rosettes.
     const x=.292*d;
-    lathe(p(x,.509,.238),[[.034,0],[.039,.017],[.032,.031],[.036,.073],[.043,.091],
-      [.031,.099],[.032,.142],[.042,.161]],8,oak,WOOD);
+    turned(p(x,.509,.238),[[.034,0],[.039,.017],[.03,.031],[.034,.06],[.043,.085],
+      [.036,.099],[.03,.12],[.034,.146],[.042,.161]],9,oak);
     tube(p(x,.692,.348),p(x,.692,.359),.021,.014,piping,BRASS,7,true);
   }
 }

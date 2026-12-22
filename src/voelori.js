@@ -313,7 +313,7 @@ function cabinTokens(){
 function taper(x,y,z,h,flame){
   aside(seed,()=>{
     // On the front the unpatterned plaster surface has just enough shine for wax.
-    const m=batch===solid?PLASTER:CLOTH,tallow=flame&&m===PLASTER?tint(0xa8926c,.86):tint(0xc9ad84,.8);
+    const m=batch===solid?PLASTER:CLOTH,tallow=flame&&m===PLASTER?tint(0xa8926c,.76):tint(0xc9ad84,.8);
     const low=rnd(0,TAU),swell=rnd(0,TAU),foot=rnd(1.18,1.36),r=.0335,k=m===CLOTH?8:11,lit=flame?1:.62;
     const lip=a=>-.0085*pow(max(0,cos(a-low)),3);
     const rows=[[r*foot,-.002,.8],[r*foot*.97,.004,.9],[r*1.2,.0095,.92],[r*1.04,.019,.86],[r*.99,h*.45,.86+.2*lit],
@@ -352,7 +352,7 @@ function candleFlame(p,h,r,col,lean=0,k=8){
 // under pointed arches, and a swept hood with a vent. Open to the weather on all sides.
 function newelLantern(x,z){
   // The flame is a hand's breadth away and lights the metal hard, so it is painted nearly black.
-  const iron=mul(steel,.34),o=[x,0,z],hood=mul(steel,.17),half=.064;
+  const iron=mul(steel,.34),o=[x,0,z],hood=mul(steel,.3),half=.064;
   moulded(o,half,half,[[-.012,1.085],[.013,1.085],[.017,1.091],[.012,1.101],[.004,1.104],[.004,1.109],[-.002,1.109],[-.004,1.102]],iron,IRON);
   for(const a of [-1,1])for(const b of [-1,1])
     beam([x+a*.061,1.1,z+b*.061],[x+a*.061,1.372,z+b*.061],.0085,.0085,iron,IRON);
@@ -366,5 +366,5 @@ function newelLantern(x,z){
     beam(q(-.058,1.14),q(.058,1.14),.006,.006,iron,IRON);
   }
   moulded(o,half,half,[[-.012,1.36],[.004,1.36],[.006,1.371],[.018,1.372],[.022,1.378],[.021,1.384,1.6],[-.004,1.402],[-.022,1.428],[-.036,1.456]],hood,IRON);
-  turned([x,1.452,z],[[.021,0],[.021,.018],[.031,.02],[.032,.026],[.018,.036],[.007,.041],[.006,.046],[.0115,.053],[.0115,.06],[0,.072]],9,iron,IRON);
+  turned([x,1.452,z],[[.021,0],[.021,.018],[.031,.02],[.032,.026],[.018,.036],[.007,.041],[.006,.046],[.0115,.053],[.0115,.06],[0,.072]].map(([r,y])=>[r,y,y>.04?mul(agedGold,.5):1]),9,iron,IRON);
 }

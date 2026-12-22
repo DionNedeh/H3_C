@@ -499,7 +499,8 @@ function entranceCarving(){
   const leaf=tint(0xbb914f),bronze=tint(0x946440),burl=tint(0x5b2c21);
   const paint=tint(0x491b24);
   box(0,3.169,.144,1.512,.061,.043,burl);
-  box(0,3.126,.153,1.606,.025,.093,bronze,BRASS);
+  moulding([-.803,3.128,.152],[.803,3.128,.152],[[0,-.02],[.032,-.02],[.036,-.009],[.049,.001],[.053,.013],[0,.015]],mul(oak,.5));
+  box(0,3.146,.199,1.604,.006,.009,mul(leaf,.6),BRASS);
   // Stop the gilding before the pendant beneath the centre of the sign.
   for(const d of [-1,1]){
     const p=(x,y,z=.167)=>[d*x,y,z];
@@ -514,11 +515,23 @@ function entranceCarving(){
       const t=i/10;
       return [.787*t,3.627-.304*t*t*(3-2*t)+.031*sin(PI*t*2)];
     };
-    for(let j=0;j<10;j++){
-      const [u,y]=top(j),[v,h]=top(j+1);
-      beam(p(u,y,.129),p(v,h,.129),.053,.159,burl);
-      beam(p(u,y+.019,.21),p(v,h+.019,.21),.016,.017,leaf,BRASS);
-    }
+    // Cornice and gilt lip are swept along the curve in one piece each, so the grain bends too.
+    const sweep=(y0,y1,z0,z1,col,m)=>{
+      const s0=rnd(0,8);
+      let run=0;
+      for(let j=0;j<16;j++){
+        const [u,y]=top(j/1.6),[v,h]=top((j+1)/1.6),l=hypot(v-u,h-y),n=norm([d*(y-h),v-u,0]);
+        const a=(q,z)=>[d*u,y+q,z],b=(q,z)=>[d*v,h+q,z];
+        face(a(y0,z1),b(y0,z1),b(y1,z1),a(y1,z1),Z,col,m,l,y1-y0,s0+run,0);
+        face(a(y1,z1),b(y1,z1),b(y1,z0),a(y1,z0),n,mul(col,1.15),m,l,z1-z0,s0+run,.1);
+        face(a(y0,z1),b(y0,z1),b(y0,z0),a(y0,z0),mul(n,-1),mul(col,.7),m,l,z1-z0,s0+run,.4);
+        run+=l;
+      }
+      face([d*.787,3.323+y0,z0],[d*.787,3.323+y0,z1],[d*.787,3.323+y1,z1],[d*.787,3.323+y1,z0],mul(X,d),mul(col,.8),m,z1-z0,y1-y0,s0);
+    };
+    sweep(-.027,.027,.05,.2,burl,WOOD);
+    sweep(.004,.021,.19,.2085,mul(burl,1.6),WOOD);
+    sweep(.021,.032,.18,.2165,mul(leaf,.8),BRASS);
     // Small fans in the two corners are set back under the cornice.
     for(let j=0;j<4;j++){
       const a=.47*j;
@@ -527,20 +540,23 @@ function entranceCarving(){
     }
     const pilaster=.798;
     post(d*pilaster,1.999,.07,.123,2.39,.131,burl);
-    for(const [y,w,h,c] of [[.934,.168,.219,dark],[1.081,.148,.074,bronze],
-      [2.81,.132,.056,bronze],[2.936,.169,.171,burl],[3.055,.201,.046,bronze]]){
-      box(d*pilaster,y,.083,w,h,.159,c,c===bronze?BRASS:WOOD);
-    }
+    const foot=[d*pilaster,0,.083],wide=.0615,deep=.0655,line=mul(bronze,.6);
+    moulded(foot,wide,deep,[[.021,.822],[.021,1.03],[.015,1.05],[.005,1.062],[.005,1.076],[0,1.09]],dark,WOOD,{lid:false});
+    moulded(foot,wide,deep,[[0,2.782],[.009,2.79],[.009,2.806],[.002,2.815],[.0135,2.834],[.0135,3.018],[.02,3.032],[.033,3.044],[.038,3.054],[.038,3.078]],burl);
+    for(const [y,off] of [[1.069,.005],[2.798,.009],[3.028,.0165]])
+      moulded(foot,wide,deep,[[off-.003,y-.007],[off+.003,y-.004],[off+.003,y+.004],[off-.003,y+.007]],line,BRASS,{lid:false});
     for(const s of [-1,1]){
       const x=pilaster+s*.045;
       tube(p(x,1.11,.135),p(x,2.801,.135),.012,.012,oak,WOOD,6);
       // Rolled acanthus leaves split back from the top of the fluting.
       const from=p(pilaster+.012*s,2.823,.165);
-      const to=p(pilaster+.069*s,3.011,.165);
-      carvedLeaf(from,to,[.023,0,0],.018,Z,leaf);
+      const to=p(pilaster+.06*s,2.976,.165);
+      carvedLeaf(from,to,[.019,0,0],.014,Z,mul(leaf,.55));
+      carvedLeaf(p(pilaster+.02*s,2.826,.164),p(pilaster+.052*s,2.886,.164),[.012,0,0],.01,Z,mul(leaf,.4));
     }
+    carvedLeaf(p(pilaster,2.828,.166),p(pilaster,3.012,.166),[.021,0,0],.018,Z,mul(leaf,.7));
     for(const [a,b] of [[1.124,1.356],[1.777,1.356],[1.819,2.329],[2.774,2.329]]){
-      carvedLeaf(p(pilaster,a,.134),p(pilaster,b,.134),[.035,0,0],.011,Z,bronze);
+      carvedLeaf(p(pilaster,a,.134),p(pilaster,b,.134),[.021,0,0],.01,Z,mul(bronze,.55));
     }
     // Cast a small shadow under the hinges on the two deep reveals.
     for(const y of [1.212,2.654]){
@@ -567,11 +583,11 @@ function entranceCarving(){
     }
     for(const y of [.306,.723]){
       const foot=p(.554+.123*d,y,.033),end=p(.554+.275*d,y+.163,.033);
-      carvedLeaf(foot,end,add(mul(u,.04),mul(Y,-.054*d)),.014,n,bronze);
+      carvedLeaf(foot,end,add(mul(u,.021),mul(Y,-.029*d)),.014,n,bronze);
     }
   }
-  carvedLeaf(p(.554,.286,.033),p(.554,.91,.033),mul(u,.207),.017,n,burl,WOOD);
-  carvedLeaf(p(.554,.394,.047),p(.554,.791,.047),mul(u,.109),.018,n,leaf);
+  carvedLeaf(p(.554,.286,.033),p(.554,.91,.033),mul(u,.13),.017,n,burl,WOOD);
+  carvedLeaf(p(.554,.394,.047),p(.554,.791,.047),mul(u,.058),.018,n,leaf);
   batch=solid;
 }
 
