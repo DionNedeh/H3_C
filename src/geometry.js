@@ -17,7 +17,12 @@ const mul=(a,t)=>[a[0]*t,a[1]*t,a[2]*t];
 const at=(a,b,t)=>[a[0]+b[0]*t,a[1]+b[1]*t,a[2]+b[2]*t];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-const norm=a=>mul(a,1/(hypot(...a)||1));
+// Called for nearly every corner in the world, so no spread and no hypot here: both are slow.
+// Profiles pass slopes of two numbers.
+function norm([x,y,z=0]){
+  const k=1/(sqrt(x*x+y*y+z*z)||1);
+  return [x*k,y*k,z*k];
+}
 const lerp=(a,b,t)=>at(a,sub(b,a),t);
 const dir=(a,h=0)=>[cos(a),h,sin(a)];
 const tint=(hex,k=1)=>[hex>>16,(hex>>8)&255,hex&255].map(n=>pow(n/255,2)*k);
@@ -136,6 +141,22 @@ class Stream {
     a[i]=p[0];a[i+1]=p[1];a[i+2]=p[2];a[i+3]=n[0];a[i+4]=n[1];a[i+5]=n[2];
     a[i+6]=u;a[i+7]=v;a[i+8]=c[0];a[i+9]=c[1];a[i+10]=c[2];a[i+11]=m;
     this.offset+=12;this.count++;
+  }
+  // Three corners at once, laid out one after another in h as they are stored here.
+  triangle(h){
+    for(let k=0;k<36;k+=12){
+      if(this.offset===this.page.length){
+        this.parts.push(this.page);
+        this.page=new Float32Array(min(this.offset*2,12*32768));
+        this.offset=0;
+      }
+      const a=this.page,o=this.offset,m=h[k+11];
+      if(m>=13&&m<=16)this.cutout=true;
+      for(let i=0;i<12;i++)a[o+i]=h[k+i];
+      this.offset+=12;
+    }
+    if(!closedDepth)this.cullable=false;
+    this.count+=3;
   }
   // The triangles go up as a list of indices into the stream's distinct vertices: a vertex
   // that several triangles share, alike in all twelve numbers, is stored and transformed

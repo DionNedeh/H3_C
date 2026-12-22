@@ -38,7 +38,8 @@ const solidBoxes=[
 // Distance from point p to the segment a-b, in the ground plane.
 function segmentDistance(px,pz,ax,az,bx,bz){
   const dx=bx-ax,dz=bz-az,t=clamp(((px-ax)*dx+(pz-az)*dz)/(dx*dx+dz*dz||1));
-  return hypot(px-ax-dx*t,pz-az-dz*t);
+  const x=px-ax-dx*t,z=pz-az-dz*t;
+  return sqrt(x*x+z*z);
 }
 // pushed is null while the door follows the viewer, or 'open' / 'rest' once they have
 // pushed it themselves; it holds there until they walk away from it.

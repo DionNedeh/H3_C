@@ -55,8 +55,9 @@ function farSeed(name){
 
 // ---- The open ground before any area shapes it: low rolling land, rising into a ring
 // of hills beyond the edge of where one may walk.
-function farBase(x,z){
-  let h=(farFbm(x*.011,z*.011,4)-.5)*8+(farFbm(x*.043,z*.043,3)-.5)*1.6+(farFbm(x*.19,z*.19,2)-.5)*.25;
+const farRoll=(x,z)=>farFbm(x*.011,z*.011,4);
+function farBase(x,z,roll=farRoll(x,z)){
+  let h=(roll-.5)*8+(farFbm(x*.043,z*.043,3)-.5)*1.6+(farFbm(x*.19,z*.19,2)-.5)*.25;
   // The land falls away gently southward, toward the ravine and the line.
   h-=smooth(-20,-260,z)*3;
   // Keep the near country and mapped sites intact. Move the outer slopes
@@ -291,18 +292,25 @@ const field={
 // ---- Geometry gathered by place: triangles fall into square cells by their middle, so
 // each cell can be culled whole.
 class FarTiles {
-  constructor(size){this.size=size;this.cells=new Map();this.pending=[]}
+  constructor(size){this.size=size;this.cells=new Map();this.held=new Float64Array(36);this.corner=0}
+  // Two million corners pass through here at load, so they wait for their triangle in
+  // plain numbers: an array for each would keep the garbage collector busy for a second.
   vertex(p,n,u,v,c,m){
-    this.pending.push([[p[0],p[1],p[2]],n,u,v,c,m]);
-    if(this.pending.length<3)return;
-    const tri=this.pending;this.pending=[];
-    const cx=(tri[0][0][0]+tri[1][0][0]+tri[2][0][0])/3,cz=(tri[0][0][2]+tri[1][0][2]+tri[2][0][2])/3;
-    const key=floor(cx/this.size)+','+floor(cz/this.size);
+    const h=this.held,o=this.corner*12;
+    h[o]=p[0];h[o+1]=p[1];h[o+2]=p[2];h[o+3]=n[0];h[o+4]=n[1];h[o+5]=n[2];
+    h[o+6]=u;h[o+7]=v;h[o+8]=c[0];h[o+9]=c[1];h[o+10]=c[2];h[o+11]=m;
+    if(++this.corner<3)return;
+    this.corner=0;
+    // A cell's key in one number; the valley spans far fewer than 2048 cells a side.
+    const i=floor((h[0]+h[12]+h[24])/3/this.size),j=floor((h[2]+h[14]+h[26])/3/this.size),key=(i+1024)*2048+j+1024;
     let cell=this.cells.get(key);
     if(!cell)this.cells.set(key,cell={stream:new Stream(),lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
-    for(const [q,n2,u2,v2,c2,m2] of tri){
-      cell.stream.vertex(q,n2,u2,v2,c2,m2);
-      for(let a=0;a<3;a++){cell.lo[a]=min(cell.lo[a],q[a]);cell.hi[a]=max(cell.hi[a],q[a])}
+    cell.stream.triangle(h);
+    const {lo,hi}=cell;
+    for(let k=0;k<36;k+=12)for(let a=0;a<3;a++){
+      const q=h[k+a];
+      if(q<lo[a])lo[a]=q;
+      if(q>hi[a])hi[a]=q;
     }
   }
 }
@@ -311,22 +319,33 @@ class BoundStream extends Stream {
   constructor(){super();this.lo=[Infinity,Infinity,Infinity];this.hi=[-Infinity,-Infinity,-Infinity]}
   vertex(p,n,u,v,c,m){
     super.vertex(p,n,u,v,c,m);
-    for(let a=0;a<3;a++){this.lo[a]=min(this.lo[a],p[a]);this.hi[a]=max(this.hi[a],p[a])}
+    const {lo,hi}=this;
+    for(let a=0;a<3;a++){
+      const q=p[a];
+      if(q<lo[a])lo[a]=q;
+      if(q>hi[a])hi[a]=q;
+    }
   }
 }
 
 // ---- Building, inside the renderer, after the front is built.
 function farBuild(){
   const n=FIELD.n,H=far.height=new Float32Array(n*n),C=far.cover=new Uint8Array(n*n*4);
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++)H[j*n+i]=farBase(FIELD.x0+i*FIELD.step,FIELD.z0+j*FIELD.step);
+  // The broad roll of the land shapes the ground and gathers the frost, so keep it.
+  const roll=new Float64Array(n*n);
+  for(let j=0,k=0;j<n;j++)for(let i=0;i<n;i++,k++){
+    const x=FIELD.x0+i*FIELD.step,z=FIELD.z0+j*FIELD.step;
+    H[k]=farBase(x,z,roll[k]=farRoll(x,z));
+  }
   // Hoarfrost lies thicker in the hollows and on the open ground, in drifts.
   for(let j=0;j<n;j++)for(let i=0;i<n;i++){
     const x=FIELD.x0+i*FIELD.step,z=FIELD.z0+j*FIELD.step;
-    const drift=farFbm(x*.07+3,z*.07-8,3),hollow=clamp((farFbm(x*.011,z*.011,4)-.5)*-3+.2);
+    const drift=farFbm(x*.07+3,z*.07-8,3),hollow=clamp((roll[j*n+i]-.5)*-3+.2);
     // Frost will not lie on the steep faces of the hills; bare rock shows there instead.
     const il=max(i-1,0),ir=min(i+1,n-1),jd=max(j-1,0),ju=min(j+1,n-1);
     const slope=hypot((H[j*n+ir]-H[j*n+il])/((ir-il)*FIELD.step),(H[ju*n+i]-H[jd*n+i])/((ju-jd)*FIELD.step));
-    const bare=smooth(.5,1.05,slope+(farFbm(x*.05-6,z*.05+2,3)-.5)*.7);
+    // Three octaves of noise stay under .875, so on gentler ground than this it cannot matter.
+    const bare=slope<.237?0:smooth(.5,1.05,slope+(farFbm(x*.05-6,z*.05+2,3)-.5)*.7);
     C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift)+.35*hollow,0,.62)*(1-.85*bare));
     C[(j*n+i)*4+2]=floor(255*.9*bare);
   }
