@@ -32,6 +32,55 @@ function check(){
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
 
+  // Builders pass slopes of two numbers as well as directions of three.
+  for(const v of [[3,4],[3,4,0],[-2,3,6],[0,0,1e-3]]){
+    const n=norm(v),l=Math.hypot(...v);
+    assert.equal(n.length,3);
+    n.forEach((c,i)=>assert(abs(c-(v[i]??0)/l)<1e-12));
+  }
+  assert.equal(hypot(2,3,6),7);
+
+  // The placement of a copy is written out by hand: turn, then the two leans, then scale.
+  {
+    const kit={places:[]},about=(a,i,j)=>[0,1,2].map(r=>[0,1,2].map(c=>
+      r===c?(r===i||r===j?cos(a):1):r===i&&c===j?-sin(a):r===j&&c===i?sin(a):0));
+    const times=(a,b)=>a.map(row=>[0,1,2].map(c=>row[0]*b[0][c]+row[1]*b[1][c]+row[2]*b[2][c]));
+    for(const [turn,x,z] of [[0,0,0],[1.3,.4,-.25],[-2.7,-.6,.35]]){
+      farPlace(kit,5,-7,{y:2,turn,lean:[x,z],scale:[2,3,.5]});
+      const {rows}=kit.places.at(-1),m=times(about(turn,0,2),times(about(z,1,2),about(x,0,1)));
+      for(let r=0;r<3;r++){
+        for(let c=0;c<3;c++)assert(abs(rows[r*4+c]-m[r][c]*[2,3,.5][c])<1e-6,'Placement '+r+c);
+        assert.equal(rows[r*4+3],[5,2,-7][r]);
+      }
+    }
+  }
+  // A row of the ground's noise is the same noise point by point.
+  {
+    const xs=Float64Array.from({length:240},(_,i)=>-60+i*.5);
+    for(const [z,scale,ox,oz,octaves] of [[-31.5,.011,0,0,4],[12,.07,3,-8,3],[-300,.19,0,0,2]])
+      farFbmRow(new Float64Array(xs.length),xs,z,scale,ox,oz,octaves)
+        .forEach((v,i)=>assert.equal(v,farFbm(xs[i]*scale+ox,z*scale+oz,octaves)));
+  }
+  // Tiles take the same corners as a stream of their own would, each triangle whole.
+  {
+    const tiles=new FarTiles(32),plain=new Stream();
+    for(const s of [tiles,plain]){
+      batch=s;
+      aside(4471,()=>{for(const [x,z] of [[0,0],[31.9,5],[-.1,-32.1]])lump([x,1,z],[.8,.6,.7],paint,ROCK,7,4)});
+      // Alone in its cell, with the farthest corner first and the nearest last.
+      for(const p of [[80,9,81],[72,3,70],[70,1,69]])s.vertex(p,Y,0,0,paint,ROCK);
+    }
+    const triples=a=>Array.from({length:a.length/36},(_,i)=>a.slice(i*36,i*36+36).join()).sort();
+    const held=[...tiles.cells.values()].flatMap(c=>triples(c.stream.merged()));
+    assert(tiles.cells.size>2);
+    assert.deepEqual(held.sort(),triples(plain.merged()));
+    for(const {stream,lo,hi} of tiles.cells.values()){
+      assert.equal(stream.cullable,stream.count>3); // Only closed shapes may lose their backs.
+      const a=stream.merged();
+      for(let i=0;i<a.length;i+=12)for(let k=0;k<3;k++)assert(a[i+k]>=lo[k]-1e-5&&a[i+k]<=hi[k]+1e-5);
+    }
+  }
+
   // Shallow metalwork is sensitive to inverted vertex normals at the
   // rim. Check all three corners, both faces and the pole fans of each
   // turned shape. Work away from the origin to include float rounding.

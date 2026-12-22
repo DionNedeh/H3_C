@@ -16,13 +16,23 @@ function check(){
   for(const group of [far.tiles,far.glassTiles])
     for(const cell of group.cells.values())streams.add(cell.stream);
   for(const kit of far.kits)for(const lod of kit.lods)streams.add(lod.stream);
-  let triangles=0;
+  const front=new Set([terrain,solid,plants,woods,pond,glass]);
+  let triangles=0,snow=0;
   for(const stream of streams){
     assert.equal(stream.count%3,0,'Incomplete triangle');
     const a=stream.merged();
     for(let i=0;i<a.length;i+=12){
       for(let j=i;j<i+12;j++)if(!Number.isFinite(a[j]))assert.fail('Invalid vertex at '+i/12);
       if(!a[i+3]&&!a[i+4]&&!a[i+5])assert.fail('Missing normal at '+i/12);
+      // Where other materials keep surface coordinates, snow keeps its depth and whether it
+      // lies on open ground. Depth may pass 0 and 1 a little, to put the edge of the snow
+      // partway across a face. Only the far side's shader can draw it.
+      if(a[i+11]===SNOW){
+        snow++;
+        if(front.has(stream))assert.fail('Snow in the rain at '+a.slice(i,i+3).join(', '));
+        if(!(a[i+6]>=-.5&&a[i+6]<=2&&(a[i+7]===0||a[i+7]===1)))
+          assert.fail('Snow depth '+a[i+6]+', '+a[i+7]+' at '+a.slice(i,i+3).join(', '));
+      }
       if(i%36)continue;
       const x=a[i+12]-a[i],y=a[i+13]-a[i+1],z=a[i+14]-a[i+2];
       const u=a[i+24]-a[i],v=a[i+25]-a[i+1],w=a[i+26]-a[i+2];
@@ -31,6 +41,7 @@ function check(){
       triangles++;
     }
   }
+  assert(snow>0);
   // The contact map follows the terrain grid, with no projected smudge
   // under objects suspended above it. Overlapping feet do not stack.
   {
