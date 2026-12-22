@@ -348,7 +348,7 @@ void main(){
   if(portalOpen>.5)enter(P);
   vec3 v=normalize(eye-P),n=normalize(facing);
   if(dot(n,v)<0.)n=-n;
-  float edge=1.-dot(n,v),near=1./(1.+pow((P.y-1.915)/.085,2.));
+  float edge=1.-dot(n,v),off=(P.y-1.915)/.085,near=1./(1.+off*off);
   vec2 r=normalize(reflect(-v,n).xz);
   float ember=pow(max(0.,dot(r,normalize(vec2(2.4,-3.5)-P.xz))),26.);
   float pane=pow(max(0.,dot(r,normalize(vec2(-1.6,.3)-P.xz))),40.);

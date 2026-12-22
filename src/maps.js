@@ -9,12 +9,16 @@ function foliageMaps(gl){
   seed=463;
   // Averaged alone, the smaller sizes of a picture close the gaps between its needles until
   // a far bough is one flat patch. Each size is thinned to the share of level 0 that passes
-  // the shaders' cutoff (plant() in lighting.js).
+  // the shaders' cutoff (plant() in lighting.js). That means reading the canvas, which some
+  // browsers answer with made-up pixels for privacy. There even a blank one reads as painted,
+  // and the driver's own averages have to do.
+  const legible=!ctx.getImageData(0,0,16,16).data.some(v=>v);
   function save(layer){
     const cutoff=255*(layer?.35:.222),put=(level,n,texels)=>
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,level,0,0,layer,n,n,1,gl.RGBA,gl.UNSIGNED_BYTE,texels);
+    put(0,s,canvas);
+    if(!legible){ctx.clearRect(0,0,s,s);return}
     let from=ctx.getImageData(0,0,s,s).data,share=0;
-    put(0,s,new Uint8Array(from.buffer));
     for(let i=3;i<from.length;i+=4)if(from[i]>=cutoff)share++;
     share/=s*s;
     for(let level=1,n=s/2;n;level++,n>>=1){
@@ -25,7 +29,7 @@ function foliageMaps(gl){
       let at=255,passed=0;
       while(at>1&&(passed+=tally[at])<share*n*n)at--;
       const thin=min(1.3,cutoff/at);
-      for(let k=0;k<to.length;k++)out[k]=k%4===3?min(255,to[k]*thin):to[k];
+      for(let k=0;k<to.length;k++)out[k]=k%4===3?min(255,Math.ceil(to[k]*thin)):to[k];
       put(level,n,out);from=to;
     }
     ctx.clearRect(0,0,s,s);
@@ -117,6 +121,7 @@ function foliageMaps(gl){
     }
   }
   save(3);
+  if(!legible)gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);

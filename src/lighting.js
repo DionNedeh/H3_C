@@ -554,9 +554,9 @@ void main(){
   vec3 specTint=vec3(1.);
   if(mat==5){
     // Flames and lit glass burn white where the eye looks deepest into them and redden
-    // toward the edge.
+    // toward the edge. Cold light, as under the barred door, is the same from every side.
     float deep=abs(dot(n,v));
-    color=vec4(C*fire*mix(vec3(.46,.27,.17),vec3(1.09),deep*sqrt(deep)),1.);return;
+    color=vec4(C*fire*(C.r>C.b?mix(vec3(.46,.27,.17),vec3(1.09),deep*sqrt(deep)):vec3(1.)),1.);return;
   }
   if(mat==8){
     vec2 q=P.xz;
@@ -879,8 +879,9 @@ vec3 farLamps(vec3 p,vec3 n,vec3 v,float gloss,float spec,vec3 specTint){
 }
 `;
 
-// Dedicated far-side terrain shader: mat==3 only, zero discard, single relief fetch,
-// dead wear & duplicate farCover removed, strata/frost/shadow early-outs.
+// Dedicated far-side terrain shader: mat==3 only and no discard. One relief fetch on gentle
+// ground and two more on steep rock near by; strata, frost and shadow are skipped where they
+// cannot show.
 const farFieldFS=`#version 300 es
 precision highp float;
 precision highp sampler2DArray;
@@ -1184,7 +1185,7 @@ void main(){
     float fresnel=.03+.8*pow(1.-max(dot(v,wn),0.),5.);
     vec3 mirror;
     // The mirror holds the Mere alone. Water anywhere else sends back the sky.
-    if(mirrorMode==3&&abs(P.y-mirrorLevel)<.3){
+    if(mirrorMode==3&&abs(P.y-mirrorLevel)<.02){
       vec2 at=clamp(gl_FragCoord.xy*pixel+ripple,pixel,1.-pixel);
       mirror=texture(mirrorMap,at).rgb;
       if(open<.98){
