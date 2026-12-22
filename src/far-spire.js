@@ -1565,6 +1565,7 @@ function spireRing(){
     });
     const sh={H,W,D,seed:rnd(0,100),tilt:kind==='recumbent'?rnd(-.03,.03):rnd(-.32,.32),taper:kind==='recumbent'?.04:rnd(.08,.24),
       col:mul(pick([T.ring,T.ring,T.lichen]),rnd(.75,1.05))};
+    if(kind!=='recumbent')aside(farSeed('spire/shoulder'+i),()=>{sh.shoulder=pick([-1,1])*rnd(.08,.16)*H*(i<2?.6:1)});
     if(kind==='fallen'){
       // Lying on its face where it fell outward, sunk a little, a hollow where its foot stood.
       const lay=norm(add(out,mul(along,rnd(-.4,.4)))),side=norm(cross(Y,lay)),c=at([x,0,z],lay,H*.4);
@@ -1607,6 +1608,7 @@ function spireRing(){
         farLight(at(cup,Y,.2),[.5,.8,1.25],3.6);
       } else farPillar(x,z,max(W,D)*.85,g-1,g+H);
     }
+    spireDrift(x,z,W,kind==='recumbent'?D:D*1.15,along,kind==='recumbent'?1.5:1);
     spireShards(x,z,W,sh.col);
   }));
 }
@@ -1620,29 +1622,53 @@ function spireShards(x,z,W,col){
   }
 }
 // A standing stone, or the part of one from 'from' to 'to' (fractions of its height H). Its
-// section is a slab W across and D through, squared off with uneven flat faces; it swells a
-// little low down and narrows upward, rain has cut shallow flutes down its upper part, and
-// its top is a worn ridge that slopes across it. A broken end is rough. It runs along axis
-// from origin, with its width along 'across'; sink is how far its foot goes into the ground.
+// section is a slab W across and D through, squared off with uneven flat faces. It was split
+// along its bedding, so it is built of beds that stand a little proud of one another or have
+// flaked back, with chips off the arrises, a crack working down from the head and one
+// shoulder gone. A broken end is rough. It runs along axis from origin, with its width along
+// 'across'; sink is how far its foot goes into the ground.
 function spireMonolith(sh,origin,axis,across,{from=0,to=1,sink=0,band=false}){
-  const rows=16,cols=24,{H,W,D,seed}=sh,through=norm(cross(across,axis));
-  const angle=j=>j/cols*TAU;
+  const cols=24,{H,W,D,seed,shoulder=0}=sh,through=norm(cross(across,axis));
+  const angle=j=>j/cols*TAU,edge=v=>Math.sign(v)*abs(v)**.4;
+  // Where the rows lie: a pair close together at each ledge, and one between ledges.
+  const beds=5,fs=[0],bedOf=[0],draw={};
+  aside(farSeed('spire/beds'+seed+from),()=>{
+    let last=0;
+    for(let b=0;b<beds;b++){
+      const f=(b+.75+rnd(-.28,.28))/(beds+.3);
+      fs.push((last+f)/2,f-.006,f+.006);bedOf.push(b,b,b+1);last=f;
+    }
+    fs.push((last+1)/2,1);bedOf.push(beds,beds);
+    // Chips by row and arris, and the crack's column on one of the broad faces.
+    draw.chips=fs.map(()=>[0,1,2,3].map(()=>rnd()<.34?rnd(.05,.17):rnd(0,.03)));
+    draw.crack=pick([5,7,17,19]);draw.deep=rnd(.05,.15);
+  });
+  const rows=fs.length-1;
   // Each column's offset from a plain slab: broad flat faces, then a little roughness.
-  const facet=j=>{const p=angle(j);return 1+.16*(farNoise(seed+cos(p)*1.1,seed*.7+sin(p)*1.1)-.5)*2};
+  const facet=j=>{const p=angle(j);return 1+.13*(farNoise(seed+cos(p)*1.1,seed*.7+sin(p)*1.1)-.5)*2};
   const broken=(j,at)=>at*H+.16*(farNoise(seed*1.3+cos(angle(j))*2.4,sin(angle(j))*2.4)-.5)*2;
   const crest=j=>{
-    const p=angle(j),ex=Math.sign(cos(p))*abs(cos(p))**.5;
-    return H*(.97-.06*(farNoise(seed+cos(p)*1.7,4+sin(p)*1.7)))+sh.tilt*ex*W-.1*max(0,farNoise(seed*2+cos(p)*3,sin(p)*3)-.6);
+    const p=angle(j),ex=edge(cos(p));
+    return H*(.97-.06*(farNoise(seed+cos(p)*1.7,4+sin(p)*1.7)))+sh.tilt*ex*W-.1*max(0,farNoise(seed*2+cos(p)*3,sin(p)*3)-.6)
+      -abs(shoulder)*smooth(.42,.8,ex*Math.sign(shoulder))-(j===draw.crack?draw.deep*.8:0);
   };
   const bottom=j=>from>0?broken(j,from):-sink,top=j=>to<1?broken(j,to):crest(j);
-  const point=(j,y,inset=1)=>{
+  const point=(j,y,inset=1,i=-1)=>{
     const p=angle(j),c=cos(p),s=sin(p),hn=clamp(y/H,0,1);
     const swell=(1+.07*sin(PI*min(1,hn*1.3))-sh.taper*hn)*facet(j)*inset;
-    const rough=1+.05*(farNoise(seed+c*2.3,y*.9+s*2.3)-.5)*2-.05*max(0,sin(p*9+seed))**6*smooth(.35,1,hn);
-    return [Math.sign(c)*abs(c)**.5*W*swell*rough,y,Math.sign(s)*abs(s)**.5*D*swell*rough];
+    let rough=1+.05*(farNoise(seed+c*2.3,y*.9+s*2.3)-.5)*2-.05*max(0,sin(p*9+seed))**6*smooth(.35,1,hn);
+    if(i>=0){
+      const b=bedOf[i];
+      rough-=.13*smooth(.35,.75,farNoise(seed+b*3.7+c*1.2,b*5.1+s*1.2));
+      // Arrises are the columns at 45 degrees. A chip takes a little of its neighbours too.
+      const q=((j-3)%6+6)%6,near=min(q,6-q),corner=floor(((j+1)%cols)/6)%4;
+      if(near<2)rough-=draw.chips[i][corner]*(near?.4:1);
+      if(j===draw.crack&&from===0&&to===1)rough-=draw.deep*smooth(.38,.95,hn);
+    }
+    return [edge(c)*W*swell*rough,y,edge(s)*D*swell*rough];
   };
   const grid=[];
-  for(let i=0;i<=rows;i++)grid.push(Array.from({length:cols},(_,j)=>point(j,mix(bottom(j),top(j),i/rows))));
+  for(let i=0;i<=rows;i++)grid.push(Array.from({length:cols},(_,j)=>point(j,mix(bottom(j),top(j),fs[i]),1,i)));
   // The worn top: a ring drawn in and up, then its middle; a broken end is flatter.
   const lid=(end,inset,rise)=>{
     const ring=Array.from({length:cols},(_,j)=>{const q=point(j,end(j),inset);q[1]+=rise;return q});
@@ -1665,59 +1691,52 @@ function spireMonolith(sh,origin,axis,across,{from=0,to=1,sink=0,band=false}){
     n=hypot(...n)<1e-9?norm(away):norm(n);
     return dot(n,away)<0?mul(n,-1):n;
   }));
-  // Darker and damp near the ground, paler where it broke, with patches of lichen.
-  const fresh=(i)=>(from>0&&i<2)||(to<1&&i>=R-2);
-  const colour=(i,q)=>{
-    const y=q[1]-farGround(q[0],q[2]),lichen=smooth(.58,.7,farNoise(q[0]*1.4+seed,q[2]*1.4+q[1]*.9));
-    let c=mul(sh.col,(.62+.38*smooth(0,1.1,y))*(1+.2*(farNoise(q[0]*2.6-seed,q[1]*2.6+q[2])-.5)));
-    c=lerp(c,mul(spireTone.lichen,1.25),lichen*.55);
-    if(to===1&&i>=R-2){
-      const rime=farNoise(q[0]*4+seed,q[2]*4);
-      c=lerp(c,spireTone.ice,.5*smooth(.28,.84,rime));
-    }
-    return fresh(i)?mul(sh.col,1.2):c;
+  // Darker and damp near the ground, paler where it broke or lately flaked, streaked under the
+  // ledges, with crusts of pale lichen and rime on the side the wind comes from.
+  const fresh=(i)=>(from>0&&i<2)||(to<1&&i>=R-2),crust=tint(0x9a9a84),moss=mul(spireTone.lichen,.95);
+  const colour=(i,j,q)=>{
+    const y=q[1]-farGround(q[0],q[2]),n=N[i][j];
+    if(fresh(i))return mul(sh.col,1.2);
+    let c=mul(sh.col,(.5+.5*smooth(-.1,1.2,y))*(1+.55*(farNoise(q[0]*2.6-seed,q[1]*2.6+q[2])-.5))*(.8+.3*farNoise(seed+(q[0]+q[2])*4.5,q[1]*.5)));
+    c=lerp(c,moss,.38*smooth(.55,.72,farNoise(q[0]*1.4+seed,q[2]*1.4+q[1]*.9)));
+    c=lerp(c,crust,.75*smooth(.66,.74,farNoise(q[0]*4.1+seed*2,q[1]*3.4+q[2]*4.1)));
+    const wind=smooth(.1,.9,-.55*n[0]-.75*n[2]+.35*n[1]);
+    c=lerp(c,spireTone.ice,.3*wind*smooth(.42,.7,farNoise(q[0]*3.3+q[2]*3.3,q[1]*2.2+seed)));
+    if(to===1&&i>=R-2)c=lerp(c,spireTone.ice,.5*smooth(.28,.84,farNoise(q[0]*4+seed,q[2]*4)));
+    return c;
   };
-  const tones=world.map((r,i)=>r.map(q=>colour(i,q)));
+  const tones=world.map((r,i)=>r.map((q,j)=>colour(i,j,q)));
   if(band)aside(farSeed('spire/seals'+seed),()=>spireSeals(world,N,axis));
-  const vertex=(a,b,n=N[a][b%cols])=>V(world[a][b%cols],n,b/cols*4*(W+D),a/(R-1)*H,tones[a][b%cols],ROCK);
-  // The break is abrupt enough for a smooth normal from the side to
-  // point back through the end. Give its freshly split facets a sharp
-  // edge, retaining the continuous weathering on the sides.
-  const fracture=([a,b],[c,d],[e,f])=>{
-    const p=world[a][b%cols],q=world[c][d%cols],r=world[e][f%cols];
-    const n=norm(cross(sub(q,p),sub(r,p)));
-    vertex(a,b,n);vertex(c,d,n);vertex(e,f,n);
+  // A facet that turns sharply from its neighbours keeps its own normal, so ledges, chips and
+  // the crack stay crisp while the worn faces between them stay soft.
+  const facetAt=(...t)=>{
+    const p=t.map(([a,b])=>world[a][b%cols]),n=norm(cross(sub(p[1],p[0]),sub(p[2],p[0]))),raw=t.some(([a])=>fresh(a));
+    // The ends are mapped flat, so the grain does not run in to their middle points.
+    const cap=from>0&&t.some(([a])=>a<2)||t.some(([a])=>a>=R-2);
+    for(const [a,b] of t){
+      const v=N[a][b%cols],d=dot(v,n),m=raw||d<.2?n:d<.93?norm(lerp(v,n,.85)):v;
+      const q=world[a][b%cols],flat=sub(q,origin);
+      V(q,m,cap?dot(flat,across):b/cols*4*(W+D),cap?dot(flat,through):dot(flat,axis),tones[a][b%cols],ROCK);
+    }
   };
+  // Cap centres are single points, so only a fan survives there. Through is across × axis, so
+  // going up the stone before going round it winds both halves outward.
   for(let i=0;i<R-1;i++)for(let j=0;j<cols;j++){
-    if(from>0&&i<2||to<1&&i>=R-3){
-      if(i>0)fracture([i,j],[i+1,j+1],[i,j+1]);
-      if(i<R-2)fracture([i,j],[i+1,j],[i+1,j+1]);
-      continue;
-    }
-    // Cap centres are single points. Keep the surviving fan and unwrap
-    // the last column's texture coordinates across the stone's seam.
-    // Through is across × axis, so advancing up the stone before
-    // advancing around it gives the outward winding on both halves.
-    if(i!==0||from===0){vertex(i,j);vertex(i+1,j+1);vertex(i,j+1)}
-    if(i!==R-2){vertex(i,j);vertex(i+1,j);vertex(i+1,j+1)}
+    if(i!==0||from===0)facetAt([i,j],[i+1,j+1],[i,j+1]);
+    if(i!==R-2)facetAt([i,j],[i+1,j],[i+1,j+1]);
   }
-  // A few mineral seams follow the actual surface, tracing a hairline
-  // down from the weathered rim. The dark fissure widens at the break.
-  if(from===0&&to===1&&sink>0)aside(farSeed('spire/split'+seed),()=>{
-    for(const side of [6,18]){
-      const start=side+floor(rnd(-2,3)),steps=floor(rnd(3,9));
-      let prev=null,j=start;
-      for(let i=0;i<=steps;i++){
-        const row=R-3-i,normal=N[row][j],v=world[row][j];
-        const edge=norm(cross(normal,Y)),p=at(v,normal,.004);
-        const w=mix(.022,.003,i/steps),a=at(p,edge,-w),b=at(p,edge,w);
-        if(prev)face(prev[0],prev[1],b,a,normal,mul(sh.col,.18),ROCK,w,.15);
-        prev=[a,b];if(rnd()<.43)j+=rnd()<.5?-1:1;
-        j=clamp(j,1,cols-2);
-      }
-    }
-  });
   return {rim:world[R-2],mid:world[R-1][0]};
+}
+// Snow packed round a stone's foot, deepest in its lee. It thins to nothing in ragged tongues,
+// taking the colour of the earth as it goes.
+function spireDrift(x,z,W,D,face,deep=1){
+  const k=20,lee=[.6,.8],snow=mul(tint(0xb4c0cc),.36),earth=tint(0x3f3833);
+  weatheredSkin([1.62,1.36,1.02,.62].map((q,j)=>Array.from({length:k},(_,i)=>{
+    const f=i/k*TAU,c=cos(f),s=sin(f),wx=face[0]*c*W-face[2]*s*D,wz=face[2]*c*W+face[0]*s*D,l=hypot(wx,wz)||1;
+    const ragged=farNoise(x+c*3.1,z+s*3.1),e=.25+.75*max(0,(wx*lee[0]+wz*lee[1])/l)+.7*(ragged-.4);
+    const reach=((q-.62)*clamp(.3+1.1*e,.2,1.35)+.62)/max(.7,l/max(W,D)*1.1),px=x+wx*reach,pz=z+wz*reach;
+    return [px,farGround(px,pz)+[-.025,.022,.11,.21][j]*clamp(.35+e,.3,1.3)*deep-(j?0:.01),pz];
+  })),(j,i,q)=>lerp(earth,snow,[0,.35,.9,1][j]*(.7+.5*farNoise(q[0]*7,q[2]*7))),SOIL,{loop:true});
 }
 
 // Eight stones have kept their old iron bindings. Sample the actual
@@ -1725,14 +1744,18 @@ function spireMonolith(sh,origin,axis,across,{from=0,to=1,sink=0,band=false}){
 // The offering on the inward face hangs freely from its brass rivet.
 function spireSeals(world,N,axis){
   const T=spireTone,brass=tint(0xa07645),iron=tint(0x392f2b),n=world[0].length;
-  const row=floor(rnd(9,13));
+  // It sits on one bed, between two ledges, about two thirds of the way up.
+  const height=i=>dot(sub(world[i][0],world[0][0]),axis),whole=height(world.length-3),goal=whole*rnd(.52,.72);
+  let row=1;
+  for(let i=1;i<world.length-3;i++)if(height(i+1)-height(i)>.18&&abs(height(i)-goal)<abs(height(row)-goal))row=i;
+  const wide=height(row+1)-height(row),level=v=>norm(sub(v,mul(axis,dot(v,axis))));
   const band=(j,u,offset=.012)=>{
     const k=(n+j)%n;
-    return at(lerp(world[row][k],world[row+1][k],u),N[row][k],offset);
+    return at(lerp(world[row][k],world[row+1][k],.5+(u-.5)*min(1,.25/wide)),level(N[row][k]),offset);
   };
   // Each strip rests on the corresponding triangle of the stone.
   for(let j=0;j<n;j++){
-    const j1=(j+1)%n,normal=norm(add(N[row][j],N[row][j1]));
+    const j1=(j+1)%n,normal=level(add(N[row][j],N[row][j1]));
     for(const [a,b,col] of [[.19,.65,iron],[.65,.774,brass]]){
       const diagonal=t=>lerp(band(j,0),band(j1,1),t);
       const p=diagonal(a),q=diagonal(b);
@@ -1741,7 +1764,7 @@ function spireSeals(world,N,axis){
       face(band(j,a),p,q,band(j,b),normal,col,material,.15,.08);
     }
   }
-  const edge=6,normal=N[row][edge],p=band(edge,.479);
+  const edge=6,normal=level(N[row][edge]),p=band(edge,.479);
   const q=at(p,normal,.092),across=norm(cross(normal,axis));
   tube(at(p,normal,-.061),q,.092,.051,brass,BRASS,6,true);
   // Keep a little clearance even where the stone swells at the foot.
