@@ -54,19 +54,24 @@ function turned(o,rows,k,col,m=WOOD,warp=null){
     const dr=rows[j][0]-rows[j-1][0],dy=rows[j][1]-rows[j-1][1];
     slopes.push(norm([dy,-dr,0]));along.push(along[j-1]+hypot(dr,dy));
   }
-  const normal=(j,q,a)=>{
+  // Every ring is worked out once, since six corners share each of its points.
+  const turn=[...Array(k)].map((_,i)=>[cos(i*TAU/k),sin(i*TAU/k)]);
+  const rings=rows.map(([r,y],j)=>turn.map(([c,d],i)=>{
+    const p=[o[0]+r*c,o[1]+y,o[2]+r*d];
+    return warp?warp(p,j,i*TAU/k):p;
+  }));
+  const normals=(j,q)=>{
     const n=slopes[j],near=slopes[j+q],r=near&&dot(n,near)>.42?norm(add(n,near)):n;
-    return [r[0]*cos(a),r[1],r[0]*sin(a)];
-  };
-  const point=(j,i)=>{
-    const a=i%k*TAU/k,p=[o[0]+rows[j][0]*cos(a),o[1]+rows[j][1],o[2]+rows[j][0]*sin(a)];
-    return warp?warp(p,j,a):p;
+    return turn.map(([c,d])=>[r[0]*c,r[1],r[0]*d]);
   };
   const paint=rows.map(r=>r[2]===undefined?col:Array.isArray(r[2])?r[2]:mul(col,r[2]));
-  for(let j=1;j<rows.length;j++)for(let i=0;i<k;i++){
-    const put=(row,at)=>V(point(row,at),normal(j-1,row===j?1:-1,at*TAU/k),s+along[row],t+at/k*wide,paint[row],m);
-    if(rows[j-1][0]){put(j-1,i);put(j,i+1);put(j-1,i+1)}
-    if(rows[j][0]){put(j-1,i);put(j,i);put(j,i+1)}
+  for(let j=1;j<rows.length;j++){
+    const below=normals(j-1,-1),above=normals(j-1,1);
+    const put=(row,at)=>V(rings[row][at%k],(row===j?above:below)[at%k],s+along[row],t+at/k*wide,paint[row],m);
+    for(let i=0;i<k;i++){
+      if(rows[j-1][0]){put(j-1,i);put(j,i+1);put(j-1,i+1)}
+      if(rows[j][0]){put(j-1,i);put(j,i);put(j,i+1)}
+    }
   }
 }
 // A square moulding mitred at its corners: a post's plinth or cap, a lamp's roof. hx and hz
@@ -1293,7 +1298,7 @@ function copperEaves(){
     }
     const q=(x,y)=>p(x,y,-.257);
     lathe(q(4.192,3.322),[[.059,0],[.062,.051],[.098,.143],
-      [.136,.151],[.137,.178],[.084,.216]],8,patina,IRON);
+      [.136,.151],[.137,.178],[.084,.216]],8,mul(patina,.7),IRON);
     // The kick at the foot drains towards the old foundation, within
     // the footprint of the corner post and clear of the porch railing.
     const path=[q(4.192,3.361),q(4.192,3.273),q(3.666,3.036),
@@ -1308,7 +1313,7 @@ function copperEaves(){
       turned(q(x,y),[[.054,-.032],[.061,-.027],[.061,-.014],[.0575,-.01],[.0575,.01],[.061,.014],[.061,.027],[.054,.032]],10,lerp(patina,copper,.45),IRON);
     }
     const out=path.at(-1),inlet=path.at(-2),v=norm(sub(out,inlet));
-    tube(at(out,v,-.027),out,.059,.059,patina,IRON,8);
+    tube(at(out,v,-.027),out,.059,.059,mul(patina,.45),IRON,8);
     tube(at(out,v,-.022),at(out,v,-.005),.048,.048,tar,IRON,8,true);
   }
 }
