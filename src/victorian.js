@@ -187,7 +187,7 @@ function porchIron(){
       }
       wire([[a,2.41,1.957],...scroll],.016,steel,IRON,5);
       lump(scroll.at(-1),[.043,.048,.025],agedGold,BRASS,6,4,0);
-      for(const y of [1.76,1.825,2.39])box(a,y,1.837,.172,.024,.194,agedGold,BRASS);
+      for(const y of [1.76,1.825,2.39])box(a,y,1.837,.172,.022,.194,mul(agedGold,.42),BRASS);
     }
     // A climbing cane trained around the outer post, still bearing a few blooms.
     let last=[s*3.46,ground(s*3.46,2.11)-.063,2.11];
@@ -408,7 +408,7 @@ function porchScreen(){
       // this face. Keep both beads at the edges of the post.
       for(const z of [1.759,1.916]){
         const r=y=>[x+flank*.079,y,z];
-        tube(r(1.823),r(2.389),.011,.011,brass,BRASS,5);
+        tube(r(1.823),r(2.389),.009,.009,mul(brass,.34),BRASS,5);
       }
     }
     // Small spears rising from a run of open iron diamonds.
