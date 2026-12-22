@@ -1,6 +1,9 @@
 'use strict';
 // Metres, Y up. All dimensions and colors are generated locally.
-const {sin, cos, sqrt, floor, PI, abs, max, min, hypot, pow, atan2, exp}=Math;
+const {sin, cos, sqrt, floor, PI, abs, max, min, pow, atan2, exp}=Math;
+// Math.hypot guards against overflow at several times the cost of the sum. Lengths here are
+// asked for tens of millions of times while the world is built, and none is that long.
+function hypot(x,y=0,z=0){return sqrt(x*x+y*y+z*z)}
 const TAU=PI*2, X=[1,0,0], Y=[0,1,0], Z=[0,0,1];
 let seed=93495;
 function rnd(a=0,b=1){
@@ -17,10 +20,9 @@ const mul=(a,t)=>[a[0]*t,a[1]*t,a[2]*t];
 const at=(a,b,t)=>[a[0]+b[0]*t,a[1]+b[1]*t,a[2]+b[2]*t];
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-// Called for nearly every corner in the world, so no spread and no hypot here: both are slow.
 // Profiles pass slopes of two numbers.
 function norm([x,y,z=0]){
-  const k=1/(sqrt(x*x+y*y+z*z)||1);
+  const k=1/(hypot(x,y,z)||1);
   return [x*k,y*k,z*k];
 }
 const lerp=(a,b,t)=>at(a,sub(b,a),t);

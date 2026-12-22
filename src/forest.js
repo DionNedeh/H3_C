@@ -1914,7 +1914,9 @@ function facesAway(){
 // all of it. Lay the triangles from the given vertex on down again square by square, and leave
 // out what lies wholly in the ground: the undersides of the stones, the feet of posts and roots.
 function layBySquares(stream,size,head,from=0){
-  const all=stream.merged(),rest=all.slice(from*12),squares=new Map(),faces=facesAway();
+  const all=stream.merged(),rest=all.slice(from*12),faces=facesAway(),order=new Float64Array(rest.length/36);
+  const square=q=>floor(q/(3*size))+512;
+  let kept=0;
   for(let b=0;b<rest.length;b+=36){
     if(faces(rest,b))continue;
     let v=b;
@@ -1922,13 +1924,14 @@ function layBySquares(stream,size,head,from=0){
     if(v===b+36)continue;
     // What is above the head lies apart from the rest, for the views that look up or down.
     const high=rest[b+1]+rest[b+13]+rest[b+25]>3*head?2**22:0;
-    const k=high+zOrder(floor((rest[b]+rest[b+12]+rest[b+24])/(3*size))+512,floor((rest[b+2]+rest[b+14]+rest[b+26])/(3*size))+512);
-    const square=squares.get(k);
-    if(square)square.push(b);else squares.set(k,[b]);
+    // The square and then the place in the old order, in one number to sort by.
+    order[kept++]=(high+zOrder(square(rest[b]+rest[b+12]+rest[b+24]),square(rest[b+2]+rest[b+14]+rest[b+26])))*2**24+b/36;
   }
   let o=from*12;
-  for(const [,square] of [...squares].sort((a,b)=>a[0]-b[0]))
-    for(const b of square)for(let j=0;j<36;j++)all[o++]=rest[b+j];
+  for(const k of order.subarray(0,kept).sort()){
+    const b=k%2**24*36;
+    for(let j=0;j<36;j++)all[o++]=rest[b+j];
+  }
   stream.parts=[all.subarray(0,o)];stream.count=o/12;
 }
 function layOutdoors(){

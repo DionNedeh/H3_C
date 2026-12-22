@@ -525,12 +525,13 @@ const villageColours={
 };
 // Builds something without the triangles hidden(q) picks out; q is [point, normal, ...] thrice.
 class VillageSieve {
-  constructor(to,hidden){this.to=to;this.hidden=hidden;this.wait=[]}
-  vertex(...v){
-    const q=this.wait;
-    if(q.push(v)<3)return;
-    if(!this.hidden(q))for(const v of q)this.to.vertex(...v);
-    q.length=0;
+  constructor(to,hidden){this.to=to;this.hidden=hidden;this.q=[[],[],[]];this.held=0}
+  vertex(p,n,u,v,c,m){
+    const q=this.q,e=q[this.held++];
+    e[0]=p;e[1]=n;e[2]=u;e[3]=v;e[4]=c;e[5]=m;
+    if(this.held<3)return;
+    this.held=0;
+    if(!this.hidden(q))for(const e of q)this.to.vertex(e[0],e[1],e[2],e[3],e[4],e[5]);
   }
 }
 function villageWithout(hidden,build){
@@ -551,13 +552,17 @@ function villageSpared(o,lod,build){
   villageWithout(q=>{
     for(const w of walls){
       let d0=9,d1=-9,a0=99,a1=-99,y0=99,y1=-99;
+      // Most triangles lie nowhere near this wall, and their first corner tells.
       for(const [p] of q){
-        const d=dot(p,w.n)-w.k,a=dot(p,w.u)-w.o;
+        const d=dot(p,w.n)-w.k;
+        d0=min(d0,d);d1=max(d1,d);
+        if(d1>.05||d0<-T-.05)break;
+        const a=dot(p,w.u)-w.o;
         if(abs(a)>w.reach||p[1]<-.2||p[1]>w.top(a)){d1=99;break}
-        d0=min(d0,d);d1=max(d1,d);a0=min(a0,a);a1=max(a1,a);y0=min(y0,p[1]);y1=max(y1,p[1]);
+        a0=min(a0,a);a1=max(a1,a);y0=min(y0,p[1]);y1=max(y1,p[1]);
       }
       if(d1>.05||d0<-T-.05)continue;
-      const f=dot(q[0][1],w.n),flat=min(...q.map(v=>abs(dot(v[1],w.n))));
+      const f=dot(q[0][1],w.n),flat=min(abs(f),abs(dot(q[1][1],w.n)),abs(dot(q[2][1],w.n)));
       const gone=flat>.97?(f<0?d0>-T+.004:d1<-.004):d1<=.002&&d0>=-T-.002;
       if(shut&&flat>.97&&f<0)return true;
       if(gone&&!w.cuts.some(c=>a0<c[1]&&a1>c[0]&&y0<c[3]&&y1>c[2]))return true;
