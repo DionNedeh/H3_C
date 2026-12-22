@@ -89,7 +89,7 @@ function farLimb(segs,a,d,L,R,order,depth){
 // kind: 'crook' a twisted hardwood, 'spar' a dead conifer, 'pole' tall and thin with a high
 // crown, 'snag' snapped off, 'whip' a sapling.
 function farTreeSkeleton(kind){
-  const segs=[];
+  const segs=[],feet=[];
   const H={crook:rnd(8,12),spar:rnd(12,17),pole:rnd(13,18),snag:rnd(3.5,7),whip:rnd(3,5.5)}[kind];
   const R={crook:rnd(.26,.36),spar:rnd(.2,.28),pole:rnd(.16,.22),snag:rnd(.24,.34),whip:rnd(.05,.08)}[kind];
   const steps=kind==='whip'?5:8,lean=rnd(-.08,.08),wander=kind==='crook'?.5:kind==='spar'?.08:.2;
@@ -115,6 +115,7 @@ function farTreeSkeleton(kind){
   for(let j=0;j<5;j++){
     const f=j/5*TAU+rnd(-.3,.3),e=[cos(f)*R*rnd(3,5.5),-.12,sin(f)*R*rnd(3,5.5)];
     segs.push([[0,R*1.6,0],e,R*.55,.03,2]);
+    feet.push({f,L:hypot(e[0],e[2]),seg:segs[segs.length-1]});
   }
   if(kind==='spar'){
     // Whorls of short dead branches, drooping, shorter toward the top.
@@ -142,30 +143,198 @@ function farTreeSkeleton(kind){
       segs.push([p,add(p,[cos(f)*rnd(.4,1.1),rnd(.1,.5),sin(f)*rnd(.4,1.1)]),R*.3,R*.12,1]);
     }
   }
-  return segs;
+  // The first so many pieces are the trunk; feet are the roots, by direction and reach.
+  return Object.assign(segs,{kind,feet,trunk:steps});
 }
-// Draws a skeleton at level lod: 0 all of it, 1 down to small branches, 2 the trunk and limbs.
-function farTreeEmit(segs,lod,col,spar=false){
-  const deepest=[3,2,1][lod],sides=[[9,6,4,3],[6,4,3,3],[4,3,3,3]][lod];
+// Joins the pieces of each limb of a skeleton back into one line, so that it can be drawn
+// as a single skin: {order, p: points, r: radii}.
+function farLimbs(segs){
+  const open=new Map(),limbs=[];
   for(const [a,b,ra,rb,order] of segs){
-    if(order>deepest)continue;
-    if(lod===2&&order===1&&ra<.035)continue;
-    // Soot climbs the trunk from where the ground fire passed.
-    const c=order===0?mul(col,mix(.5,1,smooth(.2,2.6,a[1]))):col;
-    // Give bare branches enough width to read against the sky in the
-    // cheaper silhouettes. Keep the same skeleton and tapered tips.
-    const widen=lod===2?.026:lod===1?.009:0;
-    tube(a,b,ra+widen,rb+widen*.72,c,BARK,sides[order]);
+    const key=a.join();
+    let limb=open.get(key);
+    if(limb&&limb.order===order)open.delete(key);
+    else limbs.push(limb={order,p:[a],r:[ra]});
+    limb.p.push(b);limb.r.push(rb);open.set(b.join(),limb);
   }
-  // The upper whorls on a dead conifer used to disappear completely in
-  // the distance. Retain sparse, drooping boughs on its top half.
-  if(spar&&lod===2)aside(8532,()=>{
-    let j=0;
-    for(const [a,b,ra,rb,order] of segs){
-      if(order!==2||a[1]<5||b[1]>=a[1])continue;
-      if(j++%3===0)tube(a,b,ra+.037,.019,col,BARK,3);
+  return limbs;
+}
+// A round limb through points with its radius at each. Neighbouring pieces share their
+// rings, so a bend never opens; a last radius of nothing closes it to a point.
+// Gives back its first and last rings.
+function farSweep(points,radii,sides,col,mat=BARK){
+  const end=points.length-1,s=rnd(0,9),t=rnd(0,9);
+  let x,prev,first,run=0;
+  for(let i=0;i<=end;i++){
+    const d=norm(sub(points[min(end,i+1)],points[max(0,i-1)]));
+    x=x?norm(at(x,d,-dot(x,d))):norm(cross(d,abs(d[1])<.92?Y:Z));
+    const y=cross(x,d),ring=[];
+    if(i)run+=hypot(...sub(points[i],points[i-1]));
+    for(let j=0;j<=sides;j++){
+      const f=j*TAU/sides,n=add(mul(x,cos(f)),mul(y,sin(f)));
+      ring.push([at(points[i],n,radii[i]),n,s+run,t+radii[0]*f,col,mat]);
+      if(!prev||!j)continue;
+      if(radii[i]){V(...prev[j-1]);V(...ring[j-1]);V(...ring[j])}
+      V(...prev[j-1]);V(...ring[j]);V(...prev[j]);
     }
-  });
+    prev=ring;first??=ring;
+  }
+  return [first,prev];
+}
+// The same line with a point set on the curve between every two.
+function farBend({p,r}){
+  const P=[p[0]],R=[r[0]],q=i=>p[clamp(i,0,p.length-1)];
+  for(let i=1;i<p.length;i++){
+    P.push(sub(mul(add(p[i-1],p[i]),.5625),mul(add(q(i-2),q(i+1)),.0625)),p[i]);
+    R.push((r[i-1]+r[i])*.5,r[i]);
+  }
+  return [P,R];
+}
+// A twig too fine for a tube: one sliver, w across where it leaves a and nothing at b. It
+// stands on edge, which is how it shows from the ground. rime is how far its light side
+// turns up to where the frost settles.
+function farTwig(a,b,w,col,rime=.2){
+  const d=sub(b,a),up=[rnd(-.7,.7),1,rnd(-.7,.7)],n=norm(cross(d,up)),s=mul(norm(cross(n,d)),w*.5);
+  const lit=norm(add(n[2]>0?mul(n,-1):n,[0,rime,0]));
+  for(const [p,u,v] of [[sub(a,s),0,0],[add(a,s),0,w],[b,1,0]])V(p,lit,u,v,col,BARK);
+}
+// The girth of an upright trunk at t pieces up it, on the side a: ribbed, and spread at the
+// foot into a buttress over every root.
+function farGirth(segs,t,a){
+  const i=clamp(floor(t),0,segs.trunk-1),[A,B,r0,r1]=segs[i],y=mix(A[1],B[1],t-i),R=segs[1][2];
+  let foot=0;
+  for(const {f} of segs.feet)foot+=max(0,cos(a-f))**7;
+  return mix(r0,r1,t-i)*(1+.05*sin(a*3+y*.7)+.028*sin(a*7-y*1.9))+R*exp(-2.7*max(0,y+.05))*(.16+.62*foot);
+}
+const farTrunkRings=[[0,.12,.24,.4,.6,.9,1.3,1.9,2.7,3.6,4.6,5.7,6.8,8],[0,.2,.55,1.3,2.8,4.6,6.4,8],[0,.6,3.5,8]];
+// Draws a skeleton at level lod: 0 all of it down to the twigs, 1 its branches, 2 the trunk
+// and limbs with the crown in slivers, broad enough to read on a far hill. boughs hangs a
+// dead conifer with what is left of its ragged foliage.
+function farTreeEmit(segs,lod,col,boughs=false){
+  const {feet,trunk}=segs,widen=[0,.008,.03][lod],standing=!!feet;
+  const roots=new Set(standing?feet.map(f=>f.seg):[]),limbs=farLimbs(segs.filter(s=>!roots.has(s)));
+  const spar=segs.kind==='spar';
+  let top=null;
+  if(standing){
+    // One fluted trunk. Soot climbs it from where the ground fire passed.
+    const sides=[14,8,3][lod],R=segs[0][2];
+    let prev;
+    for(const k of farTrunkRings[lod]){
+      const t=k*trunk/8,i=min(trunk-1,floor(t)),o=lerp(segs[i][0],segs[i][1],t-i),ring=[];
+      const tone=mul(col,.48+.59*smooth(-.1,2.15,o[1])),slope=.02+.6*exp(-3*max(0,o[1]));
+      for(let j=0;j<=sides;j++){
+        const f=TAU*j/sides;
+        ring.push([at(o,dir(f),farGirth(segs,t,f)+widen),norm(dir(f,slope)),o[1],R*f,tone,BARK]);
+        if(prev&&j){
+          V(...prev[j-1]);V(...ring[j-1]);V(...ring[j]);
+          V(...prev[j-1]);V(...ring[j]);V(...prev[j]);
+        }
+      }
+      prev=ring;
+    }
+    top=prev;
+    if(lod<2)for(const {f,L} of feet)farRoot(f,L,R,lod,mul(col,.52),rnd(-.9,.9),rnd(-.2,-.1));
+  }
+  let nth=0;
+  // The limb in two pieces, or the one it has, drawn down to a point.
+  const spare=({p,r},wide,collar=1)=>{
+    const k=p.length-1,on=k>1?[0,k>>1,k]:[0,k];
+    return [on.map(i=>p[i]),on.map((i,j)=>i===k?0:(j?r[i]:r[i]*collar)+wide*(j?.7:1))];
+  };
+  for(const limb of limbs){
+    const {order,p,r}=limb,last=p.length-1,tip=p[last];
+    if(!order){
+      if(!standing)farSweep(p,r.map(q=>q+widen),[9,7,4][lod],col);
+      continue;
+    }
+    nth++;
+    if(spar&&last===1){
+      // A dead bough sags along its length and lifts a little at the end.
+      const L=hypot(...sub(tip,p[0])),end=at(tip,Y,L*.1),bow=t=>at(lerp(p[0],tip,t),Y,L*(.1*t-.2*t*(1-t)));
+      if(lod<2&&order<3)farSweep(lod?[p[0],end]:[p[0],bow(.26),bow(.52),bow(.77),end],lod?[r[0]*1.15+widen,0]:[r[0]*1.3,r[0]*.95,r[0]*.7,r[0]*.42,0],lod||order===2?3:4,col);
+      else if(lod<2)farTwig(p[0],tip,r[0]*2+widen,col);
+      else if(!boughs&&nth%3)farTwig(p[0],end,r[0]*2+widen*2,col);
+      continue;
+    }
+    if(lod===0){
+      if(order===1){
+        const [P,R]=farBend(limb);
+        // The collar where the limb leaves the trunk.
+        R[0]*=1.45;R[1]*=1.1;
+        farSweep(P,R,6,col);
+      }else if(order===2)farSweep(p,r,4,col);
+      else farSweep(...spare(limb,0),3,col);
+    }else if(lod===1){
+      if(order===1)farSweep(p,r.map((q,i)=>q*(i?1:1.3)+widen),4,col);
+      else if(order===2)farSweep(...spare(limb,widen),3,col);
+      else farTwig(p[0],tip,r[0]*2+widen*1.4,col);
+    }else if(order===1)farSweep(...spare(limb,widen,1.2),3,col);
+    else if(order===2||nth%2)farTwig(p[0],tip,r[0]*2+widen*1.8,col);
+  }
+  if(segs.kind!=='snag')aside(farSeed('spray')+limbs.length,()=>farSpray(limbs,lod,col,spar,boughs));
+  if(standing&&lod<2)aside(farSeed('stubs')+limbs.length,()=>farStubs(segs,lod,col));
+  return top;
+}
+// A root leaves its buttress on a shoulder, snakes over the ground and goes under. wander is
+// how far it strays to one side, and those that stray one way throw off a second.
+function farRoot(f,L,R,lod,col,wander,sink){
+  const u=dir(f),v=dir(f+PI*.5),p=(r,y,w=0)=>at(at([0,y,0],u,r),v,w),w=R*wander;
+  if(lod)return farSweep([p(R*.55,R*1.05),p(L*.6,.035,w*.5),p(L*1.1,sink,w)],[R*.42,R*.2,0],3,col);
+  farSweep([p(R*.55,R*1.05),p(R*1.35,R*.5),p(L*.6,.035,w*.5),p(L*1.1,sink,w)],[R*.46,R*.36,R*.2,.025],6,col);
+  if(w>0)farSweep([p(R*1.35,R*.5),p(L*.62,.02,-L*.24),p(L*.88,-.14,-L*.46)],[R*.26,R*.13,0],4,col);
+}
+// The haze of twigs at the ends of the limbs, and what hangs from a dead conifer's boughs.
+// Farther levels keep fewer and make them broader, so the crown holds its weight.
+function farSpray(limbs,lod,col,spar,boughs){
+  const every=(spar?[1,3,1e9]:[1,2,7])[lod],w=[.017,.026,.085][lod],dark=mul(col,.8),needle=tint(0x2f2c22,.8);
+  let k=0;
+  for(const {order,p,r} of limbs){
+    if(!order||r[0]>.09&&p.length<3)continue;
+    const last=p.length-1,tip=p[last],L=hypot(...sub(tip,p[0])),run=norm(sub(tip,p[last-1]));
+    if(spar){
+      if(order>2)continue;
+      const side=norm(cross(run,Y)),seat=t=>add(lerp(p[0],tip,t),[0,L*(.1*t-.2*t*(1-t)),0]);
+      if(boughs){
+        // Ragged, frost-bitten foliage: flat sprays along the bough and a fringe below it.
+        const n=[7,3,k++%4?1:0][lod],broad=[.075,.2,.72][lod];
+        for(let j=0;j<n;j++){
+          const t=lod>1?.03:.12+.8*(j+rnd(0,.8))/n,s=j%2?1:-1,f=(1.15-t)*L*rnd(.36,.62),a=seat(t);
+          const b=lod>1?at(seat(1),Y,-L*.12):at(at(at(a,run,f*.75),side,s*f*.62),Y,-f*rnd(.1,.75));
+          farTwig(a,b,broad*(.5+.5*min(1.6,L)),j%3?needle:dark,j%3?.15:.8);
+        }
+        continue;
+      }
+      // Bare branchlets that droop from either side.
+      const n=order===1?4:3;
+      for(let j=0;j<n;j++){
+        const t=.25+.7*(j+rnd(0,.9))/n,f=L*rnd(.16,.34)*(1.2-t*.5),s=j%2?1:-1;
+        const b=at(at(at(seat(t),run,f*.7),side,s*f*.55),Y,-f*rnd(.15,.8));
+        if(k++%every===0)farTwig(seat(t),b,w,col);
+      }
+      continue;
+    }
+    // One long twig from near the tip, then shorter ones back along the limb, each forked.
+    const n=order===1?2:3;
+    for(let j=0;j<n;j++){
+      const t=(j?rnd(.35,.95):1)*last,i=min(last-1,floor(t)),a=lerp(p[i],p[i+1],t-i);
+      const out=norm([run[0]*.9+rnd(-.9,.9),run[1]*.7+rnd(-.35,.85),run[2]*.9+rnd(-.9,.9)]);
+      const f=clamp(L*rnd(.3,.62),.24,1.15),b=at(a,out,f),fork=[rnd(.3,.75),rnd(.3,.75)],bend=[0,1].map(()=>norm(add(out,[rnd(-.8,.8),rnd(-.5,.8),rnd(-.8,.8)])));
+      if(k++%every)continue;
+      farTwig(a,b,w+(lod?r[0]*.5:0),col,.45);
+      if(!lod)for(const e of [0,1]){const o=lerp(a,b,fork[e]);farTwig(o,at(o,bend[e],f*(1-fork[e]*.5)*.6),w*.7,col,.5)}
+    }
+  }
+}
+// Snapped-off limbs: short stubs up the trunk with pale broken ends.
+function farStubs(segs,lod,col){
+  if(segs.kind==='whip')return;
+  const count=segs.kind==='spar'?3:4;
+  for(let j=0;j<count;j++){
+    const t=rnd(1.1,segs.trunk*.62),a=rnd(0,TAU),i=floor(t),R=farGirth(segs,t,a),r=min(.075,R*rnd(.2,.36)),L=rnd(.1,.34);
+    const o=lerp(segs[i][0],segs[i][1],t-i),d=norm(dir(a,rnd(.1,.7))),p=at(o,dir(a),R*.7),q=at(p,d,R*.3+L);
+    const cut=farSweep([p,q],[r*1.35,r],lod?3:5,col);
+    if(!lod)farSnap(cut[1],d,col,r*1.6);
+  }
 }
 // Bark has pulled away in narrow strips near the burn line. Use the
 // same tapered axis as the trunk instead of assuming a vertical cylinder.
@@ -173,10 +342,8 @@ function farTreeEmit(segs,lod,col,spar=false){
 function splitBark(segs,kind,col){
   const sap=mul(col,1.96),scorch=mul(col,.436);
   const seat=(t,a,lift=0)=>{
-    const i=floor(t),[A,B,r,s]=segs[i];
-    const f=t-i,y=mix(A[1],B[1],f);
-    const rad=mix(r,s,f)*(1+.056*sin(3*a+y*.7));
-    return at(lerp(A,B,f),dir(a),rad+lift);
+    const i=floor(t),[A,B]=segs[i];
+    return at(lerp(A,B,t-i),dir(a),farGirth(segs,t,a)+lift);
   };
   for(let j=0;j<3;j++){
     const a=j*2.399+rnd(-.35,.35);
@@ -197,8 +364,8 @@ function splitBark(segs,kind,col){
       if(i){
         const n=dir(b),base=kind==='snag'?scorch:col;
         for(let k=0;k<=1;k++){
-          face(prev[k],prev[k+1],next[k+1],next[k],n,scorch,BARK,.039,.24);
-          face(prev[k+3],prev[k+4],next[k+4],next[k+3],n,k===0?sap:base,BARK,.032,.24);
+          face(prev[k],next[k],next[k+1],prev[k+1],n,scorch,BARK,.24,.06,i*.24,k*.06);
+          face(prev[k+3],next[k+3],next[k+4],prev[k+4],n,k===0?sap:base,BARK,.24,.06,i*.24+2,k*.06);
         }
       }
       prev=next;
@@ -225,211 +392,325 @@ function splitBark(segs,kind,col){
   }
 }
 
-function farTreeKit(kind,tone){
+function farTreeKit(kind,tone,boughs=false){
   let segs=null,col=null;
   const build=lod=>{
     if(!segs){segs=farTreeSkeleton(kind);col=mul(tone,rnd(.8,1.15))}
-    // A single fluted trunk. Adjacent sections share their rings instead
-    // of leaving slivers of sky at every bend. Keep the original branch seats.
-    const count=kind==='whip'?5:8,sides=[9,6,4][lod],widen=[0,.009,.026][lod];
-    let prev;
-    for(let i=0;i<=count;i++){
-      const p=i?segs[i-1][1]:segs[0][0],r=(i?segs[i-1][3]:segs[0][2])+widen;
-      const ring=[];
-      for(let j=0;j<=sides;j++){
-        const f=TAU*j/sides;
-        const q=at(p,dir(f),r*(1+.056*sin(f*3+p[1]*.7)));
-        const n=norm(dir(f,i===0?.14:.016));
-        ring.push([q,n,p[1],TAU*segs[0][2]*j/sides,mul(col,.48+.59*smooth(-.1,2.15,p[1])),BARK]);
-        if(prev&&j){
-          V(...prev[j-1]);V(...ring[j-1]);V(...ring[j]);
-          V(...prev[j-1]);V(...ring[j]);V(...prev[j]);
-        }
-      }
-      prev=ring;
-    }
-    if(!lod&&kind==='snag'){
-      const p=segs[count-1][1];
-      for(let j=0;j<sides;j++){
-        for(const q of [p,prev[j+1][0],prev[j][0]])V(q,Y,q[0]-p[0],q[2]-p[2],mul(col,1.85),END_GRAIN);
-      }
-    }
-    farTreeEmit(segs.slice(count),lod,col,kind==='spar');
+    const top=farTreeEmit(segs,lod,col,boughs);
+    if(kind==='snag'&&lod<2)farSnap(top,Y,col,lod?.3:.5);
     if(!lod&&kind!=='whip')aside(farSeed('scars/'+kind)+floor(col[0]*1000),()=>splitBark(segs,kind,col));
-    // Ragged terminal forks on the nearest trees, pointing down from the
-    // dead conifers. Do not change the long-distance skeleton or its cost.
-    if(!lod)aside(farSeed('twigs/'+kind),()=>{
-      let left=kind==='spar'?18:11;
-      for(const [a,b,ra,rb,order] of segs){
-        if(!left||order<1||rb>.026||b[1]<1.3||rnd()<.59)continue;
-        left--;
-        const root=lerp(a,b,rnd(.46,.85)),out=mul(sub(b,a),.38);
-        const side=norm(cross(out,Y)),tip=add(at(root,side,rnd(-.22,.22)),out);
-        tip[1]+=kind==='spar'?-.19:.14;
-        tube(root,tip,min(.015,ra*.7),.0025,col,BARK,3);
-      }
-    });
   };
-  return farKit([[build,24],[build,70],[build,Infinity]]);
+  return farKit([[build,20],[build,60],[build,Infinity]]);
 }
 
 // ---- Smaller kits.
-function farTuftKit(tone){
+// The bend of a dead stem from p, heading v: lean is how far it stands from upright at the
+// root and fall how much further over its tip has come. Gives the point at t along it.
+function grassBend(p,v,L,lean,fall){
+  const d=dir(v),k=L/fall;
+  return t=>{const f=lean+fall*t;return at(at(p,d,k*(cos(lean)-cos(f))),Y,k*(sin(f)-sin(lean)))};
+}
+// One blade, w across at the root. Its upper face turns skyward as it lies over, which is
+// where the hoarfrost settles, so upright blades stay straw and fallen ones go white. rime
+// frosts the tip of one that stands.
+function grassBlade(p,v,L,lean,fall,w,col,pieces,rime=.45){
+  const s=dir(v+PI*.5),d=dir(v),bend=grassBend(p,v,L,lean,fall);
+  const row=t=>{
+    const f=lean+fall*t,n=norm([-d[0]*cos(f),sin(f)+rime*t,-d[2]*cos(f)]),c=mul(col,.34+1.1*smooth(0,.62,t)),h=w*.5*(1-t*.72);
+    return [bend(t),n,c,h];
+  };
+  let a=row(0);
+  for(let i=1;i<=pieces;i++){
+    const b=row(i/pieces),A=at(a[0],s,-a[3]),B=at(a[0],s,a[3]),t0=(i-1)/pieces,t1=i/pieces;
+    if(i===pieces){V(A,a[1],0,t0,a[2],GRASS);V(B,a[1],1,t0,a[2],GRASS);V(b[0],b[1],.5,1,b[2],GRASS)}
+    else{
+      const C=at(b[0],s,b[3]),D=at(b[0],s,-b[3]);
+      V(A,a[1],0,t0,a[2],GRASS);V(B,a[1],1,t0,a[2],GRASS);V(C,b[1],1,t1,b[2],GRASS);
+      V(A,a[1],0,t0,a[2],GRASS);V(C,b[1],1,t1,b[2],GRASS);V(D,b[1],0,t1,b[2],GRASS);
+    }
+    a=b;
+  }
+}
+// Three ways winter leaves the grass. 'tussock' is a dense clump with last year's growth
+// fallen round it, 'mat' is short stuff beaten flat over a pace of ground, with leaves
+// caught in it, and 'seed' a loose spray under a few tall stems that still hold their heads.
+function farTuftKit(form,tone){
   const build=lod=>{
-    const blades=lod?6:13;
-    for(let j=0;j<blades;j++){
-      const v=j*2.39+rnd(-.3,.3),r=rnd(.26,.62),d=norm(dir(v,rnd(1.2,3.4))),w=dir(v+1.57),n=norm(dir(v,.9));
-      const p=[rnd(-.06,.06),-.04,rnd(-.06,.06)],end=at(p,d,r),mid=at(lerp(p,end,.5),Y,r*.18);
-      const col=mul(tone,rnd(.7,1.25)),base=mul(col,.25);
-      const a=at(p,w,-.011),b=at(p,w,.011),e=at(mid,w,.008),k=at(mid,w,-.008);
-      V(a,n,0,0,base,GRASS);V(e,n,1,.5,col,GRASS);V(b,n,1,0,base,GRASS);
-      V(a,n,0,0,base,GRASS);V(k,n,0,.5,col,GRASS);V(e,n,1,.5,col,GRASS);
-      V(k,n,0,.5,col,GRASS);V(end,Y,.5,1,col,GRASS);V(e,n,1,.5,col,GRASS);
-      if(!lod&&j%5===0){
-        // Pale, flattened seed heads just below the tips.
-        const root=lerp(mid,end,.64),tip=at(end,d,.034),glume=mul(col,1.42);
-        for(const q of [at(root,w,-.016),tip,at(root,w,.016)])V(q,n,0,1,glume,GRASS);
+    const blade=(j,every,p,v,L,lean,fall,w,col,pieces)=>{
+      // Each farther level keeps every so many blades and widens them to hold the tone.
+      if(j%[1,every,every*3][lod]===0)grassBlade(p,v,L,lean,fall,w*[1,2,5][lod],col,[pieces,max(1,pieces-1),1][lod],rnd(.1,.9));
+    };
+    const straw=(a,b)=>mul(lerp(tone,tint(0x6f5a3c),rnd(0,.55)),rnd(a,b));
+    if(form==='tussock'){
+      const wind=rnd(0,TAU);
+      for(let j=0;j<46;j++){
+        const v=j*2.4+rnd(-.4,.4),r=.13*sqrt(rnd()),inner=1-r/.13;
+        blade(j,2,[cos(v)*r,-.03,sin(v)*r],v+rnd(-.5,.5),rnd(.2,.5)*(.8+.3*inner),rnd(.02,.4)*(1.4-inner),rnd(.4,1.9),rnd(.007,.012),straw(.62,1.3),j%3?2:3);
+      }
+      // The skirt: longer blades that have gone right over, most of them downwind.
+      for(let j=0;j<18;j++){
+        const v=j%3?wind+rnd(-.9,.9):rnd(0,TAU);
+        blade(j,2,[cos(v)*.1,-.01,sin(v)*.1],v,rnd(.26,.46),rnd(.75,1.05),rnd(.5,.78),rnd(.008,.012),straw(.5,1.05),2);
+      }
+    }else if(form==='mat'){
+      let j=0;
+      for(let k=0;k<30;k++){
+        const a=k*2.4,r=.84*sqrt((k+.3)/30),x=cos(a)*r+rnd(-.09,.09),z=sin(a)*r+rnd(-.09,.09),n=floor(rnd(5,9)),tall=rnd(.7,1.25);
+        for(let i=0;i<n;i++){
+          const v=i/n*TAU+rnd(-.6,.6),up=rnd()<.5;
+          blade(j++,4,[x+cos(v)*.022,-.016,z+sin(v)*.022],v,rnd(.07,.17)*tall,up?rnd(.1,.7):rnd(.8,1.15),rnd(.3,.62),rnd(.007,.012),straw(.6,1.3),1);
+        }
+      }
+      // Old thatch lying every way between them.
+      for(let i=0;i<46;i++){
+        const a=rnd(0,TAU),r=.8*sqrt(rnd());
+        blade(i,4,[cos(a)*r,rnd(0,.02),sin(a)*r],rnd(0,TAU),rnd(.14,.34),rnd(1.25,1.45),rnd(.12,.3),rnd(.006,.009),straw(.4,.95),1);
+      }
+      const leaf=[tint(0x5a3a26),tint(0x6d5238),tint(0x4b3a30)];
+      for(let i=0;i<12;i++){
+        const a=rnd(0,TAU),r=.8*sqrt(rnd()),o=[cos(a)*r,.012,sin(a)*r],v=rnd(0,TAU),s=rnd(.028,.055),curl=rnd(.2,.75),c=mul(pick(leaf),rnd(.6,1.2));
+        if(lod)continue;
+        const u=mul(dir(v),s),w=mul(dir(v+PI*.5),s*.55),A=sub(o,u),B=at(add(o,u),Y,s*curl);
+        for(const e of [-1,1]){
+          const E=at(at(o,w,e),Y,s*curl*.7),n=norm(add(Y,mul(w,-e*curl/s)));
+          for(const q of e>0?[A,E,B]:[A,B,E])V(q,n,q[0],q[2],e>0?c:mul(c,.7),CLOTH);
+        }
+      }
+    }else{
+      for(let j=0;j<16;j++){
+        const v=j*2.4+rnd(-.5,.5),r=rnd(0,.07);
+        blade(j,2,[cos(v)*r,-.02,sin(v)*r],v,rnd(.2,.46),rnd(.25,.8),rnd(.6,1.3),rnd(.006,.009),straw(.55,1.1),2);
+      }
+      const husk=mul(lerp(tone,tint(0x9a8662),.7),.95);
+      for(let j=0;j<6;j++){
+        const v=rnd(0,TAU),r=rnd(.01,.08),p=[cos(v)*r,-.02,sin(v)*r],L=rnd(.52,.92),lean=rnd(.02,.2),fall=rnd(.25,.75),c=straw(.7,1.1);
+        const seeds=Array.from({length:14},()=>[rnd(-1,1),rnd(.016,.034),rnd(.2,.9)]);
+        if(lod>1&&j%2)continue;
+        grassBlade(p,v,L,lean,fall,[.005,.009,.024][lod],c,[3,2,1][lod]);
+        const bend=grassBend(p,v,L,lean,fall);
+        if(lod===2)continue;
+        // The head: husks set alternately up the last of the stem, nodding with it.
+        seeds.forEach(([a,l,h],i)=>{
+          if(lod&&i%3)return;
+          const t=.64+.36*i/14,o=bend(t),d=norm(sub(bend(min(1,t+.05)),bend(t-.05))),s=dir(v+PI*.5+a),e=i%2?1:-1,q=at(at(o,d,l*h),s,e*l*.42);
+          const w=mul(norm(cross(d,s)),l*(lod?.7:.2)),n=norm([-d[2]*e,.35,d[0]*e]);
+          V(sub(o,w),n,0,.8,husk,GRASS);V(add(o,w),n,1,.8,husk,GRASS);V(q,n,.5,1,husk,GRASS);
+        });
       }
     }
   };
-  return farKit([[build,22],[build,48]],{shadow:false});
+  return farKit(form==='mat'?[[build,8],[build,24],[build,44]]:[[build,10],[build,28],[build,64]],{shadow:false});
 }
+// Dead brush: a crown of thin stems that arch out and over, with side shoots along them. A
+// few dark red hips have come through the frost.
 function farBrushKit(tone){
-  let twigs=null;
   const build=lod=>{
-    if(!twigs){
-      twigs=[];
-      const grow=(p,phi,L,r,depth)=>{
-        const f=phi+rnd(-.5,.5),b=at(p,dir(f,rnd(.5,2.2)),L);
-        twigs.push([p,b,r,r*.55,2-depth]);
-        if(depth>0)for(let k=0;k<2;k++)grow(lerp(p,b,rnd(.5,.95)),f+(k?1:-1)*rnd(.4,1.2),L*rnd(.45,.75),r*.55,depth-1);
-      };
-      for(let k=0;k<5;k++)grow([rnd(-.15,.15),-.05,rnd(-.15,.15)],rnd(0,TAU),rnd(.4,.9),rnd(.012,.022),2);
-    }
-    for(const [a,b,ra,rb,order] of twigs)if(order<=(lod?0:2))tube(a,b,ra,max(.003,rb),tone,BARK,3);
-    if(!lod){
-      // A few dark red hips survive the frost. Attached at forks rather
-      // than on every twig so the silhouette stays fine at a distance.
-      const red=tint(0x812930);
-      for(let i=1;i<twigs.length;i+=14){
-        const b=twigs[i][1];
-        for(const s of [-1,1]){
-          const fruit=add(b,[s*.021,-.032,0]);
-          tube(b,fruit,.004,.003,tone,BARK,3);
-          lump(fruit,[.018,.026,.019],red,CLOTH,4,2,0);
+    const stems=9;
+    for(let k=0;k<stems;k++){
+      const v=k/stems*TAU+rnd(-.4,.4),L=rnd(.55,1.35),p=[cos(v)*rnd(.02,.12),-.05,sin(v)*rnd(.02,.12)];
+      const bend=grassBend(p,v,L,rnd(.08,.5),rnd(.45,1.25)),r=rnd(.006,.011),c=mul(tone,rnd(.7,1.2));
+      if(!lod)farSweep([bend(0),bend(.3),bend(.65),bend(1)],[r,r*.8,r*.5,0],3,c);
+      else if(k%3)farTwig(p,bend(1),r*4,c);
+      const shoots=8;
+      for(let j=0;j<shoots;j++){
+        const t=.28+.68*(j+rnd(0,.7))/shoots,o=bend(t),run=norm(sub(bend(min(1,t+.05)),bend(t-.05))),s=j%2?1:-1;
+        const d=norm([run[0]+s*-sin(v)*rnd(.5,1.2)+rnd(-.3,.3),run[1]+rnd(.1,.8),run[2]+s*cos(v)*rnd(.5,1.2)+rnd(-.3,.3)]);
+        const f=L*rnd(.16,.4)*(1.25-t),b=at(o,d,f),fork=norm(add(d,[rnd(-.8,.8),rnd(-.4,.6),rnd(-.8,.8)])),hip=rnd()<.09;
+        if(lod&&(j+k)%3)continue;
+        farTwig(o,b,lod?.024:.0075,c,.4);
+        if(lod)continue;
+        farTwig(lerp(o,b,.45),at(lerp(o,b,.45),fork,f*.5),.006,c,.5);
+        if(hip){
+          const fruit=at(b,Y,-.02);
+          farTwig(b,fruit,.004,c);
+          lump(fruit,[.012,.016,.012],tint(0x812930),CLOTH,5,3,0);
         }
       }
     }
   };
-  return farKit([[build,30],[build,90]],{shadow:false});
+  return farKit([[build,18],[build,78]],{shadow:false});
 }
-function farRockKit(shape,tone){
-  // Split shale with a weathered shoulder. Both levels sample the same
-  // corners, lean and cap. The previous loose chips hovered on banks.
+// A stone split along its planes: a block bounded by a tilted top, a ring of steep faces and
+// broken shoulders between. Every corner is dressed back and takes its light from all the
+// faces that meet there, so the edges read as worn. Snow lies thick on what faces the sky.
+function farRockKit(shape,tone,until=Infinity){
+  let faces=null,colour,crust;
   const build=lod=>{
-    const [rx,ry,rz]=shape,k=lod?6:12,phase=rnd(0,TAU),cut=rnd(-.24,.24);
-    const color=mul(tone,rnd(.84,1.17)),high=[rx*.13,ry*1.29,-rz*.09],low=[0,-ry*.84,0];
-    const chip=Array.from({length:12},()=>rnd(.84,1.04));
-    const ring=(y,r,warp)=>Array.from({length:k},(_,j)=>{
-      const i=j*12/k,a=phase+TAU*j/k,f=r*chip[i];
-      const x=f*cos(a),z=f*sin(a);
-      return [rx*(x+.094*y),ry*(y+x*cut+warp*sin(a*3+phase)),rz*(z-.068*y)];
-    });
-    const rows=[ring(-.55,.79,.04),ring(.21,1,.13),ring(1.09,.62,.094)];
-    if(!lod)rows.splice(2,0,ring(.78,.87,.115));
-    const facet=(a,b,c,light)=>{
-      const n=norm(cross(sub(b,a),sub(c,a))),col=mul(color,light);
-      const uv=abs(n[1])>.68?[0,2]:abs(n[0])>abs(n[2])?[2,1]:[0,1];
-      for(const p of [a,b,c])V(p,n,p[uv[0]],p[uv[1]],col,ROCK);
-    };
-    for(let i=0;i<k;i++){
-      const j=(i+1)%k,cap=rows[rows.length-1];
-      facet(low,rows[0][i],rows[0][j],.44);
-      for(let h=1;h<rows.length;h++){
-        const a=rows[h-1],b=rows[h],light=.65+.46*h/(rows.length-1);
-        facet(a[i],b[i],b[j],light);
-        facet(a[i],b[j],a[j],light*.96);
+    if(!faces){
+      const planes=[[[0,-1,0],.78]],corners=[];
+      const cut=(a,up,d)=>planes.push([norm(dir(a,up)),d]);
+      planes.push([norm([rnd(-.26,.26),1,rnd(-.26,.26)]),rnd(.92,1.06)]);
+      const turn=rnd(0,TAU);
+      for(let i=0;i<8;i++)cut(turn+i*TAU/8+rnd(-.24,.24),rnd(-.16,.34),rnd(.74,1));
+      for(let i=0;i<6;i++)cut(turn+i*TAU/6+rnd(-.4,.4),rnd(.7,1.7),rnd(.86,1.04));
+      colour=mul(tone,rnd(.84,1.17));
+      // Corners that all but meet become one, for every face alike, so none leaves a gap.
+      const corner=p=>{
+        let c=corners.find(q=>hypot(...sub(q.at,p))<.07);
+        if(!c){
+          let m=[0,0,0];
+          for(const [q,e] of planes)if(abs(dot(q,p)-e)<.04)m=add(m,q);
+          corners.push(c={at:p,p:p.map((v,k)=>v*.965*shape[k]),n:norm(norm(m).map((v,k)=>v/shape[k]))});
+        }
+        return c;
+      };
+      faces=[];
+      for(const [n,d] of planes.slice(1)){
+        const u=norm(cross(n,abs(n[1])<.9?Y:X)),v=cross(n,u),o=mul(n,d);
+        let poly=[[-3,-3],[3,-3],[3,3],[-3,3]].map(([a,b])=>at(at(o,u,a),v,b));
+        for(const [m,e] of planes){
+          if(m===n)continue;
+          const next=[];
+          poly.forEach((p,k)=>{
+            const q=poly[(k+1)%poly.length],a=dot(m,p)-e,b=dot(m,q)-e;
+            if(a<=0)next.push(p);
+            if(a*b<0)next.push(lerp(p,q,a/(a-b)));
+          });
+          poly=next;
+        }
+        poly=poly.map(corner).filter((c,k,all)=>c!==all[(k+1)%all.length]);
+        if(poly.length>2)faces.push({poly,n:norm(n.map((c,k)=>c/shape[k]))});
       }
-      facet(high,cap[j],cap[i],1.24);
+      // The snow: a single drift over everything that faces up, out to where the stone turns
+      // too steep to hold it. over gives the height of the stone at (x, z) and its slope.
+      const over=(x,z)=>{
+        let y=9,up=1;
+        for(const [n,d] of planes)if(n[1]>.05){const h=(d-n[0]*x-n[2]*z)/n[1];if(h<y){y=h;up=norm(n.map((c,k)=>c/shape[k]))[1]}}
+        return [y,up];
+      };
+      crust=[];
+      const count=15,wander=rnd(0,TAU);
+      for(let j=0;j<count;j++){
+        const a=j*TAU/count;
+        let reach=0;
+        while(reach<1&&over(cos(a)*(reach+.04),sin(a)*(reach+.04))[1]>.69)reach+=.04;
+        reach*=.86+.12*sin(a*3+wander)+rnd(-.05,.04);
+        crust.push([0,.4,.78,.95,1].map((f,k)=>{
+          const x=cos(a)*max(.04,reach)*f,z=sin(a)*max(.04,reach)*f;
+          return [x*shape[0],over(x,z)[0]*shape[1]+[.062,.06,.05,.028,-.012][k],z*shape[2]];
+        }));
+      }
+    }
+    const snow=tint(0xb9c2cc);
+    closedDepth++;
+    for(const {poly,n} of faces){
+      const mid=mul(poly.reduce((s,q)=>add(s,q.p),[0,0,0]),1/poly.length);
+      const uv=abs(n[1])>.68?[0,2]:abs(n[0])>abs(n[2])?[2,1]:[0,1];
+      const tone2=p=>mul(colour,.42+.62*smooth(-.7*shape[1],.8*shape[1],p[1]));
+      const put=(p,m,c,mat=ROCK)=>V(p,m,p[uv[0]],p[uv[1]],c,mat);
+      if(lod){
+        const c=n[1]>.69?lerp(colour,snow,.55):tone2(mid);
+        for(let i=1;i<poly.length-1;i++)for(const q of [poly[0],poly[i],poly[i+1]])put(q.p,n,c);
+        continue;
+      }
+      // The face itself inside a worn border.
+      const inner=poly.map(q=>at(lerp(q.p,mid,.2),n,.02*shape[1]));
+      for(let i=0;i<poly.length;i++){
+        const j=(i+1)%poly.length,a=poly[i],b=poly[j],A=inner[i],B=inner[j],ca=tone2(a.p),cb=tone2(b.p);
+        put(a.p,a.n,ca);put(b.p,b.n,cb);put(B,n,cb);
+        put(a.p,a.n,ca);put(B,n,cb);put(A,n,ca);
+        if(i>0&&i<poly.length-1)for(const q of [inner[0],A,B])put(q,n,tone2(q));
+      }
+    }
+    if(!lod)crust.forEach((row,j)=>{
+      const next=crust[(j+1)%crust.length];
+      for(let k=1;k<row.length;k++){
+        const a=row[k-1],b=row[k],c=next[k],d=next[k-1],n=norm(cross(sub(a,b),sub(c,b))),lie=q=>norm(add(n,mul(norm([q[0],.3,q[2]]),.25)));
+        const pale=k>3?mul(snow,.82):snow;
+        for(const q of k>1?[a,b,c,a,c,d]:[a,b,c])V(q,lie(q),q[0],q[2],pale,PLASTER);
+      }
+    });
+    closedDepth--;
+  };
+  return farKit([[build,16],[build,until]]);
+}
+// The torn end of a trunk or a limb: splinters standing round the rim of ring, along d, and
+// the pale heart inside them.
+function farSnap(ring,d,col,jag,sides=null){
+  const n=ring.length-1,c=mul(ring.slice(0,n).reduce((s,v)=>add(s,v[0]),[0,0,0]),1/n);
+  const heart=at(c,d,jag*.08),pale=mul(col,1.75);
+  for(let j=0;j<n;j++){
+    const a=ring[j][0],b=ring[j+1][0],mid=lerp(a,b,.5),out=norm(sub(mid,c)),h=jag*(sides?.12+.88*max(0,cos(j*TAU/n-sides))*rnd(.5,1):rnd(.15,1));
+    for(const q of [heart,a,b])V(q,d,dot(sub(q,c),X)+dot(sub(q,c),Z),dot(sub(q,c),Y),pale,END_GRAIN);
+    const tip=at(lerp(mid,c,rnd(.02,.3)),d,h);
+    for(const q of [a,b,tip])V(q,out,q===tip?h:0,q===b?.06:0,col,BARK);
+  }
+}
+// A fallen trunk along its local x axis, about L long: bowed, tapering, torn off at both
+// ends, with the stubs of its limbs and snow lying in patches along the top.
+function farLogKit(tone,L){
+  const build=lod=>{
+    const R=rnd(.18,.3),bend=rnd(-.2,.2),roll=rnd(0,TAU),steps=6,points=[],radii=[];
+    const knots=Array.from({length:5},()=>[rnd(.1,.9),rnd(-.6,PI+.6),rnd(.12,.75),rnd(.18,.32)]);
+    const lumps=Array.from({length:steps+1},()=>rnd(.93,1.07)),patches=[.16,.5,.8].map(t=>[t+rnd(-.08,.08),rnd(.4,.85)]);
+    for(let i=0;i<=steps;i++){
+      const t=i/steps;
+      points.push([(t-.5)*L,R*(.62-.12*t),bend*sin(PI*t)]);radii.push(R*(1-.3*t)*lumps[i]);
+    }
+    const some=a=>lod?[a[0],a[3],a[6]]:a,ends=farSweep(some(points),some(radii),lod?5:9,tone);
+    farSnap(ends[0],[-1,0,0],tone,lod?.12:.3,lod?null:roll+.1);
+    farSnap(ends[1],[1,0,0],tone,lod?.1:.22);
+    const on=t=>{const f=t*steps,i=min(steps-1,floor(f));return [lerp(points[i],points[i+1],f-i),mix(radii[i],radii[i+1],f-i)]};
+    for(const [t,a,l,w] of knots){
+      if(lod&&l<.45)continue;
+      const [o,r]=on(t),d=norm([rnd(-.5,.5),sin(a),cos(a)]),p=at(o,d,r*.75),q=at(p,d,r*.25+l);
+      const cut=farSweep([p,q],[r*w*1.5,r*w],lod?3:5,tone);
+      if(!lod)farSnap(cut[1],d,tone,.07);
+    }
+    if(!lod)for(const [t,l] of patches){
+      // Snow follows the bow of the trunk and thins away at either end.
+      let prev;
+      for(let i=0;i<=8;i++){
+        const f=i/8-.5,[o,r]=on(clamp(t+f*l/L*2,.02,.98)),w=r*.74*sqrt(max(.03,1-4*f*f))*rnd(.7,1.1),h=.006+.03*sqrt(max(0,1-4*f*f));
+        const lie=(z,up)=>[o[0],o[1]+sqrt(max(0,r*r-z*z))+up,o[2]+z],row=[lie(-w,-.012),lie(-w*.45,h),lie(w*.45,h),lie(w,-.012)];
+        if(prev)for(let k=0;k<3;k++)face(prev[k],row[k],row[k+1],prev[k+1],norm([0,1,(k-1)*.9]),tint(0xb9c2cc),PLASTER,.2,.1,o[0],k*.1);
+        prev=row;
+      }
     }
   };
-  return farKit([[build,40],[build,Infinity]]);
+  return farKit([[build,28],[build,Infinity]]);
 }
-// A fallen trunk along its local x axis, about L long.
-function farLogKit(tone,L){
-  let shape=null;
+// What is left of a felled or a snapped tree, on its own spread of roots.
+function farStumpKit(tone,sawn){
   const build=lod=>{
-    if(!shape)shape={R:rnd(.18,.3),bend:rnd(-.2,.2),stubs:[0,1,2].map(()=>[rnd(.15,.85),rnd(0,TAU),rnd(.3,.9)])};
-    const {R,bend,stubs}=shape,a=[-L/2,R*.6,0],m=[0,R*.75,bend],b=[L/2,R*.55,0];
-    // One continuous skin around the bend. The end rings carry a
-    // visible cross cut even when the log switches to the low mesh.
-    const sides=lod?5:10;
-    const bark=[a,m,b].map((p,k)=>{
-      const ring=[];
+    const R=rnd(.25,.42),h=rnd(.3,.62),high=rnd(0,TAU),feet=[0,1,2,3,4].map(j=>({f:j/5*TAU+rnd(-.3,.3),L:R*rnd(2.4,3.9)}));
+    let ring;
+    const levels=lod?[-.2,.1,h]:[-.2,0,.09,.2,h*.7,h],sides=lod?6:13;
+    for(const y of levels){
+      const next=[];
       for(let j=0;j<=sides;j++){
-        const f=TAU*j/sides,n=[0,cos(f),sin(f)];
-        const r=R*[1,.9,.72][k]*(1+.051*sin(4*f+k));
-        ring.push([at(p,n,r),n,p[0],f*R,mul(tone,.83+.2*n[1]),BARK]);
+        const a=j*TAU/sides;
+        let foot=0;
+        for(const {f} of feet)foot+=max(0,cos(a-f))**7;
+        const r=R*(1+.045*sin(a*3+y)+.03*sin(a*8))+R*exp(-6*max(0,y+.03))*(.14+.55*foot);
+        next.push([at([0,y,0],dir(a),r),norm(dir(a,.5*exp(-6*max(0,y)))),y,a*R,mul(tone,.55+.45*smooth(-.05,h,y)),BARK]);
+        if(ring&&j){
+          V(...ring[j-1]);V(...next[j-1]);V(...next[j]);
+          V(...ring[j-1]);V(...next[j]);V(...ring[j]);
+        }
       }
-      return ring;
-    });
-    for(let i=0;i<sides;i++){
-      for(let j=1;j<=2;j++){
-        const r=bark[j-1],q=bark[j];
-        V(...r[i]);V(...r[i+1]);V(...q[i]);
-        V(...q[i]);V(...r[i+1]);V(...q[i+1]);
-      }
-      for(const k of [0,2]){
-        const p=k?b:a,f=mul(X,k?1:-1),r=bark[k];
-        const c=r[i][0],d=r[i+1][0];
-        const u=lerp(p,c,.83),v=lerp(p,d,.83);
-        const color=mul(tone,k?1.62:.97);
-        if(!lod)face(c,d,v,u,f,mul(tone,.65),BARK,.082,.046);
-        const edge=lod?[c,d]:[u,v];
-        if(!k)edge.reverse();
-        for(const pt of [p,...edge])V(pt,f,pt[1]-p[1],pt[2]-p[2],color,END_GRAIN);
-      }
+      ring=next;
+    }
+    for(const {f,L} of feet)farRoot(f,L,R*.8,lod,mul(tone,.6),rnd(-.7,.7),rnd(-.2,-.1));
+    if(!sawn){farSnap(ring,Y,tone,lod?.3:.55,high);return}
+    // Sawn through, all but a hinge of torn wood, and capped with old snow.
+    const heart=[0,h+.004,0],pale=mul(tone,1.6);
+    for(let j=0;j<sides;j++){
+      const a=ring[j][0],b=ring[j+1][0];
+      for(const q of [heart,b,a])V(q,Y,q[0],q[2],pale,END_GRAIN);
+      if(lod)continue;
+      if(cos(j*TAU/sides-high)>.72)for(const q of [a,b,at(at(lerp(a,b,.5),Y,rnd(.06,.17)),dir(high),rnd(-.02,.03))])V(q,dir(high),q[1],q[0],mul(tone,1.3),BARK);
     }
     if(!lod){
-      // Curl a few split fibres out from one end of the trunk.
-      for(let i=0;i<5;i++){
-        const angle=i*.617+.13,side=[0,cos(angle),sin(angle)];
-        const start=at(a,side,.81*R);
-        const end=at(at(a,X,-rnd(.076,.251)),side,R*rnd(.76,1.01));
-        tube(start,end,R*.113,0,mul(tone,1.32),CHAR,4);
-      }
-      for(const [t,f,l] of stubs){
-        const p=t<.5?lerp(a,m,t*2):lerp(m,b,t*2-1);
-        tube(p,add(p,[0,cos(f)*l,sin(f)*l]),R*.22,.01,tone,BARK,4);
+      const o=at([0,h,0],dir(high+PI),R*.2),lip=j=>at(o,dir(j*TAU/9),R*(.6+.09*sin(j*2.1+high)));
+      for(let j=0;j<9;j++){
+        const a=lip(j),b=lip(j+1),A=at(lerp(a,o,.28),Y,.045),B=at(lerp(b,o,.28),Y,.045),snow=tint(0xb9c2cc);
+        face(a,b,B,A,norm(add(dir((j+.5)*TAU/9),Y)),snow,PLASTER,.1,.05,j*.1,0);
+        for(const q of [at(o,Y,.058),A,B])V(q,Y,q[0],q[2],snow,PLASTER);
       }
     }
   };
-  return farKit([[build,35],[build,Infinity]]);
-}
-function farStumpKit(tone){
-  const build=lod=>{
-    const R=rnd(.25,.42),h=rnd(.3,.9);
-    tube([0,-.2,0],[0,h,0],R*1.15,R,tone,BARK,lod?5:9,!lod);
-    // Leave a rim of bark around the exposed rings. Split off thin shards
-    // around a single side, with the longest on the outside of the break.
-    if(!lod)aside(4129,()=>{
-      const core=mul(tone,1.62);
-      tube([0,h-.012,0],[0,h+.012,0],.87*R,.82*R,core,WOOD,9,true);
-      for(let i=0;i<7;i++){
-        const a=i*.46+rnd(-.13,.13),radial=[cos(a),0,sin(a)];
-        const o=at([0,h-.04,0],radial,R*rnd(.69,.84));
-        const tip=at(at(o,Y,rnd(.09,.24)+.08*sin(a)),radial,rnd(-.04,.018));
-        tube(o,tip,R*.185,0,mul(tone,i%2?.55:.81),CHAR,4);
-        tube(at(o,radial,-R*.095),lerp(o,tip,.84),R*.089,0,core,WOOD,3);
-      }
-      for(const a of [3.41,4.62,5.46]){
-        const split=(r,b)=>[r*R*cos(b),h+.013,r*R*sin(b)];
-        tube(split(.72,a),split(.16,a+.24),.009,0,mul(tone,.29),CHAR,3);
-      }
-    });
-    for(let j=0;j<4;j++){const f=j/4*TAU+rnd(-.4,.4);tube([0,h*.4,0],[cos(f)*R*2.6,-.08,sin(f)*R*2.6],R*.4,.03,tone,BARK,lod?3:5)}
-  };
-  return farKit([[build,35],[build,Infinity]]);
+  return farKit([[build,28],[build,Infinity]]);
 }
 // The same hour on the cottage, chapel and railway clocks. Reuse the cabin
 // dial, cropped to the outer ink ring, in the ordinary opaque mesh.
@@ -1364,42 +1645,38 @@ function countrySpacing(){
   return {clear,reserve};
 }
 
-// Pale stems and spent seed cups mark the edge of the long paths.
-// They use the nearby chunk's mesh, with no extra kit or draw call.
-// Each stem starts below the sampled triangle, even on sloping ground.
-function frostPods(x,z,scale){
-  const base=[x,farGround(x,z)-.042,z];
-  const leaf=tint(0x958067),bone=tint(0xc4bca3),stem=tint(0x63584e);
-  const spin=rnd(0,TAU),height=rnd(.425,.646)*scale;
-  for(let k=0;k<3;k++){
-    const a=spin+k*TAU/3,u=dir(a),d=dir(a+PI*.5);
-    const b=at(base,u,.09*scale);
-    b[1]=farGround(b[0],b[2])-.033;
-    const h=height*(1.-k*.167),end=at(at(b,Y,h),u,rnd(.046,.218));
-    const mid=at(lerp(b,end,.69),u,-.041);
-    tube(b,mid,.008,.006,stem,BARK,3);
-    tube(mid,end,.006,.003,stem,BARK,3);
-    for(const s of [-1,1]){
-      const foot=lerp(b,mid,s<0?.47:.69);
-      const rib=at(at(foot,d,s*.086*scale),Y,.082*scale);
-      const tip=at(at(foot,d,s*.152*scale),Y,.027*scale);
-      const n=norm(at(Y,u,.65));
-      for(const j of [-1,1]){
-        const v=at(at(rib,u,.028*j*scale),Y,-.017*scale);
-        for(const q of [foot,rib,v,v,rib,tip])
-          V(q,n,0,q===tip?1:.43,j>0?leaf:stem,GRASS);
-      }
+// The lean that lays a copy of a kit, turned by turn, along the slope at (x, z).
+function farLie(x,z,turn){
+  const n=farNormal(x,z),c=cos(turn),s=sin(turn);
+  return [-Math.asin(clamp(c*n[0]+s*n[2],-1,1)),atan2(c*n[2]-s*n[0],n[1])];
+}
+
+// Dead umbels stand along the edge of the long paths: a dry ribbed stem, a fork or two, and
+// at the head of each a wheel of rays that still hold their seed. They go into the nearby
+// chunk's mesh, with no extra kit or draw call.
+function deadUmbel(x,z,scale){
+  const stem=mul(tint(0x6b5c4b),rnd(.7,1.15)),seed=tint(0xa3917a),v=rnd(0,TAU);
+  const bend=grassBend([x,farGround(x,z)-.05,z],v,rnd(.62,1.02)*scale,rnd(.02,.16),rnd(.12,.5));
+  const wheel=(o,d,r)=>{
+    const u=norm(cross(d,abs(d[1])<.9?Y:X)),w=cross(u,d),rays=r>.07?14:9;
+    for(let i=0;i<rays;i++){
+      const a=i*TAU/rays+rnd(-.25,.25),out=add(mul(u,cos(a)),mul(w,sin(a))),e=at(at(o,out,r*rnd(.75,1.05)),d,r*rnd(.45,.8)),side=mul(norm(cross(out,d)),.003);
+      for(const q of [sub(o,side),add(o,side),e])V(q,out,0,.6,stem,GRASS);
+      // A pinch of seed at the end of the ray: two flakes set across each other.
+      const s=r*rnd(.13,.2),c=mul(seed,rnd(.6,1.15));
+      for(const f of [out,norm(cross(out,d))])
+        for(const q of [at(e,f,-s),at(e,f,s),at(at(e,d,s*1.2),f,rnd(-.3,.3)*s)])V(q,norm(add(mul(d,.3),out)),0,1,c,GRASS);
     }
-    const foot=at(end,Y,-.018),tip=at(end,Y,.064*scale);
-    for(let j=0;j<5;j++){
-      const angle=a+j*TAU/5;
-      const rim=(ang,h)=>at(at(end,dir(ang),.035*scale),Y,h*scale);
-      const root=at(foot,dir(angle),.012);
-      const high=rim(angle,.034),low=rim(angle+1.14,.014);
-      const n=dir(angle+.626,.14);
-      for(const q of [root,high,low,low,tip,high])
-        V(q,norm(n),0,q===root?.25:1,q===root?leaf:bone,GRASS);
-    }
+  };
+  farSweep([bend(0),bend(.5),bend(1)],[.0075,.006,.0035],3,stem);
+  wheel(bend(1),norm(sub(bend(1),bend(.9))),.1*scale);
+  for(let i=0;i<2;i++){
+    const o=bend(.45+.22*i),a=v+(i?2.3:-1.1)+rnd(-.4,.4),d=norm(dir(a,rnd(1.3,2.2))),tip=at(o,d,rnd(.16,.3)*scale);
+    farSweep([o,tip],[.0045,.0025],3,stem);
+    wheel(tip,d,.062*scale);
+    // The dry sheath of a leaf, curled back where the fork leaves the stem.
+    const l=at(at(o,dir(a+.6),.07*scale),Y,-.05*scale),f=mul(dir(a+PI*.5),.012);
+    for(const q of [sub(o,f),add(o,f),l])V(q,dir(a,.5),0,.7,mul(stem,1.3),GRASS);
   }
 }
 
@@ -1416,7 +1693,7 @@ function roadsideDrifts(clear,reserve){
       reserve(cx,cz,.47);
       for(let k=0;k<3;k++){
         const pt=at(at(center,u,(k-1)*.327),d,rnd(-.124,.124));
-        frostPods(pt[0],pt[2],rnd(.53,1.28));
+        deadUmbel(pt[0],pt[2],rnd(.55,1.2));
       }
       // A small fan of loose shale just downhill from each clump.
       for(let j=0;j<7;j++){
@@ -1437,6 +1714,82 @@ function roadsideDrifts(clear,reserve){
           const faceNormal=n[1]<0?mul(n,-1):n;
           for(const p of [a,b,peak])V(p,faceNormal,p[0],p[2],p===peak?c:mul(c,.51),ROCK);
         }
+      }
+    }
+  }
+}
+
+// What years of carts have left on the roads: two ruts between crusts of frozen mud, ice
+// standing in them, and here and there a puddle frozen right across.
+function trackWear(){
+  const mud=tint(0x39312a),ice=tint(0x2c343d),murk=tint(0x20272e),rime=tint(0x6f7986);
+  for(const [name,path] of Object.entries(farTracks)){
+    if(name==='ravine')continue;
+    const lengths=[0];
+    for(let k=1;k<path.length;k++)lengths.push(lengths[k-1]+hypot(path[k][0]-path[k-1][0],path[k][1]-path[k-1][1]));
+    const total=lengths[lengths.length-1];
+    // The point s metres along the road and w to one side of its middle, h over the ground.
+    const on=(s,w,h)=>{
+      let k=1;while(k<path.length-1&&lengths[k]<s)k++;
+      const f=clamp((s-lengths[k-1])/(lengths[k]-lengths[k-1])),way=i=>{const a=path[max(0,i-1)],b=path[min(path.length-1,i+1)];return norm([b[0]-a[0],0,b[1]-a[1]])};
+      const u=norm(lerp(way(k-1),way(k),f)),x=mix(path[k-1][0],path[k][0],f)-u[2]*w,z=mix(path[k-1][1],path[k][1],f)+u[0]*w;
+      return [x,farGround(x,z)+h,z];
+    };
+    // The ice is pale with rime only along its edge. Over deeper water it is dark and dirty,
+    // which the charred surface gives: less frost settles on it and it still catches the moon.
+    const sheet=(rows,n,col,mat,deep)=>{
+      for(let i=1;i<rows.length;i++)for(let j=1;j<rows[0].length;j++){
+        const a=rows[i-1][j-1],b=rows[i-1][j],c=rows[i][j],d=rows[i][j-1];
+        for(const q of [a,b,c,a,c,d]){
+          const under=deep&&j===2,k=under?.11:1;
+          V(q,typeof n==='function'?n(j-(q===a||q===d?1:0)):n,q[0]*k,q[2]*k,under?deep:col,under?CHAR:mat);
+        }
+      }
+    };
+    const kept=s=>s<total-1&&farOpen(...[0,2].map(i=>on(s,0,0)[i]))<.7;
+    for(const side of [-1,1]){
+      let s=rnd(.8,2.5);
+      while(s<total-2){
+        const l=min(rnd(2.4,7.5),total-1-s),n=Math.ceil(l/.5),gauge=side*rnd(.42,.5),phase=rnd(0,9);
+        if(kept(s)&&kept(s+l)){
+          // The crusts thrown up on either side of the wheel, broken and uneven.
+          for(const e of [-1,1]){
+            const rows=[];
+            for(let i=0;i<=n;i++){
+              const t=i/n,q=s+l*t,fade=min(1,5*t*(1-t)+.02),lump=farNoise(q*3.1+phase,e*3),h=(.004+.026*lump*lump)*fade,w=gauge+e*(.14+.05*(farNoise(q*1.9,phase+e)-.5)),b=.05+.04*lump;
+              rows.push([on(q,w-b,-.007),on(q,w-e*.02,h),on(q,w+b,-.007)]);
+            }
+            const a=on(s,0,0),b=on(s,.5,0),lie=[-.45,0,.45].map(k=>norm(add(Y,mul(norm([b[0]-a[0],0,b[2]-a[2]]),k)))),across=k=>lie[k];
+            sheet(rows,across,mul(mud,rnd(.8,1.2)),SOIL);
+          }
+          let p=s+rnd(.1,.8);
+          while(p<s+l-.5){
+            const m=min(rnd(.5,2.4),s+l-p),r=rnd(.05,.085),k=max(6,Math.ceil(m/.2)),rows=[];
+            for(let i=0;i<=k;i++){
+              const t=i/k,q=p+m*t,w=r*max(.05,sqrt(1-(2*t-1)**4)),e=(farNoise(q*2.1,phase)-.5)*.05;
+              const l=w*(.6+.8*farNoise(q*3.7+9,phase)),g=w*(.6+.8*farNoise(q*3.7,phase+4));
+              rows.push([-l,-l*.8,g*.8,g].map((x,j)=>on(q,gauge+e+x,j%3?.009:.006)));
+            }
+            sheet(rows,Y,mul(ice,rnd(.7,1.1)),ICE,mul(murk,rnd(.7,1.2)));
+            p+=m+rnd(.25,1.6);
+          }
+        }
+        s+=l+rnd(.6,4);
+      }
+    }
+    for(let s=rnd(6,11);s<total-4;s+=rnd(9,19)){
+      const a0=on(s-.7,0,0)[1],a1=on(s+.7,0,0)[1];
+      if(!kept(s)||abs(a0-a1)>.09)continue;
+      const long=rnd(.45,.95),wide=rnd(.24,.42),off=rnd(-.3,.3),wave=rnd(0,TAU),count=27;
+      const rim=(j,f,h)=>{const a=j*TAU/count,r=f*(1+.2*sin(a*2+wave)+.11*sin(a*3-wave*2)+.05*sin(a*7+wave)+.025*sin(a*12-wave));return on(s+cos(a)*long*r,off+sin(a)*wide*r,h)};
+      const heart=on(s,off,.02),deep=mul(murk,rnd(.7,1.1)),shore=[];
+      for(let j=0;j<count;j++)shore.push(rnd(.81,.88));
+      for(let j=0;j<count;j++){
+        const k=(j+1)%count,a=rim(j,.42,.018),b=rim(j+1,.42,.018),c=rim(j+1,shore[k],.014),d=rim(j,shore[j],.014),e=rim(j+1,.9,.012),f=rim(j,.9,.012);
+        for(const q of [heart,b,a,a,b,c,a,c,d])V(q,Y,q[0]*.11,q[2]*.11,deep,CHAR);
+        for(const q of [d,c,e,d,e,f])V(q,Y,q[0],q[2],ice,ICE);
+        const n=norm(add(Y,mul(norm(sub(rim(j+.5,1,0),heart)),.3)));
+        face(f,e,rim(j+1,1.02,-.006),rim(j,1.02,-.006),n,rime,PLASTER,.1,.08,j*.1,0);
       }
     }
   }
@@ -1614,15 +1967,44 @@ function waysideVigil(site,clear,reserve){
       a[1]=low;b[1]=high;
       run.push(mid);
       farWall(a[0],a[2],b[0],b[2],.384,min(low,high)-.267,max(low,high)+H);
-      const stoneAt=(start,end,y,h,w,c)=>{
-        const v=at(lerp(a,b,start),Y,y),z=at(lerp(a,b,end),Y,y);
-        block(lerp(v,z,.5),sub(z,v),mul(Y,h),mul(cross(d,Y),w),c,ROCK);
-      };
-      stoneAt(.007,.993,H*.5-.194,H+.364,.39,mul(stone,rnd(.53,.76)));
-      const seam=rnd(.381,.658);
-      stoneAt(0,seam-.009,H-.105,.203,.43,mul(stone,rnd(.69,1.09)));
-      stoneAt(seam,1,H-.105,.207,.44,mul(stone,rnd(.56,.9)));
-      if(i%3!==2)stoneAt(.006,.998,H+.052,.112,.48,slate);
+      // Fieldstones of every length laid dry in rough courses over a dark core, each face
+      // dressed to a cushion, with a cap of tilted slabs where the wall still has one.
+      const out=cross(d,Y),span=(t,y)=>at(lerp(a,b,t),Y,y);
+      block(span(.5,H*.5-.2),mul(sub(b,a),.985),mul(Y,H+.28),mul(out,.27),mul(mortar,.6),ROCK);
+      const capped=i%3!==2,beds=[-.2];
+      while(H-beds[beds.length-1]>.24)beds.push(beds[beds.length-1]+rnd(.11,.21));
+      beds.push(H);
+      for(let k=1;k<beds.length;k++)for(let t=0,skew=0;t<.99;){
+        const w=rnd(.16,.52),end=t+w>.85?1:t+w,lean=end<1?rnd(-.02,.02):0,top=k===beds.length-1;
+        // Where the wall has lost its cap it has lost a stone here and there besides.
+        if(!top||capped||rnd()<.72){
+          const g=[.007,.007,.007+rnd(0,.02),.007+rnd(0,.02)],deep=rnd(.18,.222),c=mul(stone,rnd(.48,1.12));
+          const rim=[[t-skew+.01,beds[k-1]+g[0]],[end-lean-.01,beds[k-1]+g[1]],[end+lean-.01,beds[k]-g[2]],[t+skew+.01,beds[k]-g[3]]];
+          const mt=(t+end)/2,my=(beds[k]+beds[k-1])/2,wide=(end-t)*.716,high=beds[k]-beds[k-1];
+          const back=(j,e)=>at(span(...rim[j]),out,e*(deep-.014));
+          for(const e of [-1,1]){
+            const n=mul(out,e),F=rim.map(([x,y])=>at(span(mix(x,mt,rnd(.1,.34)),mix(y,my,rnd(.16,.52))),out,e*(deep+rnd(.012,.034))));
+            face(...F,n,c,ROCK,wide*1.4,high*1.4,t*3,beds[k]);
+            for(let j=0;j<4;j++){
+              const h=(j+1)%4,A=back(j,e),B=back(h,e),away=sub(lerp(A,B,.5),at(span(mt,my),out,e*(deep-.014)));
+              face(A,B,F[h],F[j],norm(add(n,mul(norm(away),.8))),mul(c,.8),ROCK,.2,.05,t*3+j,beds[k]);
+            }
+          }
+          if(top)face(back(3,-1),back(2,-1),back(2,1),back(3,1),Y,mul(c,.95),ROCK,wide*1.4,.5,t*3,H);
+          // The two ends of the run show the stones' whole depth.
+          if(i===0&&t===0)face(back(0,-1),back(0,1),back(3,1),back(3,-1),mul(d,-1),mul(c,.8),ROCK,.5,high*1.4,0,beds[k]);
+          if(end===1)face(back(1,-1),back(1,1),back(2,1),back(2,-1),d,mul(c,.8),ROCK,.5,high*1.4,0,beds[k]);
+        }
+        t=end;skew=lean;
+      }
+      if(capped){
+        const p=span(.5,H+.03),tilt=rnd(-.05,.05),turn=rnd(-.05,.05);
+        block(p,at(mul(sub(b,a),1.01),out,turn),add(mul(Y,.075),mul(out,tilt*.075)),at(mul(out,.5),Y,tilt*.5),mul(slate,rnd(.8,1.15)),SLATE);
+      }else for(let k=0;k<3;k++){
+        // Stones that have come off lie along the foot.
+        const r=rnd(.09,.17),q=at(at(lerp(a,b,rnd(0,1)),out,(rnd()<.5?-1:1)*rnd(.34,.6)),Y,0);
+        lump([q[0],farGround(q[0],q[2])+r*.25,q[2]],[r,r*.62,r*.85],mul(stone,rnd(.6,1)),ROCK,7,4,.16);
+      }
     }
     // Contiguous blocks share their ends. Reserve the run only after
     // fitting it or its first block would exclude its own neighbour.
@@ -2007,7 +2389,8 @@ function boatCradle(ground,base){
   const hull=(i,j,d,offset=0)=>{
     const t=(i-6)/6,x=2.333*t,h=j*.2;
     const width=(.086+.745*(1-t*t))*(.199+.801*sin(h*1.513));
-    return [x,.364+.89*h+.372*t*t,d*(width+offset)];
+    // The stems rake outward as they rise, so the planks run out longer toward the rail.
+    return [x+.27*h*sqrt(h)*t*t*t,.364+.89*h+.372*t*t,d*(width+offset)];
   };
   for(let i=0;i<12;i++){
     const a=hull(i,0,1),b=hull(i+1,0,1);
@@ -2042,8 +2425,11 @@ function boatCradle(ground,base){
     }
   }
   for(const i of [0,12]){
-    const p=hull(i,0,1),q=hull(i,5,1);
-    post(p[0],(p[1]+q[1])*.5,0,.166,q[1]-p[1]+.352,.189,tar);
+    const stem=[0,1,2,3,4,5].map(j=>{const p=hull(i,j,1);return [p[0],p[1],0]}),out=i?1:-1;
+    stem[0][1]-=.19;stem.push([stem[5][0]+out*.075,stem[5][1]+.2,0]);
+    for(let j=1;j<stem.length;j++)beam(at(stem[j-1],sub(stem[j],stem[j-1]),-.06),stem[j],.166,.189,tar,WOOD,X);
+    const cap=stem[6];
+    box(cap[0]-out*.02,cap[1]+.012,0,.215,.05,.235,bone);
   }
   for(const i of [3,9]){
     const keel=hull(i,0,1),x=keel[0];
@@ -2265,7 +2651,7 @@ function country(){
   const bark=tint(0x3b3631),ash=tint(0x504a44);
   const trees=[
     farTreeKit('crook',bark),farTreeKit('crook',ash),farTreeKit('crook',bark),
-    farTreeKit('spar',bark),farTreeKit('spar',ash),farTreeKit('spar',bark),
+    farTreeKit('spar',bark),farTreeKit('spar',ash),farTreeKit('spar',bark,true),
     farTreeKit('pole',ash),farTreeKit('pole',bark),
     farTreeKit('snag',bark),farTreeKit('snag',ash)
   ];
@@ -2283,13 +2669,24 @@ function country(){
     const meadow=1-smooth(30,70,hypot(px-1,(pz+34)*.8));
     let density=.1+.6*smooth(.38,.68,thick)+.35*rim-.55*meadow-.4*open;
     density*=smooth(3.2,9,track)*.85+.15;
+    // On the hills the wood keeps to stands: it fills the gullies, climbs the sheltered
+    // flanks and thins to a few stunted trees along the crests, where the wind has it.
+    const hill=smooth(.08,.42,rim);
+    let stand=0;
+    if(hill){
+      const g=farGround(px,pz),dip=(farGround(px-9,pz)+farGround(px+9,pz)+farGround(px,pz-9)+farGround(px,pz+9))*.25-g;
+      stand=smooth(.44,.56,farFbm(px*.031+19,pz*.031-4,3)+.055*clamp(dip,-2,2));
+      density=mix(density,.07+1.55*stand,hill);
+    }
     if(grow>density*.62)continue;
-    const whip=choice<.12,kit=whip?whips[floor(choice*16)%2]:trees[floor(choice*997)%trees.length];
-    // Fewer, shorter silhouettes on exposed ridges. Sink the uphill
-    // roots of the remaining trees into the bank.
+    // Conifers gather in groves of their own, and make up most of a hillside stand.
+    let kind=floor(choice*997)%trees.length;
+    if(kind<3||kind===6||kind===7)if(farNoise(px*.045+3,pz*.045-9)+.45*hill*stand>.66)kind=choice*31%1<.3+.5*hill?5:3+kind%2;
+    const whip=choice<(hill?.05:.12),kit=whip?whips[floor(choice*16)%2]:trees[kind];
+    // Sink the uphill roots of a tree on a slope into the bank.
     const up=rim>.05?farNormal(px,pz)[1]:1;
-    if(up<.56||grow>density*.62*up)continue;
-    const scale=whip?size:size*mix(.85,1.15,thick)*(1-rim*.29);
+    if(up<.5||grow>density*.62*mix(1,up,.6))continue;
+    const scale=whip?size:size*mix(.85,1.15,thick)*mix(1,.62+.55*stand,hill);
     const radius=(whip?.11:.37)*scale;
     if(!clear(px,pz,radius+.16))continue;
     reserve(px,pz,radius);
@@ -2299,7 +2696,7 @@ function country(){
   // Stones: boulders on the hills and in the woods, smaller ones everywhere.
   const rocks=[
     farRockKit([1.3,.9,1.1],tint(0x5a5752)),farRockKit([.7,.5,.9],tint(0x625e57)),
-    farRockKit([.35,.25,.4],tint(0x5d5953)),farRockKit([2.6,1.6,2],tint(0x55524d)),
+    farRockKit([.35,.25,.4],tint(0x5d5953),70),farRockKit([2.6,1.6,2],tint(0x55524d)),
     farRockKit([.9,.35,1.4],tint(0x4f4c48))
   ];
   for(let i=0;i<2600;i++){
@@ -2316,7 +2713,7 @@ function country(){
     if(k!==2&&farWalkable(x,z))farPillar(x,z,[1.2,.75,0,2.3,1][k]*s);
   }
   // Fallen trees and stumps.
-  const logs=[farLogKit(bark,5),farLogKit(ash,7),farLogKit(bark,4)],stumps=[farStumpKit(bark),farStumpKit(ash)];
+  const logs=[farLogKit(bark,5),farLogKit(ash,7),farLogKit(bark,4)],stumps=[farStumpKit(bark,true),farStumpKit(ash,false)];
   for(let i=0;i<900;i++){
     const x=rnd(-240,240),z=rnd(-385,100),log=rnd()<.5,k=floor(rnd(0,3)),turn=rnd(0,TAU),size=rnd(.8,1.25),keep=rnd();
     if(farOpen(x,z)>.3||farTrackDistance(x,z)<(log?5:2.5))continue;
@@ -2351,8 +2748,22 @@ function country(){
     if(farOpen(x,z)>.5||farTrackDistance(x,z)<1.6||!clear(x,z,.23))continue;
     farPlace(brush[k],x,z,{turn,scale:size});
   }
-  const tufts=[farTuftKit(tint(0x8a8370)),farTuftKit(tint(0x77705c)),farTuftKit(tint(0x9a9384))];
+  const tufts=[farTuftKit('tussock',tint(0xa0967e)),farTuftKit('mat',tint(0x8e846c)),farTuftKit('seed',tint(0xa69c86))];
   aside(43423,()=>roadsideDrifts(clear,reserve));
+  aside(farSeed('country/wear'),trackWear);
+  // Cobbles heaved up along the verges in broken runs, and turf creeping in over the edge.
+  aside(farSeed('country/verge'),()=>{
+    for(const path of Object.values(farTracks))for(let j=1;j<path.length;j++){
+      const [a,b]=path[j-1],[c,d]=path[j],L=hypot(c-a,d-b);
+      for(const side of [-1,1])for(let k=0;k<6;k++){
+        const t=(k+rnd(0,1))/6,w=side*(1+.85*rnd()**2)/L,x=mix(a,c,t)-(d-b)*w,z=mix(b,d,t)+(c-a)*w,turn=rnd(0,TAU),size=.11+.5*rnd()**2.2,turf=rnd();
+        if(k%3===0&&turf<.8&&farOpen(x,z)<.75)farPlace(tufts[1],x+side*rnd(-.1,.2),z,{turn,scale:rnd(.7,1.1),lean:farLie(x,z,turn)});
+        if(farNoise(x*.37+side*9,z*.37)<.56||farOpen(x,z)>.6||!clear(x,z,.1)||farTrackDistance(x,z)<.95)continue;
+        reserve(x,z,.12);
+        farPlace(rocks[2],x,z,{y:farGround(x,z)-.07*size,turn,scale:k%2?size:[size*1.3,size*.8,size]});
+      }
+    }
+  });
   // Gravel and curled leaves in short drifts along the path shoulders.
   // Sample each point against the ground so the edges follow its slope.
   // The tiny pieces share the surrounding cell's static mesh.
@@ -2390,10 +2801,14 @@ function country(){
     const x=rnd(-185,185),z=rnd(-345,58),k=floor(rnd(0,3)),turn=rnd(0,TAU),size=rnd(.6,1.3),keep=rnd();
     const track=farTrackDistance(x,z),meadow=1-smooth(25,70,hypot(x-1,(z+34)*.8));
     const ash=1-smooth(9,18,hypot(x,(z+5)*.9));
-    const want=.3+.55*meadow+.4*(1-smooth(1.2,4,track))*smooth(.8,1.2,track)-.85*ash-.5*farOpen(x,z)*(1-meadow);
+    const want=.44+.5*meadow+.4*(1-smooth(1.2,4,track))*smooth(.8,1.2,track)-.85*ash-.5*farOpen(x,z)*(1-meadow);
     if(keep>want||track<.8||!clear(x,z,.06))continue;
     // Leave the ruin's steps and fire debris clear of meadow grass.
     if(z>-9.1&&z<2.5&&x>-6.55&&x<5.55)continue;
-    farPlace(tufts[k],x,z,{turn,scale:size});
+    // Tall growth stands in drifts and the bare places between hold only the short stuff.
+    // Either lies on the slope it grows from.
+    const lush=farNoise(x*.13+40,z*.13-7)*.65+farNoise(x*.4,z*.4+11)*.35;
+    const form=track<1.15||lush<.4?k?1:0:lush>.58&&k===1?0:k;
+    farPlace(tufts[form],x,z,{turn,scale:size*(form===1?1.05:.62+.75*lush),lean:farLie(x,z,turn)});
   }
 }
