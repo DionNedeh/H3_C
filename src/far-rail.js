@@ -281,9 +281,8 @@ const farRail=(()=>{
       last=ring;
     });
   }
-  // Timber and slate lie with the grain along their longest side. The shared box always runs
-  // it along x, which cut every upright across the grain and showed only sawn ends on the
-  // boards of a gable. Both draw the same two numbers.
+  // Timber and slate lie with the grain along their longest side, where the shared box would
+  // always run it along x. Both draw the same two numbers.
   function box(x,y,z,a,b,c,col,m=WOOD){
     const make=()=>{
       if(b>a&&b>=c)block([x,y,z],[0,b,0],[a,0,0],[0,0,c],col,m);
@@ -362,7 +361,7 @@ const farRail=(()=>{
       const across=add(tri[0][1],add(tri[1][1],tri[2][1])).map(abs),lean=across.indexOf(max(...across));
       const deep=tri.map(([p,n])=>smooth(.38,.8,(soft?soft(p):n)[1])*smooth(.2,.52,farFbm(p[0]*.7+p[1]*.4,p[2]*.9+3,2)));
       const snowed=max(...deep)>.12;
-      tri.forEach(([p,n,u,v,c,m],i)=>snowed?saved.vertex(p,soft?norm(lerp(n,soft(p),.8)):n,deep[i],0,lerp(c,BARE,.35),SNOW)
+      tri.forEach(([p,n,,,c,m],i)=>snowed?saved.vertex(p,soft?norm(lerp(n,soft(p),.8)):n,deep[i],0,lerp(c,BARE,.35),SNOW)
         :saved.vertex(p,n,lean?p[0]:p[2],lean===1?p[2]:p[1],c,m));
       tri.length=0;
     }};
@@ -719,49 +718,50 @@ const farRail=(()=>{
     });
     return {kit:farKit([[build,12],[build,36],[build,Infinity]]),sleepers:shape.sleepers};
   }
+  const BALLAST=T(0x5a5650,.62),CHIP=T(0x7a766e),CINDER=T(0x403b37);
   // What shows of the ballast between its larger stones and beyond the last of them: a skin over
   // the formation in their color, from -half to half along the line, y above it.
   function ballastBed(half,cols,y,off){
-    const ash=T(0x5a5650,.62),rows=[[-2.12,-.17],[-1.85,y],[1.85,y],[2.12,-.17]];
+    const rows=[[-2.12,-.17],[-1.85,y],[1.85,y],[2.12,-.17]];
     const pt=(i,j)=>[mix(-half,half,i/cols),rows[j][1],rows[j][0]+(i%cols&&j%3===0?(farHash(i*7+off,j*13)-.5)*.22:0)];
     for(let i=0;i<cols;i++)for(let j=0;j<3;j++){
       const [a,b,c,d]=[pt(i,j),pt(i,j+1),pt(i+1,j+1),pt(i+1,j)];
-      face(a,b,c,d,norm([0,1,j-1]),mul(ash,.85+.3*farHash(i*3+off,j*5+1)),ROCK,b[2]-a[2],d[0]-a[0],a[2],a[0]+off);
+      face(a,b,c,d,norm([0,1,j-1]),mul(BALLAST,.85+.3*farHash(i*3+off,j*5+1)),ROCK,b[2]-a[2],d[0]-a[0],a[2],a[0]+off);
+    }
+  }
+  // One stone of the ballast at p, r across: the worn corner that shows, one broad broken face
+  // and two steep ones, dark where it goes down among its neighbours. Fine snow has sifted in.
+  function chip([x,y,z],r,high,snow){
+    const a=rnd(0,TAU),u=rnd(0,9),v=rnd(0,9);
+    const base=mul(lerp(CHIP,CINDER,rnd()*rnd()),rnd(.6,1.45));
+    high*=rnd(.45,.95);
+    const tip=rnd(0,TAU),far=r*rnd(.2,.75),top=[x+far*cos(tip),y+high*.52,z+far*sin(tip)],ring=[];
+    for(let i=0;i<3;i++){
+      const f=a+(i+rnd(-.28,.28))*TAU/3,w=r*rnd(.95,1.45);
+      ring.push([x+w*cos(f),y-high*rnd(.35,.6),z+w*sin(f)]);
+    }
+    for(let i=0;i<3;i++){
+      const q=ring[i],p=ring[(i+1)%3],n=norm(cross(sub(p,top),sub(q,top)));
+      const c=lerp(mul(base,rnd(.8,1.2)),SNOWY,snow*smooth(.4,.8,n[1])*.85);
+      for(const [o,k] of [[top,1],[p,.36],[q,.36]])V(o,n,u+(o[0]-x)*1.5,v+(o[2]-z)*1.5,mul(c,k),ROCK);
     }
   }
   // The ballast: broken stone packed between the sleepers and heaped over their ends, in
-  // patches of three metres that fit the gaps from either end. Each stone is the worn corner
-  // that shows, one broad broken face and two steep ones, dark where it goes down among its
-  // neighbours. Fine snow has sifted in. Past the first few steps the stones are fewer and
-  // larger, though no taller. Past the last of them the track's own bed goes on alone.
+  // patches of three metres that fit the gaps from either end. Past the first few steps the
+  // stones are fewer, larger and a little taller. Past the last of them the track's own bed
+  // goes on alone.
   const PATCH=3;
   function ballastKit(){
-    const stone=T(0x7a766e),ash=T(0x403b37),half=PATCH/2;
-    const chip=(x,z,r,high,lift)=>{
-      const a=rnd(0,TAU),out=max(0,abs(z)-1.86)*.64,u=rnd(0,9),v=rnd(0,9);
-      // The snow is the same at both ends, so that none shows where one patch meets the next.
-      const drifted=mix(farFbm(x*.62,z*.9,3),farFbm(3.3,abs(z)*1.7,2)*1.1,smooth(.5,1.4,abs(x)));
-      const snow=smooth(.46,.66,drifted+(abs(z)>1.5?.05:0));
-      const base=mul(lerp(stone,ash,rnd()*rnd()),rnd(.6,1.45));
-      high*=rnd(.45,.95);
-      const tip=rnd(0,TAU),far=r*rnd(.2,.75),top=[x+far*cos(tip),lift-out+high*.52,z+far*sin(tip)],ring=[];
-      for(let i=0;i<3;i++){
-        const f=a+(i+rnd(-.28,.28))*TAU/3,w=r*rnd(.95,1.45);
-        ring.push([x+w*cos(f),lift-out-high*rnd(.35,.6),z+w*sin(f)]);
-      }
-      for(let i=0;i<3;i++){
-        const q=ring[i],p=ring[(i+1)%3],n=norm(cross(sub(p,top),sub(q,top)));
-        const c=lerp(mul(base,rnd(.8,1.2)),SNOWY,snow*smooth(.4,.8,n[1])*.85);
-        for(const [o,k] of [[top,1],[p,.36],[q,.36]])V(o,n,u+(o[0]-x)*1.5,v+(o[2]-z)*1.5,mul(c,k),ROCK);
-      }
-    };
+    const half=PATCH/2;
     // wide spreads the heap over fewer stones, size times as large.
     const build=(wide,size)=>aside(farSeed('rail/ballast/0'),()=>{
       const patch=(x0,x1,z0,z1,pitch,lift)=>{
         const nx=max(1,Math.round((x1-x0)/pitch/wide)),nz=max(1,Math.round((z1-z0)/pitch/wide));
         for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
           const x=mix(x0,x1,(i+.5+rnd(-.3,.3))/nx),z=mix(z0,z1,(j+.5+rnd(-.3,.3))/nz),r=pitch*rnd(.6,.85);
-          chip(x,z,r*size,r*min(size,1.42),lift+rnd(-.012,.016));
+          // The snow is the same at both ends, so that none shows where one patch meets the next.
+          const drifted=mix(farFbm(x*.62,z*.9,3),farFbm(3.3,abs(z)*1.7,2)*1.1,smooth(.5,1.4,abs(x)));
+          chip([x,lift+rnd(-.012,.016)-max(0,abs(z)-1.86)*.64,z],r*size,r*min(size,1.42),smooth(.46,.66,drifted+(abs(z)>1.5?.05:0)));
         }
       };
       for(let k=-3;k<3;k++)patch(max(-half,k*.6+.12),min(half,k*.6+.48),-1.36,1.36,.12,.02);
@@ -772,7 +772,7 @@ const farRail=(()=>{
       // Loose stones, thrown up on the sleepers and rolled down the shoulder.
       if(wide<1.5)for(let i=0;i<10;i++){
         const z=i<4?rnd(-1.2,1.2):(rnd()<.5?-1:1)*rnd(1.35,2.3),r=rnd(.026,.06);
-        lump([rnd(-half,half),.045-max(0,abs(z)-1.86)*.64,z],[r*rnd(.8,1.3),r*.7,r],vary(stone,.6,1.35),ROCK,5,2,.24);
+        lump([rnd(-half,half),.045-max(0,abs(z)-1.86)*.64,z],[r*rnd(.8,1.3),r*.7,r],vary(CHIP,.6,1.35),ROCK,5,2,.24);
       }
       if(wide>2)ballastBed(half,2,.011,0);
     });
@@ -878,7 +878,7 @@ const farRail=(()=>{
     aside(farSeed('rail/mouth'+dir),()=>{
       const off=rnd(0,90),lift=(x,z)=>max(farGround(x,z),bed(x)+(abs(z-lz)<1.2?.05:-.3));
       snowSheet(9,8,(i,j)=>{
-        const u=i/9,v=j/4-1,z=lz+v*(2.32+1.4*u),x=deep(mix(1.5,-3.6-1.3*farNoise(v*2+off,1),u)-.0);
+        const u=i/9,v=j/4-1,z=lz+v*(2.32+1.4*u),x=deep(mix(1.5,-3.6-1.3*farNoise(v*2+off,1),u));
         return [x,lift(x,z)+.3*sin(PI*min(1,u*1.5+.12))*(.55+.9*farNoise(u*3+off,v*2.2))*(1-.25*v*v)-(i%9&&j%8?0:.05),z];
       },(i,j)=>i%9&&j%8?min(1,.5+(1-i/9)*1.4)*smooth(.1,.45,farNoise(i*.6+off,j*.8)+.2):0,{ground:1});
     });
@@ -985,7 +985,10 @@ const farRail=(()=>{
           // The lowest beds keep back from the ditch, where one can walk.
           o=clamp(o,lost,k<2?.3:.72);
           const a=foot??15,b=top??15,keep=(d,h)=>h<2.4?max(3.78,d):d;
-          rows.push({o,foot:[y[k]+.01,keep(a-(o>0?o*.5:o),y[k])],
+          // On nearly level ground a bed would lie out over the turf as a long blade. There it goes
+          // down into the earth at its foot, though numbers are drawn as if it stood.
+          const sunk=(b-a>1.5*wide+.3||top===null)&&{foot:[y[k]-.1,a+.3],brow:[y[k]-.3,a+.35],crest:[y[k]-.4,a+.5]};
+          rows.push({o,sunk,foot:[y[k]+.01,keep(a-(o>0?o*.5:o),y[k])],
             brow:[y[k+1]-.2*wide,keep(b-o-.02,y[k+1])],crest:[y[k+1],keep(b-o+.11,y[k+1])]});
         }
         cols.push({x,rows,snow:beds.map((_,k)=>smooth(.24,.5,farFbm(x*.45+id,k*2.3,2)))});
@@ -1007,23 +1010,32 @@ const farRail=(()=>{
       };
       for(let i=1;i<cols.length;i++){
         const A=cols[i-1],B=cols[i],[ya,za]=base(A.x),[yb,zb]=base(B.x);
-        const p=(q,y,z,x)=>[x,y+q[0],z+side*q[1]],shown=k=>max(A.rows[k].o,B.rows[k].o)>-.05;
+        const p=(c,k,e)=>{const r=c.rows[k],q=(r.sunk||r)[e];return c===A?[A.x,ya+q[0],za+side*q[1]]:[B.x,yb+q[0],zb+side*q[1]]};
+        const shown=k=>max(A.rows[k].o,B.rows[k].o)>-.05,sunk=k=>A.rows[k].sunk&&B.rows[k].sunk;
         for(let k=0;k<beds.length;k++){
           const under=k&&shown(k-1),here=k<beds.length-1&&shown(k),col=mul(rock,tone[k]*rnd(.82,1.2)),lift=k*1.7+i*.37;
           // The step, or the underside of a bed that hangs over it.
           if(k&&(under||here)){
-            const back=k<beds.length-1?c=>c.rows[k].foot:c=>[c.rows[k-1].crest[0]+.05,c.rows[k-1].crest[1]+1];
-            const a=p(A.rows[k-1].crest,ya,za,A.x),b=p(B.rows[k-1].crest,yb,zb,B.x),c=p(back(B),yb,zb,B.x),d=p(back(A),ya,za,A.x);
-            const hangs=(back(A)[1]+back(B)[1]<A.rows[k-1].crest[1]+B.rows[k-1].crest[1]);
+            const last=k===beds.length-1,heel=c=>last?c.rows[k-1].crest[1]+1:c.rows[k].foot[1];
+            const hangs=heel(A)+heel(B)<A.rows[k-1].crest[1]+B.rows[k-1].crest[1];
+            const back=c=>last?add(p(c,k-1,'crest'),[0,.05,side]):p(c,k,'foot');
+            const a=p(A,k-1,'crest'),b=p(B,k-1,'crest'),c=back(B),d=back(A);
             const lit=mul(rock,tone[k-1]*1.1),dark=mul(col,hangs?.3:.7);
-            quad([a,b,c,d],[lit,lit,dark,dark],[.3*A.snow[k],.3*B.snow[k],B.snow[k],A.snow[k]],lift);
-            if(here&&hangs&&B.x-A.x>.5&&rnd()<.55)for(let j=0,count=floor(rnd(3,8));j<count;j++)
-              icicle(add(lerp(d,c,(j+rnd(.2,.8))/count),[0,.02,side*.01]),rnd(.12,.8)*(.4+.6*sin(PI*(j+.5)/count)),rnd(.012,.032));
+            if(!(sunk(k-1)&&(last||sunk(k))))quad([a,b,c,d],[lit,lit,dark,dark],[.3*A.snow[k],.3*B.snow[k],B.snow[k],A.snow[k]],lift);
+            if(here&&hangs&&B.x-A.x>.5&&rnd()<.55){
+              const count=floor(rnd(3,8));
+              for(let j=0;j<count;j++){
+                const t=(j+rnd(.2,.8))/count,l=rnd(.12,.8)*(.4+.6*sin(PI*(j+.5)/count)),r=rnd(.012,.032);
+                // Behind the lip, where the bed hangs out far enough to hide the icicle's root.
+                if(A.rows[k].sunk||B.rows[k].sunk||lerp(a,b,t)[2]*side-lerp(d,c,t)[2]*side<.1)skip(4);
+                else icicle(add(lerp(d,c,t),[0,.02,side*.05]),l,r);
+              }
+            }
           }
-          if(!here)continue;
-          const a=A.rows[k],b=B.rows[k],foot=mul(col,.42),brow=mul(col,1.1),edge=mul(col,1.4);
-          quad([p(a.foot,ya,za,A.x),p(b.foot,yb,zb,B.x),p(b.brow,yb,zb,B.x),p(a.brow,ya,za,A.x)],[foot,foot,brow,brow],null,lift);
-          quad([p(a.brow,ya,za,A.x),p(b.brow,yb,zb,B.x),p(b.crest,yb,zb,B.x),p(a.crest,ya,za,A.x)],[brow,brow,edge,edge],null,lift);
+          if(!here||sunk(k))continue;
+          const [a,b,c,d]=[[A,'foot'],[B,'foot'],[B,'brow'],[A,'brow']].map(([q,e])=>p(q,k,e)),foot=mul(col,.42),brow=mul(col,1.1),edge=mul(col,1.4);
+          quad([a,b,c,d],[foot,foot,brow,brow],null,lift);
+          quad([d,c,p(B,k,'crest'),p(A,k,'crest')],[brow,brow,edge,edge],null,lift);
         }
       }
     };
@@ -1031,14 +1043,19 @@ const farRail=(()=>{
     // in: a wall along the foot, another along the top, and one across the low end.
     const bounds=(mouth,end,side)=>{
       const from=Math.sign(end-mouth),spot=(x,d)=>[x,lineZ(x)+side*d],rise=(x,d)=>farGround(...spot(x,d));
+      // They hang at the height of a walker's chest, as the ground is shaded under what stands on it.
+      const wall=(p,q)=>{
+        const n=1+floor(abs(farGround(...p)-farGround(...q))/.8),pt=k=>[mix(p[0],q[0],k/n),mix(p[1],q[1],k/n)];
+        for(let k=0;k<n;k++)farWall(...pt(k),...pt(k+1),.1,min(farGround(...pt(k)),farGround(...pt(k+1)))+1.3);
+      };
       let last=null;
       for(let x=mouth;(end-x)*from>0;x+=2*from){
         let top=4.2;
         for(let d=top;d<12;d+=.1)if(rise(x,d+.35)-rise(x,d-.35)>.58)top=d;
         const here=rise(x,top)-bed(x)+.35>1?[spot(x,3.93),spot(x,top)]:null;
         if(here){
-          if(last)for(const k of [0,1])farWall(...last[k],...here[k],.1);
-          else farWall(...here[0],...here[1],.1);
+          if(last)for(const k of [0,1])wall(last[k],here[k]);
+          else wall(...here);
         }
         last=here;
       }
@@ -2712,7 +2729,7 @@ const farRail=(()=>{
     const uv=(k,s)=>[off+cut[k][1]*.9,s*cut[k][0]*w*1.5+off];
     // Weather gets at the foot of the boards, and the head is in the shadow of the gutter.
     for(let k=1;k<cut.length;k++){
-      const lower=whole&&k>3,c0=lower?tip:mul(c,k===1?.55:1),c1=lower?tip:mul(c,1);
+      const lower=whole&&k>3,c0=lower?tip:mul(c,k===1?.55:1),c1=lower?tip:c;
       for(const d of [-1,1])toned([pt(k-1,-1,d),pt(k-1,1,d),pt(k,1,d),pt(k,-1,d)],mul(n,d),[c0,c0,c1,c1],PAINT,[uv(k-1,-1),uv(k-1,1),uv(k,1),uv(k,-1)]);
       if(k>1)for(const s of [-1,1]){
         const a=pt(k-1,s,-1),b=pt(k,s,-1),e=norm(cross(sub(b,a),n));
@@ -4032,7 +4049,7 @@ const farRail=(()=>{
         for(const t of [.05,.5,.95])beam(pt(t,0),pt(t,1.36),.075,.05,vary(oak,.6,.95),WOOD,Z);
         for(let j=0;j<6;j++){
           if(rnd()<.07)continue;
-          const h=.2+j*.21,y=add([0,0,0],mul(up,h));
+          const h=.2+j*.21;
           const p=at(pt(-.01,h),Z,-side*.036),q=at(pt(1.01,h+rnd(-.02,.02)),Z,-side*.036);
           const mid=lerp(p,q,.5),face2=norm(cross(sub(q,p),up));
           block(mid,sub(q,p),mul(up,.115),mul(face2,.02),vary(oak,.7,1.3),WOOD);
@@ -4079,11 +4096,26 @@ const farRail=(()=>{
       farBox(x-.2,x+5.8,z(x+2.7)-.55,z(x+2.7)+.55,base-1.5,base+.1);
     };
     spare(-99,4.1);
-    // Sleepers taken out and thrown aside.
-    for(const [x,off] of [[11,4.3],[-54,-4.4]])for(let i=0;i<5;i++){
+    // Sleepers taken out and thrown aside on level ground, three below and two across them.
+    for(const [x,off] of [[11,5.9],[-54,-4.4]])for(let i=0,laid=[];i<5;i++){
       const u=x+rnd(-.5,.5),v=lineZ(u)+off+(i%3-1)*.34+rnd(-.05,.05),yaw=rnd(-.16,.16)+(i>2?.5:0),l=rnd(1.5,2.6);
-      const h=i>2?.21:.055,e=mul([cos(yaw),0,sin(yaw)],l/2),a=sub([u,0,v],e),b=add([u,0,v],e);
-      a[1]=farGround(a[0],a[2])+h;b[1]=farGround(b[0],b[2])+h;
+      const e=mul([cos(yaw),0,sin(yaw)],l/2),a=sub([u,0,v],e),b=add([u,0,v],e);
+      a[1]=farGround(a[0],a[2])+.055;b[1]=farGround(b[0],b[2])+.055;
+      if(i>2){
+        // It rests on two of the places where it meets the ground or another, one to either
+        // side of its middle: the two that hold it up highest there.
+        const d=sub(b,a),rests=[[0,a[1]],[1,b[1]]];
+        for(const [c,e] of laid){
+          const g=sub(e,c),w=sub(c,a),k=d[0]*g[2]-d[2]*g[0],t=(w[0]*g[2]-w[2]*g[0])/k,f=(w[0]*d[2]-w[2]*d[0])/k;
+          if(t>0&&t<1&&f>0&&f<1)rests.push([t,c[1]+f*g[1]+.127]);
+        }
+        let most=-1e4;
+        for(const [t,y] of rests)for(const [q,h] of rests)if(t<.5&&q>=.5){
+          const rise=(h-y)/(q-t),mid=y+rise*(.5-t);
+          if(mid>most){most=mid;a[1]=y-rise*t;b[1]=y+rise*(1-t)}
+        }
+      }
+      laid.push([a,b]);
       beam(a,b,.13,.25,vary(T(0x43382e),.6,1.15),WOOD);
       const p=lerp(a,b,.05),q=lerp(b,a,.05);
       farWall(p[0],p[2],q[0],q[2],.25,min(a[1],b[1])-.07,max(a[1],b[1])+.07);
@@ -4143,6 +4175,7 @@ const farRail=(()=>{
         box(u,(a+b)/2,v,.167,b-a,.322,iron,IRON);
       }
     }
+    pointsBallast(spans,height);
     // A stretcher, a cast crossing bed and a check rail opposite the nose.
     box(first,height(first)+.119,sidingZ(first),.063,.04,1.68,iron,IRON);
     box(crossing,height(crossing)+.073,-284-RAIL_Z,.91,.049,.36,iron,IRON);
@@ -4156,6 +4189,48 @@ const farRail=(()=>{
     beam(p,[first,p[1],sidingZ(first)-.812],.031,.037,iron,IRON);
     beam(p,[SA-.51,farGround(SA-.5,-286.3)+.172,-286.3],.033,.038,iron,IRON);
     tube(at(p,Y,-.104),at(p,Y,.052),.062,.048,head,IRON,6,true);
+  }
+
+  // The ballast under the diverging road: the same stones between the lengthened timbers and
+  // over their ends, from where the main line's give out as far as the siding's begin, and
+  // past the last of them the same skin as the track's. Where the timbers lie is in spans.
+  function pointsBallast(spans,height){
+    const cx=(SA+SB)/2,cz=-286,cy=height(cx),north=-285.88,timbers=[];
+    for(const {r,sleepers} of spans)for(const sl of sleepers){
+      const x=z=>r[3]+r[0]*(sl.x+Math.tan(sl.yaw)*(z+284-sl.off));
+      if(!sl.broken&&x(north)>SA&&x(north)<SB)timbers.push(x);
+    }
+    timbers.push(()=>SB+.12);
+    const skin=()=>{
+      const n=9,pt=(i,j)=>{
+        const x=mix(SA+2,SB,i/n),[z,y]=[[-285.8,-.03],[-285.9,.008],[sidingZ(x)-1.85,.008],[sidingZ(x)-2.12,-.17]][j];
+        return [x-cx,height(x)-cy+y,z-cz];
+      };
+      for(let i=0;i<n;i++)for(let j=0;j<3;j++){
+        const a=pt(i,j),b=pt(i,j+1),c=pt(i+1,j+1),d=pt(i+1,j);
+        face(a,b,c,d,norm([0,1,1-j]),mul(BALLAST,.85+.3*farHash(i*3,j*5+1)),ROCK,b[2]-a[2],d[0]-a[0],a[2],a[0]);
+      }
+    };
+    const build=(wide,size)=>aside(farSeed('rail/points'),()=>{
+      const strew=(x0,x1,z0,z1,pitch,lift)=>{
+        const nz=Math.round((z1-z0)/pitch/wide);
+        for(let j=0;j<nz;j++){
+          const z=mix(z0,z1,(j+.5+rnd(-.3,.3))/nz),a=x0(z),b=x1(z),nx=max(1,Math.round((b-a)/pitch/wide));
+          for(let i=0;i<nx;i++){
+            const x=mix(a,b,(i+.5+rnd(-.3,.3))/nx),r=pitch*rnd(.6,.85),out=max(0,sidingZ(x)-1.86-z)*.64;
+            chip([x-cx,height(x)-cy+lift+rnd(-.012,.016)-out,z-cz],r*size,r*min(size,1.42),smooth(.46,.66,farFbm(x*.62,z*.9,3)));
+          }
+        }
+      };
+      for(let k=1;k<timbers.length;k++){
+        const a=timbers[k-1],b=timbers[k],l=a(north),r=min(b(north),SB),end=sidingZ((l+r)/2)-1.36;
+        strew(z=>a(z)+.12,z=>b(z)-.12,end,north,.12,.02);
+        strew(()=>l,()=>r,end-.5,min(end,north),.133,.024);
+        strew(()=>l,()=>r,end-1,min(end-.5,north),.166,.018);
+      }
+      if(wide>2)skin();
+    });
+    farPlace(farKit([[()=>build(1.17,1.08),6],[()=>build(1.7,1.55),9],[()=>build(5.1,2.5),34],[skin]],{shadow:false}),cx,cz,{y:cy});
   }
 
   // ---- The siding: points off the main line, a straight to the buffer stop, and a goods
