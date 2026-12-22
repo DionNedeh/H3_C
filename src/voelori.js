@@ -315,9 +315,11 @@ function taper(x,y,z,h,flame){
     // On the front the unpatterned plaster surface has just enough shine for wax.
     const m=batch===solid?PLASTER:CLOTH,tallow=m===PLASTER&&z>0?tint(0xa89678,flame?.5:.42):tint(0xc9ad84,.8);
     const low=rnd(0,TAU),swell=rnd(0,TAU),foot=rnd(1.18,1.36),r=.0335,k=m===CLOTH?8:11,lit=flame?1:.62;
+    // Out in the dark the wax under a flame shows its light far more.
+    const wax=flame&&m===PLASTER?1:0;
     const lip=a=>-.0085*pow(max(0,cos(a-low)),3);
-    const rows=[[r*foot,-.002,.8],[r*foot*.97,.004,.9],[r*1.2,.0095,.92],[r*1.04,.019,.86],[r*.99,h*.45,.86+.2*lit],
-      [r*.95,h-.02,.95+.55*lit],[r*.985,h-.007,.9+.85*lit],[r*.94,h,.95+1.1*lit],[r*.8,h-.0005,1+1.05*lit],
+    const rows=[[r*foot,-.002,.8],[r*foot*.97,.004,.9],[r*1.2,.0095,.92],[r*1.04,.019,.86],[r*.99,h*.45,.86+.2*lit+.1*wax],
+      [r*.95,h-.02,.95+.55*lit+.5*wax],[r*.985,h-.007,.9+.85*lit+.55*wax],[r*.94,h,.95+1.1*lit+.4*wax],[r*.8,h-.0005,1+1.05*lit+.35*wax],
       [r*.58,h-.0065,.75+1.5*lit],[0,h-.0085,.55+1.9*lit]];
     turned([x,y,z],rows,k,tallow,m,(p,j,a)=>{
       const out=j<3?1+.14*sin(a*3+swell)+.08*sin(a*5+low):j<9?1+.03*sin(a*2+swell):1;

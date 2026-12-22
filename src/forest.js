@@ -816,7 +816,7 @@ function frond(root,a,L,rise,fall,col,pairs,folded){
     for(const s of [-1,1]){
       const reach=span*rnd(.86,1.1),d=norm(at(mul(v,s),r,.3+.55*x)),hang=rnd(.08,.36);
       const tip=at(at(at(p,d,reach),Y,-reach*hang),r,reach*.12);
-      const lit=.74+.5*t,n=norm(at(Y,v,s*.42));
+      const lit=.94+.62*t,n=norm(at(Y,v,s*.42));
       if(!folded){
         const lo=at(p,r,-w*.75),hi=at(p,r,w*.75);
         put(s<0?lo:hi,n,t,.4+.3*t);put(s<0?hi:lo,n,t,.36+.3*t);put(tip,n,t,lit);
@@ -874,9 +874,10 @@ function brush(surface){
     let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*growth(x,z);
     if(z<-4.36)size*=frameClearance(x,z);
     let base=[x,surface(x,z)-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
-    const far=fromPath(x,z),behind=x>-6&&x<4&&z<-1.8; // the cabin, from every walk
+    // Behind the cabin nothing is grown, for no walk leads there; the numbers still move on.
+    const away=fromPath(x,z),behind=x>-6&&x<4&&z<-1.8;
     if(i%7===0&&behind)continue;
-    if(i%7===0&&size>.16&&far<3.2)aside(i,()=>fernTuft(base,size,col,far<2.2));
+    if(i%7===0&&size>.16&&away<3.2)aside(i,()=>fernTuft(base,size,col,away<2.2));
     else if(i%7===0){
       for(let j=0;j<4;j++){
         let a=j*1.578+x,top=at(base,dir(a,1.43),size);
@@ -887,7 +888,7 @@ function brush(surface){
       p[1]=surface(p[0],p[2])-.018;
       let L=size*rnd(.421,1.231),u=dir(a+1.571),v=norm(dir(a,1.226)),q=at(p,dir(a,rnd(.784,2.317)),L*.604),w=rnd(.004,.024);
       if(L<.07||behind)continue;
-      if(far<2.2){
+      if(away<2.2){
         // Along the walks a blade is slimmer, and bends over toward its tip.
         const k=w*.68,mid=at(lerp(p,q,.54),Y,L*.075),tip=at(at(q,dir(a),L*.13),Y,-L*.06),c=mul(col,.64);
         const l=at(p,u,-k),g=at(p,u,k),h=at(mid,u,-k*.78),j=at(mid,u,k*.78),low=mul(col,.24);
