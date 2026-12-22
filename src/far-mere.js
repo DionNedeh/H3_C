@@ -164,6 +164,12 @@ farArea('mere',{
       const blown=s>-7?farMereDrift(x,z,s,y-L-.04):-1,bank=.42*smooth(-.0299,-.012,blown)+.58*smooth(-.006,.045,blown);
       const lying=mix(bank,smooth(-.029,-.009,blown),smooth(-.6,.1,s));
       if(lying>0){C[k*4]=max(C[k*4],floor(255*lying));C[k*4+3]=floor(C[k*4+3]*max(0,1-1.5*lying))}
+      // Over the lip of the bank the drift breaks up into tails and patches, fewer the farther
+      // inland, so that no line of white stops along the crest.
+      if(s<-.8&&s>-9){
+        const gap=.3+.34*(1-smooth(-7.5,-1.2,s)),tail=.8*smooth(0,.13,farFbm((x*.86+z*.51)*.3+21,(z*.86-x*.51)*.62-9,4)-gap)*smooth(-9,-7,s);
+        if(tail>0){C[k*4]=max(C[k*4],floor(255*tail));C[k*4+3]=floor(C[k*4+3]*(1-tail))}
+      }
       // It lies on the boathouse roof too, and in a drift round the walls below.
       const [bx,bz]=farMere.boathouse,wall=1-smooth(.1,1.5,max(abs(x-bx)-2.9,abs(z-bz)-4.4)+.9*(farNoise(x*.9,z*.9)-.5));
       if(wall>0){C[k*4]=max(C[k*4],floor(255*wall));C[k*4+3]=floor(C[k*4+3]*(1-wall))}
@@ -1110,8 +1116,8 @@ function farMereSnow(){
 // A slab of ice: points are its outline round c as [along u, along v], its top facing up the
 // normal n. fine gives the top a band of its own along the edge, crushed white by its
 // neighbours more in one place than another; without it the slab is a plain fan. One with no
-// thickness lies flat on the ice below. snow is
-// how much lies on it, from 0 to 1: it keeps to one side and leaves the edges bare.
+// thickness lies flat on the ice below. snow is how much lies on it, from 0 to 1: it keeps
+// to one side and leaves the edges bare.
 function farMereFloe(c,points,u,v,n,thick,heart,rim,snow=0,fine=true){
   const P=(q,s,h)=>at(at(at(c,u,q[0]*s),v,q[1]*s),n,h),k=points.length,flip=dot(cross(v,u),n)<0;
   const under=mul(heart,.7),bed=farMereSlush(heart);
@@ -2256,21 +2262,23 @@ function farMereBoats(){
   }
   farBox(ux-2.3,ux+2.3,uz-.9,uz+.9,g-1,g+1.2);
   {
-    // Snow along its keel, sliding off down the strakes.
+    // Snow along its keel, sliding off down the strakes. Its edge wanders, and all round it
+    // the sheet dives through the planks within a hand's breadth, clear of the laps till then.
     const R=boat.places[1].rows,world=p=>[0,4,8].map(i=>p[0]*R[i]+p[1]*R[i+1]+p[2]*R[i+2]+R[i+3]),P=[],H=[];
-    for(let i=0;i<=15;i++){
-      const t=mix(.03,.94,i/15),p=[],h=[];
-      for(const c of [-.74,-.52,-.34,-.16,0,.16,.34,.52,.74]){
-        const v=abs(c),end=min(t-.05-.07*farNoise(c*4+3,1.7),.92-.06*farNoise(c*4,8.1)-t);
-        const d=min(.075,.24*farFbm(t*3.4+7,c*1.3+2,3)-.025-.17*v*v)*smooth(-.02,.09,end)-.004;
-        // Its rim lies just over the laps of the strakes, thinned to nothing.
-        const q=mereHull(t,v,c<0?-1:1),o=max(0,d)+.021;
-        q[1]-=o*(1-.5*v);q[2]+=o*Math.sign(c)*v;
-        p.push(world(q));h.push(v>.7?0:d);
+    const along=[0,.012,.07,.16,.26,.36,.46,.56,.66,.76,.86,.93,.988,1],across=[-1,-.95,-.72,-.36,0,.36,.72,.95,1];
+    for(const f of along){
+      const p=[],h=[];
+      for(const a of across){
+        const t=mix(.05+.08*farNoise(a*1.7+3,1.7),.93-.07*farNoise(a*1.7+3,8.1),f);
+        const v=abs(a)*(.36+.3*farNoise(t*5+(a<0?40:0),2.6)),rim=min(f,1-f,.5*(1-abs(a)));
+        const d=rim<.001?0:.004+.055*smooth(.01,.16,rim)*(.45+farNoise(t*4+7,a*1.6+2));
+        const q=mereHull(t,v,a<0?-1:1),o=d?d+.021:-.02;
+        q[1]-=o*(1-.5*v);q[2]+=o*Math.sign(a)*v;
+        p.push(world(q));h.push(d);
       }
       P.push(p);H.push(h);
     }
-    farMereSnowOn(P,H,tint(0x687379),.01);
+    farMereSnowOn(P,H,tint(0x454f53),.02);
   }
   // And one sunk in the west bay, its bow up through the ice.
   farPlace(boat,-120.8,-101.4,{y:L-.52,turn:2.4,lean:[.26,-.14]});
