@@ -155,9 +155,12 @@ farArea('mere',{
       // Mud at the water's edge, rime on the turf, stone on the island and the promontory.
       if(s>-3&&s<1.5)C[k*4+3]=max(C[k*4+3],floor(255*(1-smooth(.3,1.5+1.7*farNoise(x*.31+4,z*.31),abs(s+.5)))*.85));
       if(s<-1.2)C[k*4]=max(C[k*4],floor(255*clamp(.4+.5*smooth(.45,.7,farFbm(x*.13,z*.13,3)))));
-      // Snow has blown in along the edge and over the ice, and lies on the mud.
-      const lying=s>-4?smooth(-.045,.02,farMereDrift(x,z,s)):0;
-      if(lying>0){C[k*4]=max(C[k*4],floor(255*lying));C[k*4+3]=floor(C[k*4+3]*(1-lying))}
+      // Snow has blown in along the edge and over the ice, and lies on the mud. On
+      // the bank it thins to the ground's own colour where a drift runs out; on the ice it is
+      // white to its edge.
+      const blown=s>-4?farMereDrift(x,z,s):-1,bank=.42*smooth(-.0299,-.012,blown)+.58*smooth(-.006,.045,blown);
+      const lying=mix(bank,smooth(-.029,-.009,blown),smooth(-.6,.1,s));
+      if(lying>0){C[k*4]=max(C[k*4],floor(255*lying));C[k*4+3]=floor(C[k*4+3]*max(0,1-1.5*lying))}
       // It lies on the boathouse roof too, and in a drift round the walls below.
       const [bx,bz]=farMere.boathouse,wall=1-smooth(.1,1.5,max(abs(x-bx)-2.9,abs(z-bz)-4.4)+.9*(farNoise(x*.9,z*.9)-.5));
       if(wall>0){C[k*4]=max(C[k*4],floor(255*wall));C[k*4+3]=floor(C[k*4+3]*(1-wall))}
@@ -903,7 +906,7 @@ function farMereWillowKit(){
     // The knuckles, scarred and swollen where the whips were cut.
     if(lod<2)for(const p of fists)lump(p,[.037,.034,.037],mul(T.bark,.85),BARK,lod?5:7,lod?3:4,.22);
   };
-  return farMereKit('willow',[[build,20],[build,60],[build,Infinity]]);
+  return farMereKit('willow',[[build,14],[build,42],[build,Infinity]]);
 }
 
 // A punched and folded copper bat pivots above the roof ridge. A
@@ -2387,7 +2390,7 @@ function farMereReedKit(name,tall,stems,spread){
       const s=plants[j],{h,col}=s,foot=mul(col,.3),pale=lerp(col,rime,.4);
       const p=t=>[s.base[0]+s.lean[0]*h*t**s.bend,s.base[1]+h*t,s.base[2]+s.lean[1]*h*t**s.bend];
       const W=[.0052,.0085,.014][lod],steps=[3,2,1][lod],stem=Array.from({length:steps+1},(_,i)=>p(s.snap*i/steps));
-      for(const turn of lod?[s.face]:[s.face,s.face+PI/2])
+      for(const turn of lod||j%2?[s.face]:[s.face,s.face+PI/2])
         farMereBlade(stem,stem.map((_,i)=>W*(1-.55*s.snap*i/steps)),dir(turn),dir(turn+PI/2,.12),foot,col);
       if(s.snap<1){
         // The broken top hangs down the wind from the fold.
@@ -2408,17 +2411,17 @@ function farMereReedKit(name,tall,stems,spread){
       const rach=u=>add(top,[L*(.14*u+nod*u*u),L*(.9*u-nod*.75*u*u)-.02,L*.14*sin(s.face)*u]);
       const husk=lerp(mul(T.plume,.38+.34*s.size),rime,.05),tip=lerp(husk,rime,.32);
       if(lod===2){farMereBlade([p(.93),rach(.5),rach(1)],[.005,.03,0],dir(s.face),dir(s.face+PI/2,.1),husk,tip);continue}
-      const w=lod?.02:.0048;
-      farMereBlade([p(.96),rach(.35),rach(.72),rach(1.08)],[.004,w,w*.7,0],Z,norm([-.35,.1,1]),husk,tip);
-      if(lod){farMereBlade([p(.97),rach(.45),rach(.95)],[.004,w*.8,0],X,norm([1,.1,-.3]),husk,tip);continue}
-      for(let k=0;k<22;k++){
-        const u=k/22,root=rach(u*.98),z=sin(k*2.4+s.face*3),l=L*(.46-.24*u)*(.55+.7*((k*7+j)%6)/6);
+      const w=lod?.02:.0026;
+      farMereBlade([p(.96),rach(.35),rach(.72),rach(1.08)],[lod?.004:.0024,w,w*.7,0],Z,norm([-.35,.1,1]),lod?husk:lerp(col,husk,.5),tip);
+      if(lod){if(j%2)farMereBlade([p(.97),rach(.45),rach(.95)],[.004,w*.8,0],X,norm([1,.1,-.3]),husk,tip);continue}
+      for(let k=0;k<24;k++){
+        const u=k/24,root=rach(u*.98),z=sin(k*2.4+s.face*3),l=L*(.46-.24*u)*(.55+.7*((k*7+j)%6)/6);
         const end=add(root,[l*(.36+.4*u+.15*sin(k*1.7)),l*(.55-1.3*u),l*z*.62]);
-        farMereBlade([root,end],[.0036,.0005],norm([-.4,.8,.45*z+.1]),norm([-.2,.1,z>0?1:-1]),husk,tip);
+        farMereBlade([root,end],[.0036,0],norm([-.4,.8,.45*z+.1]),norm([-.2,.1,z>0?1:-1]),husk,tip);
       }
     }
   };
-  return farMereKit(name,[[build,11],[build,34],[build,90]],{shadow:false});
+  return farMereKit(name,[[build,5],[build,22],[build,90]],{shadow:false});
 }
 // Reedmace: long strap leaves standing in a fan, some folded at a kink, and here and there
 // a stalk with a brown velvet head, rime on its shoulder.
@@ -2461,7 +2464,7 @@ function farMereMaceKit(name){
       for(const v of [X,Z])farMereBlade([at(top,up,-.01),spike],[W*.55,0],v,v===X?Z:X,s.col,lerp(s.col,rime,.5));
     }
   };
-  return farMereKit(name,[[build,11],[build,34],[build,90]],{shadow:false});
+  return farMereKit(name,[[build,5],[build,22],[build,90]],{shadow:false});
 }
 // A tussock of sedge: a dark stool of old thatch with fine blades arching out of it, their
 // tips white with rime.
@@ -2483,11 +2486,11 @@ function farMereSedgeKit(name,tone,L){
     for(let j=0;j<blades.length;j+=[1,2,4][lod]){
       const s=blades[j],o=dir(s.f),side=dir(s.f+PI/2),w=[.0048,.0085,.015][lod];
       const q=t=>add([o[0]*s.r,.045,o[2]*s.r],[o[0]*s.L*(s.out*t+.2*t*t),s.L*(s.up*t-s.fall*t*t),o[2]*s.L*(s.out*t+.2*t*t)]);
-      const stops=[[0,.22,.48,.75,1],[0,.45,1],[0,.5,1]][lod];
+      const stops=[[0,.28,.62,1],[0,.45,1],[0,.5,1]][lod];
       farMereBlade(stops.map(q),stops.map(t=>t===1?0:w*(1-.5*t)),side,norm([o[0]*-.45,.5,o[2]*-.45]),mul(s.col,.34),lerp(s.col,rime,.42));
     }
   };
-  return farMereKit(name,[[build,10],[build,27],[build,65]],{shadow:false});
+  return farMereKit(name,[[build,5],[build,20],[build,65]],{shadow:false});
 }
 // Distance from the way over the stepping stones.
 function farMereWayDistance(x,z){
@@ -2498,7 +2501,7 @@ function farMereWayDistance(x,z){
 }
 function farMereShoreLife(){
   const L=farMere.level,T=farMereTone;
-  const reeds=[farMereReedKit('reeds',1.85,20,.34),farMereReedKit('tall reeds',2.35,24,.42),farMereMaceKit('reedmace')];
+  const reeds=[farMereReedKit('reeds',1.85,20,.34),farMereReedKit('tall reeds',2.35,20,.42),farMereMaceKit('reedmace')];
   const sedge=[farMereSedgeKit('sedge',T.sedge,.62),farMereSedgeKit('pale sedge',tint(0x8f8977),.85)];
   const marsh=(x,z)=>{
     let m=0;
