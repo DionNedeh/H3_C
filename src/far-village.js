@@ -108,8 +108,12 @@ function villagePlate(W,poly,k0,k1,col,m,uvScale=1){
   }
 }
 // A block in a wall frame: centre [along, up, out], sizes along, up and out.
+// A block's grain runs along its first side, so timber is given its longest side first.
 function villageBlock(W,a,y,k,la,ly,lk,col,m=WOOD){
-  block(villageAt(W,a,y,k),[W.u[0]*la,0,W.u[2]*la],[0,ly,0],[W.n[0]*lk,0,W.n[2]*lk],col,m);
+  const u=[W.u[0]*la,0,W.u[2]*la],v=[0,ly,0],n=[W.n[0]*lk,0,W.n[2]*lk],p=villageAt(W,a,y,k);
+  if(m===WOOD&&ly>la&&ly>lk)block(p,v,u,n,col,m);
+  else if(m===WOOD&&lk>la)block(p,n,v,u,col,m);
+  else block(p,u,v,n,col,m);
 }
 // A timber or bar laid on a wall face from [a0, y0] to [a1, y1], width across it in the
 // wall's plane and depth out of it, its back at k.
@@ -150,6 +154,15 @@ function villageLatheX(o,profile,k,col,m){
   }
 }
 // A flat disc facing n.
+// A lathe for stone: its surface coordinates are metres round and along the profile, so the
+// grain is not drawn out into rings.
+function villageTurned(o,profile,k,col,m){
+  const R=max(...profile.map(p=>p[0])),run=[0];
+  for(let j=1;j<profile.length;j++)run.push(run[j-1]+hypot(profile[j][0]-profile[j-1][0],profile[j][1]-profile[j-1][1]));
+  const saved=batch;
+  batch={vertex(p,n,u,v,...rest){const t=v-1,i=min(floor(t),profile.length-2);saved.vertex(p,n,u*TAU*R,mix(run[max(0,i)],run[max(0,i)+1],t-max(0,i)),...rest)}};
+  try{lathe(o,profile,k,col,m)}finally{batch=saved}
+}
 function villageDisc(o,r,k,col,m,n=Y){
   const u=abs(n[1])>.9?X:norm(cross(Y,n)),v=cross(n,u);
   const q=a=>[o[0]+r*(u[0]*cos(a)+v[0]*sin(a)),o[1]+r*(u[1]*cos(a)+v[1]*sin(a)),o[2]+r*(u[2]*cos(a)+v[2]*sin(a))];
@@ -159,16 +172,218 @@ function villageDisc(o,r,k,col,m,n=Y){
   }
 }
 
+// ---- Snow. It lies as one soft sheet over a grid of points. Where its depth falls to nothing
+// the sheet dips under whatever it lies on, so its edges thin out and wander with the noise
+// and none is cut straight. Cloth is the one finish without a crack or a chisel mark in it.
+const villageThin=[.36,.4,.46],villageDeep=[.55,.59,.645];
+// The sheet through P[i][j], D[i][j] deep there. round joins the last column to the first.
+// Cells where no corner shows are left out, and so is any that gone(i, j) names. Around mid,
+// if given, the sheet faces outward instead of up. paint(i, j) may give another colour and finish.
+function villageSheet(P,D,{round=false,gone=null,mid=null,paint=null}={}){
+  const I=P.length,J=P[0].length,N=[];
+  let up=0;
+  for(let i=0;i<I;i++){
+    const next=P[round?(i+1)%I:min(I-1,i+1)],last=P[round?(i+I-1)%I:max(0,i-1)];
+    N.push(P[i].map((_,j)=>{
+      let n=norm(cross(sub(P[i][min(J-1,j+1)],P[i][max(0,j-1)]),sub(next[j],last[j])));
+      if(!(dot(n,n)>.5))n=Y; // Where the rows of a lip run together.
+      up+=mid?dot(n,sub(P[i][j],mid)):n[1];return n;
+    }));
+  }
+  const s=up<0?-1:1;
+  const put=(i,j)=>{
+    const p=P[i][j],[c,m]=paint?paint(i%I,j):[lerp(villageThin,villageDeep,smooth(-.012,.05,D[i][j])),CLOTH];
+    V(p,mul(N[i][j],s),p[0]*.1+p[1]*.07,p[2]*.3+p[1]*.21,c,m);
+  };
+  const tri=(a,b,c)=>{
+    const [A,B,C]=[a,b,c].map(([i,j])=>P[i][j]);
+    if(max(D[a[0]][a[1]],D[b[0]][b[1]],D[c[0]][c[1]])<=0||hypot(...cross(sub(B,A),sub(C,A)))<1e-6)return;
+    for(const q of s>0?[a,c,b]:[a,b,c])put(...q);
+  };
+  for(let i=0;i<(round?I:I-1);i++)for(let j=0;j<J-1;j++){
+    if(gone&&gone(i,j))continue;
+    const k=(i+1)%I;
+    tri([i,j],[k,j],[k,j+1]);tri([i,j],[k,j+1],[i,j+1]);
+  }
+}
+// Sample positions along a length l: close together at the ends, where the snow rounds off.
+function villageSteps(l,step,end=.05){
+  const e=min(end,l*.3),n=max(1,Math.round((l-2*e)/step)),out=[0];
+  for(let i=0;i<=n;i++)out.push(mix(e,l-e,i/n));
+  return [...out,l];
+}
+// Snow on a plain slope or ledge: a b is its lower edge, d c its upper, h how deep it lies.
+// lip is how far it hangs over the lower edge; seat keeps it full against a wall above.
+function villageSnowOn(a,b,c,d,h=.08,{step=.34,lip=.045,seat=false,bare=.2}={}){
+  const la=hypot(...sub(b,a)),lb=(hypot(...sub(d,a))+hypot(...sub(c,b)))/2;
+  let n=norm(cross(sub(b,a),sub(d,a)));if(n[1]<0)n=mul(n,-1);
+  const down=norm(sub(a,d)),k=a[0]*3.7+a[1]*5.3+a[2]*2.9,edge=e=>sqrt(max(0,1-(1-min(1,e/.07))**2));
+  const us=villageSteps(la,step),vs=villageSteps(lb,step),P=[],D=[];
+  for(const u of us){
+    const A=lerp(a,b,u/la),B=lerp(d,c,u/la),p=[],q=[];
+    const deep=v=>(h*(1.45*farFbm(u*.8+k,v*.8-k,3)+.42)-h*bare*3.4*smooth(.52,.72,farNoise(u*1.3+k,v*1.6+9)))*edge(min(u,la-u));
+    const put=(v,l,t)=>{p.push(add(add(lerp(A,B,max(0,v)/lb),mul(down,max(0,-v))),mul(n,t)));q.push(l)};
+    const e=deep(0),hang=lip*smooth(.0,h*.7,e);
+    if(lip){put(-hang*.4,-.01,-.012);put(-hang,e*.4,e*.3-.012*(hang>0));put(-hang*.55,e*.8,e*.78)}
+    else put(0,-.01,-.012);
+    for(const v of vs.slice(1,seat?undefined:-1)){const t=max(-.03,deep(v)*(lip?1:edge(v))*(seat?1:edge(lb-v)));put(v,t,t)}
+    if(!seat)put(lb,-.01,-.012);
+    P.push(p);D.push(q);
+  }
+  villageSheet(P,D);
+}
+// A low drift on open ground, rx by rz about (x, z), lopsided like anything the wind piles up.
+// ground(x, z) is the height it lies on, and its rim runs a little below that.
+function villageMound(x,z,rx,rz,h,turn,ground,n=11){
+  const k=x*1.7+z*2.3,c=cos(turn),s=sin(turn),P=[],D=[],rings=[[1,0],[.8,.3],[.5,.78],[.17,1]];
+  for(let i=0;i<n;i++){
+    const a=i/n*TAU,w=.66+.68*farNoise(cos(a)*1.4+k,sin(a)*1.4-k),p=[],d=[];
+    for(const [q,f] of rings){
+      const u=rx*(cos(a)*w*q+.16*(1-q)),v=rz*sin(a)*w*q,X=x+c*u-s*v,Z=z+s*u+c*v;
+      const t=f?h*f*(.8+.4*farNoise(u*3+k,v*3)):-.022;
+      p.push([X,ground(X,Z)+t,Z]);d.push(t);
+    }
+    P.push(p);D.push(d);
+  }
+  villageSheet(P,D,{round:true});
+  const o=mul(P.reduce((m,p)=>add(m,p[3]),[0,0,0]),1/n);o[1]+=h*.03;
+  for(let i=0;i<n;i++)for(const p of [o,P[(i+1)%n][3],P[i][3]])V(p,Y,p[0]*.1+p[1]*.07,p[2]*.3+p[1]*.21,villageDeep,CLOTH);
+}
+// Snow left on a round ledge between radii r0 and r1 at height y. Where there is less of it
+// it draws back against the wall behind, so each bank tapers to a point round the ring.
+function villageRingSnow(r0,r1,y,h,{k=26,bare=.3,id=0,lip=.015}={}){
+  const P=[],D=[],w=r1-r0;
+  for(let i=0;i<k;i++){
+    const a=i/k*TAU,c=cos(a),s=sin(a),f=min(1,(farFbm(c*1.3+id,s*1.3-id,2)*1.33-bare)*3.2+.12*(farNoise(c*5+id,s*5)-.5));
+    const full=smooth(0,.5,f),reach=mix(.03,w+lip*(f>.5),full),t=h*max(0,f)**.6,p=[],d=[];
+    for(const [q,v] of [[0,f<0?-.03:t*.7],[.18,f<0?-.03:t],[.55,f<0?-.03:t*.95],[.88,f<0?-.03:t*.62],[1,-.008+t*.12*full],[.97,-.02]]){
+      const r=r0+reach*q;
+      p.push([r*c,y+v,r*s]);d.push(v);
+    }
+    P.push(p);D.push(d);
+  }
+  villageSheet(P,D,{round:true});
+}
+// Snow along the top of something narrow. line runs along its middle, out points across it, w
+// is half its width. It sits fat where the top is level and thins away down the steep parts.
+function villageCapSnow(line,out,w,h,{lip=.015,bare=0}={}){
+  const P=[],D=[],n=line.length;
+  line.forEach((p,i)=>{
+    const d=norm(sub(line[min(n-1,i+1)],line[max(0,i-1)])),up=abs(cross(d,out)[1]),k=p[0]*1.9+p[2]*1.9+p[1]*.7;
+    const t=i===0||i===n-1?-.02:max(-.03,h*(smooth(.42,.95,up)*(1.6*farFbm(k,p[1]*3,2)+.4)-bare-.12)),r=[],e=[];
+    for(const [q,v] of [[-w-lip*.5,-.015],[-w-lip,t*.42],[-w*.5,t*.94],[0,t],[w*.5,t*.94],[w+lip,t*.42],[w+lip*.5,-.015]]){
+      const y=t<0?-.03:v;
+      r.push(add(add(p,mul(out,q)),[0,y,0]));e.push(y);
+    }
+    P.push(r);D.push(e);
+  });
+  villageSheet(P,D);
+}
+// A cushion of snow on something small and flat. draws spends what the old lump of it drew.
+function villageTuft(p,r,draws=0){
+  villageMound(p[0],p[2],r[0],r[2],r[1]*1.2,0,()=>p[1]-.012,9);skip(draws);
+}
+// Icicles along the edge a b, bunched as the drips fell, the longest near len.
+function villageIcicles(a,b,n,len){
+  const l=hypot(...sub(b,a)),k=a[0]*2.3+a[2]*3.1;
+  for(let i=0;i<n;i++){
+    const t=(i+rnd(.1,.9))/n,bunch=smooth(.3,.72,farNoise(t*l*.9+k,a[1]));
+    const h=len*bunch*(.25+.75*rnd()**2),p=lerp(a,b,t);
+    if(h>.035)tube(p,[p[0]+rnd(-.008,.008),p[1]-h,p[2]+rnd(-.008,.008)],.008+h*.045,0,tint(0x9fb0bd,.85),ICE,4);
+  }
+}
+
+// ---- What age does to a wall. Some of its stones have worn proud of the rest: each is a low
+// cushion of its own tone set in the course lines. holes are the openings to keep out of.
+function villageProudStones(W,a0,a1,y0,y1,holes,col,share=.26,course=.29){
+  const id=W.n[0]*3+W.n[2]*7+a0,k0=W.face0;
+  for(let j=0;y0+(j+1)*course<=y1;j++)for(let a=a0+.3*farHash(j*3+id*11,17),i=0;a<a1;i++){
+    const h=farHash(i+j*41+id*53,j*7+3),l=.32+.42*farHash(i*5+j,j+id*19),b=min(a1,a+l),y=y0+j*course;
+    if(h<share&&b-a>.16&&!holes.some(p=>a<p.a+p.w/2+.06&&b>p.a-p.w/2-.06&&y<p.y1+(p.rise||0)&&y+course>p.y0-.12)){
+      const c=mul(col,.74+.62*farHash(i*7+3,j*5+id)),up=.012+.016*farHash(j,i+9),e=.03,q=.012;
+      const o=[[a+q,y+q],[b-q,y+q],[b-q,y+course-q],[a+q,y+course-q]],n=[[a+e,y+e],[b-e,y+e+.012*h],[b-e*1.2,y+course-e],[a+e*1.3,y+course-e*.8]];
+      const side=[[0,-1],[1,0],[0,1],[-1,0]],u=8*h;
+      for(let t=0;t<4;t++){
+        const v=(t+1)%4,m=norm(add(add(mul(W.u,side[t][0]*.6),mul(Y,side[t][1]*.6)),W.n));
+        face(villageAt(W,...o[t],k0-.004),villageAt(W,...o[v],k0-.004),villageAt(W,...n[v],k0+up),villageAt(W,...n[t],k0+up),m,mul(c,.86),ROCK,t%2?course:l,.04,u+a,y);
+      }
+      face(...n.map(([s,t])=>villageAt(W,s,t,k0+up)),W.n,c,ROCK,l,course,u+a,y);
+    }
+    a+=l;
+  }
+}
+// Where limewash has come away: it swells to a broken lip round the gap and shows the rubble
+// or, on a timbered house, the split laths behind. rx by ry about (a, y) on the wall.
+function villageBareWall(W,a,y,rx,ry,col,laths=false){
+  const k0=W.face0,id=a*7.3+y*3.1+W.n[0],N=30,foot=laths?0:.752;
+  // The outline wanders, and stops at foot, the top of the tarred band.
+  const rim=t=>{
+    const r=.42+1.05*farFbm(cos(t)*1.7+id,sin(t)*1.7-id,3)+.2*(farNoise(cos(t)*4+id,sin(t)*4)-.5);
+    return sin(t)<-.05?min(r,(y-foot)/ry/-sin(t)):r;
+  };
+  const at=(t,q,d)=>{const r=rim(t);return [a+rx*(r*cos(t)+d*cos(t)),y+ry*(r*sin(t)+d*sin(t)*rx/ry),q]};
+  const line=[];
+  for(let i=0;i<N;i++){
+    const t0=i/N*TAU,t1=(i+1)/N*TAU,out=.12+.07*farNoise(i*.7,id),out1=.12+.07*farNoise(((i+1)%N)*.7,id);
+    const A=[at(t0,.0005,out/rx),at(t0,.02,.012/rx),at(t0,.003,0)],B=[at(t1,.0005,out1/rx),at(t1,.02,.012/rx),at(t1,.003,0)];
+    const p=q=>villageAt(W,q[0],q[1],k0+q[2]),r=t=>add(mul(W.u,cos(t)),mul(Y,sin(t)));
+    line.push([A[2][0],A[2][1]]);
+    for(const [j,n0,n1,c] of [[0,norm(add(W.n,mul(r(t0),.12))),norm(add(W.n,mul(r(t1),.12))),1],[1,mul(r(t0),-1),mul(r(t1),-1),.6]]){
+      const q=[[p(A[j]),j?n0:W.n],[p(B[j]),j?n1:W.n],[p(B[j+1]),n1],[p(A[j+1]),n0]];
+      const flip=dot(cross(sub(q[1][0],q[0][0]),sub(q[2][0],q[0][0])),add(n0,W.n))<0;
+      for(const t of flip?[0,2,1,0,3,2]:[0,1,2,0,2,3])V(q[t][0],q[t][1],a+q[t][0][0]+q[t][0][2],q[t][0][1],mul(col,c),PLASTER);
+    }
+  }
+  const mid=[a,y],flip=cross(W.u,Y)[0]*W.n[0]+cross(W.u,Y)[2]*W.n[2]<0,dark=laths?tint(0x3a3129):tint(0x4d463c);
+  for(let i=0;i<N;i++){
+    const t=[mid,line[i],line[(i+1)%N]];if(flip)t.reverse();
+    for(const q of t)V(villageAt(W,q[0],q[1],k0+.003),W.n,q[0],q[1],mul(dark,.6),laths?WOOD:ROCK);
+  }
+  // Keep a corner of the stonework inside the lip.
+  const hold=([u,v])=>{const dx=(u-a)/rx,dy=(v-y)/ry,r=hypot(dx,dy),m=rim(Math.atan2(dy,dx)<0?Math.atan2(dy,dx)+TAU:Math.atan2(dy,dx))*.97;return r>m?[a+dx/r*m*rx,y+dy/r*m*ry]:[u,v]};
+  if(laths){
+    for(let v=y-ry*1.2;v<y+ry*1.2;v+=.052){
+      const xs=[];for(let u=a-rx*1.3;u<=a+rx*1.3;u+=.04)if(hypot((u-a)/rx,(v-y)/ry)<rim((Math.atan2((v-y)/ry,(u-a)/rx)+TAU)%TAU)*.94)xs.push(u);
+      if(xs.length<3||farHash(floor(v*50),7)<.1)continue;
+      const l=xs[0],r=xs[xs.length-1],w=.013,z=k0+.011;
+      villageQuad(villageAt(W,l,v-w,z),villageAt(W,r,v-w+.008*(farHash(floor(v*90),3)-.5),z),villageAt(W,r,v+w,z),villageAt(W,l,v+w,z),mul(tint(0x6d5a45),.7+.6*farHash(floor(v*70),5)),WOOD,r-l,.026,v*3,l);
+    }
+    return;
+  }
+  // Rubble, no two alike: six-sided, fattest in the middle, bedded in rough courses.
+  const greys=[0x7a7264,0x6a6356,0x857a68,0x5f594f,0x746552];
+  for(let v=y-ry*1.4,j=0;v<y+ry*1.4;j++){
+    const h=.1+.09*farHash(j,floor(id*9));
+    for(let u=a-rx*1.4-.2*farHash(j,4),i=0;u<a+rx*1.4;i++){
+      const l=.12+.24*farHash(i*3+j,floor(id*5))**1.5,g=.007,z=.01+.028*farHash(i,j*3+2),w=(x,q)=>q*(farHash(i*7+x,j*13+x)-.5);
+      const y0=v+g+w(9,.03),y1=v+h-g+w(8,.03);
+      const o=[[u+g+w(1,.03),y0+w(2,.04)],[u+l*(.5+w(3,.3)),y0-.012],[u+l-g+w(4,.03),y0+w(5,.04)],[u+l-g+w(6,.03),y1+w(7,.04)],[u+l*(.5+w(10,.3)),y1+.012],[u+g+w(11,.03),y1+w(12,.04)]].map(hold);
+      const c=mul(o.reduce((q,r)=>add(q,[...r,0]),[0,0,0]),1/6);
+      u+=l;
+      if(o.some((q,m)=>hypot(q[0]-o[(m+1)%6][0],q[1]-o[(m+1)%6][1])<.012)||abs(o[2][0]-o[0][0])<.07||abs(o[4][1]-o[1][1])<.05)continue;
+      const n=o.map(q=>[mix(q[0],c[0],.3),mix(q[1],c[1],.3)]),t=mul(tint(greys[floor(farHash(i+3,j)*5)]),.62+.4*farHash(i,j+11)),s=8*farHash(i,j);
+      const slant=q=>z*(1+1.6*w(13,1)*(q[0]-c[0])/l+w(14,1)*(q[1]-c[1])/h);
+      for(let m=0;m<6;m++){
+        const b=(m+1)%6,e=norm(add(W.n,norm(add(mul(W.u,(n[m][0]+n[b][0])/2-c[0]),mul(Y,(n[m][1]+n[b][1])/2-c[1])))));
+        face(villageAt(W,...o[m],k0+.002),villageAt(W,...o[b],k0+.002),villageAt(W,...n[b],k0+slant(n[b])),villageAt(W,...n[m],k0+slant(n[m])),e,mul(t,.75),ROCK,.15,.04,s+m,i);
+      }
+      const A=n.map(q=>villageAt(W,...q,k0+slant(q)));
+      face(A[0],A[1],A[4],A[5],W.n,t,ROCK,l/2,h,s,j);face(A[1],A[2],A[3],A[4],W.n,t,ROCK,l/2,h,s+l/2,j);
+    }
+    v+=h;
+  }
+}
+
 // ---- The houses' shells, in each house's own metres. Openings are
 // {wall, a, y0, y1, w, door, dormer}: a runs along the wall (x on the front and back, z on
 // the gable ends), y up from the plot.
 function villageWalls(o){
   const hw=o.w/2,hd=o.d/2,T=o.T;
   return {
-    front:{o:[0,0,hd-T/2],u:X,n:Z,a0:-hw,a1:hw,face:hw},
-    back:{o:[0,0,-hd+T/2],u:X,n:[0,0,-1],a0:-hw,a1:hw,face:hw},
-    left:{o:[-hw+T/2,0,0],u:Z,n:[-1,0,0],a0:-hd+T,a1:hd-T,face:hd},
-    right:{o:[hw-T/2,0,0],u:Z,n:X,a0:-hd+T,a1:hd-T,face:hd}
+    front:{o:[0,0,hd-T/2],u:X,n:Z,a0:-hw,a1:hw,face:hw,face0:T/2},
+    back:{o:[0,0,-hd+T/2],u:X,n:[0,0,-1],a0:-hw,a1:hw,face:hw,face0:T/2},
+    left:{o:[-hw+T/2,0,0],u:Z,n:[-1,0,0],a0:-hd+T,a1:hd-T,face:hd,face0:T/2},
+    right:{o:[hw-T/2,0,0],u:Z,n:X,a0:-hd+T,a1:hd-T,face:hd,face0:T/2}
   };
 }
 // Fills a[a0..a1], y[yb..top(a)] of a wall frame, less the holes [a0, a1, y0, y1]; top is
@@ -198,6 +413,61 @@ function villageRoofShape(o){
     r.dormers.push({xd,dw,Ed,Ea,ze:(R-Ed)/tp,zr:max(.2,(R-Ea)/tp)});
   }
   return r;
+}
+// The most that can lie d in from the verge: it rounds over quickly, so a white line shows
+// along the bargeboards from the gable end.
+const villageVerge=d=>sqrt(max(0,d))*.3-.02;
+// How deep the snow lies on side s of a roof, x along it and t up the slope from the eaves.
+// It has slid off the eaves in places, and the stacks keep a warm ring clear about them.
+function villageRoofDepth(o,r,s){
+  const hw=o.w/2,cp=cos(Math.atan(r.tp)),k=farSeed(o.name)%89+s*13,bare=o.bare??.29;
+  const hot=(o.chimneys||[]).map(c=>c.side?[c.side*(hw+c.out/2),c.z,c.out/2,c.w*.35]:[clamp(c.x,-hw+c.w/2,hw-c.w/2),c.z,c.w/2,c.d/2]);
+  return (x,t)=>{
+    const z=s*(r.eaveZ-t*cp);
+    let d=(farFbm(x*.47+k,t*.6-k,3)-bare)*.5;
+    d=min(d,.075+d*.22);
+    d-=.32*smooth(.55,.66,farNoise(x*.45+k,3.1))*(1-smooth(.35,1.1+1.1*farNoise(x*1.9,k),t));
+    for(const [cx,cz,a,b] of hot)d-=.3*exp(-((max(0,abs(x-cx)-a)**2+(max(0,abs(z-cz)-b)*1.1)**2)/.09));
+    for(const dm of s>0?r.dormers:[])
+      if(abs(x-dm.xd)<dm.dw+.1&&z>dm.ze+(dm.zr-dm.ze)*(1-min(1,abs(x-dm.xd)/dm.dw))-.16)return -.035;
+    return max(-.035,min(d,villageVerge(hw+r.vx-abs(x))));
+  };
+}
+// The snow on a roof: a sheet up each side, thick and rolled over at the eaves where it still
+// hangs on, and a cap along the ridge.
+function villageRoofSnow(o,r,lod){
+  const hw=o.w/2,{tp,vx,R}=r,cp=cos(Math.atan(tp)),L=r.eaveZ/cp,k=farSeed(o.name)%89,step=lod?1.1:.42;
+  for(const s of [1,-1]){
+    const deep=villageRoofDepth(o,r,s),n=norm([0,1,s*tp]),dms=s>0?r.dormers:[];
+    const pt=(x,t,l)=>{const z=r.eaveZ-t*cp;return add([x,R-z*tp,s*z],mul(n,l))};
+    const xs=villageSteps(o.w+2*vx,step,.09).map(x=>x-hw-vx+(x===0?.012:x===o.w+2*vx?-.012:0))
+      .filter(x=>!dms.some(d=>abs(abs(x-d.xd)-d.dw-.1)<.16));
+    for(const d of dms)for(const e of [-1,1])xs.push(d.xd+e*(d.dw+.05),d.xd+e*(d.dw+.16));
+    xs.sort((a,b)=>a-b);
+    const ts=villageSteps(L-.17,step,.12).slice(1),P=[],D=[];
+    for(const x of xs){
+      const e=deep(x,.03),hang=e>0?.045+e*(.5+.7*farNoise(x*1.3+k,s*5)):0,p=[],d=[];
+      p.push(pt(x,-hang*.45,-.01),pt(x,-hang,e>0?e*.34:-.01),pt(x,-hang*.72,e>0?.066+e*.72:-.01));
+      d.push(-.01,e*.5,e);
+      for(const t of ts){const q=deep(x,t);p.push(pt(x,t,.066+q));d.push(q)}
+      const c=(farFbm(x*.5+k,7.7,3)-(o.bare??.29)-.05)*.3,crest=min(c,o.crest??.09,villageVerge(hw+vx-abs(x)));
+      p.push([x,R+.205+max(-.12,crest),0]);d.push(crest);
+      P.push(p);D.push(d);
+    }
+    villageSheet(P,D,{gone:(i,j)=>{
+      const x=(xs[i]+xs[i+1])/2,m=j<3?0:j-3<ts.length-1?(ts[j-3]+ts[j-2])/2:L,z=r.eaveZ-m*cp;
+      return dms.some(d=>abs(x-d.xd)<d.dw&&z>d.ze+(d.zr-d.ze)*(1-abs(x-d.xd)/d.dw)-.02);
+    }});
+    for(const d of dms)for(const e of [-1,1]){
+      const x=d.xd+e*(d.dw+.12),y=d.Ed-.1,Y1=d.Ea+.09,f=hw&&o.d/2+.2;
+      villageSnowOn([x,y+.012,f],[x,y+.012,d.ze+.02],[d.xd+e*.05,Y1-.03,d.zr],[d.xd+e*.05,Y1-.03,f],.085,{step:lod?.9:.3,bare:.05});
+    }
+    if(lod)continue;
+    aside(farSeed('village/ice/'+o.name+s),()=>{
+      const pieces=[[-hw-vx+.1,hw+vx-.1]].flatMap(q=>dms.reduce((l,d)=>l.flatMap(([a,b])=>[[a,min(b,d.xd-d.dw)],[max(a,d.xd+d.dw),b]]),[q])).filter(([a,b])=>b-a>.2);
+      for(const [a,b] of pieces)villageIcicles([a,r.eaveY-.155,s*(r.eaveZ+.075)],[b,r.eaveY-.155,s*(r.eaveZ+.075)],Math.round((b-a)*3.4),o.ice??.42);
+    });
+  }
 }
 const villageColours={
   lime:()=>mul(tint(pick([0xbdb6a6,0xb3ad9e,0xc2b9a6,0xaaa595])),rnd(.85,1)),
@@ -266,6 +536,13 @@ function villageShell(o,lod){
       box(sx*(hw+.015),y+.14,sz*(hd-short/2-.008),.06,.27,short-.016,mul(qc,rnd(.9,1.1)),ROCK);
     }
   }
+  if(lod===0){
+    for(const [side,a,y,rx,ry,laths] of villageBare[o.name]||[])villageBareWall(W[side],a,y,rx,ry,col,laths);
+    if(style==='stone')for(const [name,w] of Object.entries(W)){
+      const ops=o.openings.filter(p=>p.wall===name).map(p=>o.name==='chapel'?{...p,rise:p.w*1.1}:p);
+      villageProudStones(w,-w.face+.5,w.face-.5,.3,E-.1,ops,col);
+    }
+  }
   if(lod===0&&style==='frame')villageFraming(o,W,roof);
   if(lod===0&&style==='board')villageBoarding(o,W,roof);
 }
@@ -279,6 +556,11 @@ function villageFraming(o,W,roof){
     for(const y of levels){
       const holes=ops.filter(p=>p.y0<y+.1&&p.y1>y-.1).map(p=>[(p.a-p.w/2-.07+ext)/(2*ext),(p.a+p.w/2+.07+ext)/(2*ext)]);
       board(villageAt(w,-ext,y,k+dep/2),villageAt(w,ext,y,k+dep/2),[0,.17,0],mul(w.n,dep),mul(tc,rnd(.85,1.15)),holes,WOOD);
+    }
+    if(side)for(const y of levels.slice(1)){
+      const cuts=ops.filter(p=>p.y0<y+.15&&p.y1>y).flatMap(p=>[p.a-p.w/2-.08,p.a+p.w/2+.08]),edges=[-ext,...cuts.sort((p,q)=>p-q),ext];
+      for(let i=0;i<edges.length;i+=2)if(edges[i+1]-edges[i]>.5)
+        villageSnowOn(...[[0,.05],[1,.05],[1,0],[0,0]].map(([t,d])=>villageAt(w,edges[i+t],y+.083,T/2+d-.004)),.05,{step:.45,lip:.018,seat:true,bare:.4});
     }
     // Posts: at the corners, beside each opening and every metre or so between.
     const posts=[-ext+.1,ext-.1];
@@ -357,8 +639,9 @@ function villageRoof(o,lod){
   const shingle=o.roof==='shingle',mat=shingle?SHINGLE:SLATE,colOf=shingle?villageColours.shingle:villageColours.slate;
   const roofCol=colOf(),deckCol=lod?roofCol:tint(0x2a2520),deckMat=lod?mat:WOOD;
   const valley=(dm,x)=>dm.ze+(dm.zr-dm.ze)*(1-min(1,abs(x-dm.xd)/dm.dw));
+  villageRoofSnow(o,r,lod);
   for(const s of [1,-1]){
-    const n=norm([0,1,s*tp]);
+    const n=norm([0,1,s*tp]),deep=villageRoofDepth(o,r,s);
     const pt=(x,z,l)=>add([x,R-abs(z)*tp,z],mul(n,l));
     let pieces=[[x0,x1]];
     if(s>0)for(const dm of r.dormers)pieces=pieces.flatMap(([a,b])=>[[a,min(b,dm.xd-dm.dw)],[max(a,dm.xd+dm.dw),b]]).filter(([a,b])=>b-a>.01);
@@ -401,6 +684,8 @@ function villageRoof(o,lod){
           if(s>0&&r.dormers.some(dm=>xb>dm.xd-dm.dw+.03&&xa<dm.xd+dm.dw-.03&&abs(z0)>valley(dm,xc)-.03))continue;
           const gone=rnd()<(o.decay??.01),slip=rnd()<.012?rnd(.05,.14):0,c=mul(roofCol,rnd(.72,1.22));
           if(gone||(slip&&t0<.1))continue;
+          // No slate where the snow would hide the whole of it.
+          if(t1<L-.2&&min(deep(xa-.1,t0-.05),deep(xb+.1,t0-.05),deep(xa-.1,t1+.05),deep(xb+.1,t1+.05),deep(xc,(t0+t1)/2))>.032){skip(2);continue}
           const za=s*(zE-(t0+slip)*cp),zb=s*(zE-(t1+slip)*cp),lift=deck+.014+(i%2)*.002;
           const [p,q]=s>0?[xa,xb]:[xb,xa];
           const A=pt(p,za,lift),B=pt(q,za,lift),C=pt(q,zb,deck+.004),D=pt(p,zb,deck+.004);
@@ -483,6 +768,12 @@ function villageChimneys(o,lod){
       box(xo-ch.side*.06,r.eaveY-.15,ch.z,ch.out-.12,.3,ch.w-.25,mul(col,.92),ROCK);
       box(xo-ch.side*.1,(r.eaveY+top)/2,ch.z,ch.out-.2,top-r.eaveY,ch.w*.6,col,ROCK);
       villageStackTop([xo-ch.side*.1,top,ch.z],ch.out-.2,ch.w*.6,col,lod,ch.pots??1);
+      if(!lod)aside(seed,()=>{
+        villageStackStones(xo-ch.side*.1,ch.z,ch.out-.2,ch.w*.6,r.eaveY+.2,top,col);
+        const y1=r.eaveY-.35,out=hw+ch.out;
+        villageProudStones({o:[0,0,ch.z],u:Z,n:[ch.side,0,0],face0:out},-ch.w/2+.02,ch.w/2-.02,.05,y1,[],col,.4);
+        for(const e of [-1,1])villageProudStones({o:[ch.side*(hw+ch.out/2),0,ch.z],u:X,n:[0,0,e],face0:ch.w/2},-ch.out/2+.02,ch.out/2-.02,.05,y1,[],col,.4);
+      });
     }else{
       const y0=r.at(abs(ch.z)+ch.d/2)-.3;
       // The paired stacks on the bakehouse sit just inboard of the
@@ -490,8 +781,16 @@ function villageChimneys(o,lod){
       const x=clamp(ch.x,-hw+ch.w/2+.037,hw-ch.w/2-.037);
       box(x,(y0+top)/2,ch.z,ch.w,top-y0,ch.d,col,ROCK);
       villageStackTop([x,top,ch.z],ch.w,ch.d,col,lod,ch.pots??2);
+      if(!lod)aside(seed,()=>villageStackStones(x,ch.z,ch.w,ch.d,r.at(abs(ch.z))-.2,top,col));
     }
   }
+}
+// A stack's own stones, on the four sides of a shaft w by d about (x, z) from y0 to y1, with a
+// drip course near the top.
+function villageStackStones(x,z,w,d,y0,y1,col){
+  for(const [u,n,half,out] of [[X,Z,w/2,d/2],[X,[0,0,-1],w/2,d/2],[Z,X,d/2,w/2],[Z,[-1,0,0],d/2,w/2]])
+    villageProudStones({o:[x,0,z],u,n,face0:out},-half+.02,half-.02,y0,y1-.4,[],col,.34,.21);
+  box(x,y1-.3,z,w+.09,.06,d+.09,mul(col,.92),ROCK);
 }
 function villageStackTop(p,w,d,col,lod,pots){
   box(p[0],p[1]+.05,p[2],w+.12,.1,d+.12,mul(col,.9),ROCK);
@@ -501,7 +800,7 @@ function villageStackTop(p,w,d,col,lod,pots){
   for(let i=0;i<pots;i++){
     const along=d>=w,off=(i-(pots-1)/2)*.34,o=along?[p[0],p[1]+.2,p[2]+off]:[p[0]+off,p[1]+.2,p[2]];
     const h=rnd(.35,.6);
-    lathe(o,[[.12,0],[.14,.04],[.1,.1],[.09,h-.06],[.11,h-.03],[.1,h],[.075,h]],8,mul(pc,rnd(.8,1.15)),ROCK);
+    villageTurned(o,[[.12,0],[.14,.04],[.1,.1],[.09,h-.06],[.11,h-.03],[.1,h],[.075,h]],8,mul(pc,rnd(.8,1.15)),ROCK);
     lathe([o[0],o[1]+h-.01,o[2]],[[.075,0],[.0,0]],8,tint(0x0c0a09),CHAR);
   }
 }
@@ -509,12 +808,46 @@ function villageStackTop(p,w,d,col,lod,pots){
 // ---- Windows and doors.
 // A panel of lamplight with a brighter pool round [ga, gy], for the rooms seen through the
 // shut houses' windows.
-function villageGlow(W,a0,a1,y0,y1,k,base,ga,gy,spread=.8,steps=4){
-  const n=mul(W.n,1),c=(a,y)=>mul(base,.3+.95*exp(-((a-ga)**2+(y-gy)**2)/(spread*spread)));
+// Lamplight on a wall, brightest at (ga, gy). With a core it is one candle in a dark room.
+function villageGlow(W,a0,a1,y0,y1,k,base,ga,gy,spread=.8,steps=4,core=false){
+  const n=mul(W.n,1),c=(a,y)=>{
+    const r=((a-ga)**2+(y-gy)**2)/(spread*spread);
+    return mul(base,core?.2+.62*exp(-r*1.5)+.85*exp(-r*11):.3+.95*exp(-r));
+  };
   for(let i=0;i<steps;i++)for(let j=0;j<steps;j++){
     const a=mix(a0,a1,i/steps),b=mix(a0,a1,(i+1)/steps),y=mix(y0,y1,j/steps),z=mix(y0,y1,(j+1)/steps);
     for(const [p,q] of [[a,y],[b,y],[b,z],[a,y],[b,z],[a,z]])V(villageAt(W,p,q,k),n,p,q,c(p,q),LAMP);
   }
+}
+// What stands in the room behind a shut window, only ever seen dark against its own candle:
+// the joists overhead, a shelf or a picture on the far wall, a chair drawn up to the table.
+function villageRoom(W,p,kb,depth,ext,ga,gy,g){
+  const {a,y0,y1,w}=p,dark=mul(g,.05),dim=mul(g,.13),far=kb-depth,l=a-w/2-ext,r=a+w/2+ext;
+  const flat=(u0,v0,u1,v1,k,c=dark)=>villageQuad(villageAt(W,u0,v0,k),villageAt(W,u1,v0,k),villageAt(W,u1,v1,k),villageAt(W,u0,v1,k),c,LAMP);
+  for(let k=kb-.2;k>far+.05;k-=.27)flat(l,y1+.2,r,y1+.3,k,k<kb-.4?dim:dark);
+  flat(l,y0-.35,r,y0-.27,far+.01,dim);
+  const side=ga<a?1:-1,x=a+side*w*rnd(.12,.3);
+  if(rnd()<.55){
+    // Two shelves with what they hold.
+    for(const v of [mix(y0,y1,.42),mix(y0,y1,.78)]){
+      flat(x-.27,v-.022,x+.27,v,far+.09);
+      for(let u=x-.24;u<x+.2;){const b=rnd(.05,.1),h=rnd(.07,.19);flat(u,v,u+b,v+h,far+.07,rnd()<.3?dim:dark);if(h>.13)flat(u+b*.32,v+h,u+b*.68,v+h+.04,far+.07);u+=b+rnd(.01,.05)}
+    }
+  }else{
+    const v=mix(y0,y1,.62),b=rnd(.12,.18),h=rnd(.15,.21);
+    flat(x-b,v-h,x+b,v+h,far+.03);flat(x-b*.76,v-h*.8,x+b*.76,v+h*.8,far+.036,mul(g,.3));
+    villageFan(W,[[x-b*.6,v-h*.7],[x+b*.6,v-h*.7],[x+b*.2,v+h*.1],[x-b*.25,v-h*.1]],far+.041,W.n,dim,LAMP);
+  }
+  const mid=mix(kb,far,.62),top=y0+rnd(-.02,.1),foot=y0-.35;
+  flat(ga-.42,top-.05,ga+.42,top,mid);flat(ga-.36,foot,ga-.31,top,mid);flat(ga+.31,foot,ga+.36,top,mid);
+  flat(ga-.045,top,ga+.045,top+.018,mid+.02);
+  const wick=max(top+.09,min(gy-.02,top+.24));
+  flat(ga-.012,top,ga+.012,wick,mid+.02,mul(g,.55));
+  villageFan(W,[[ga,wick],[ga+.017,wick+.028],[ga,wick+.085],[ga-.017,wick+.028]],mid+.025,W.n,tint(0xffd596,1.7),LAMP);
+  // The chair, its back to the window.
+  const c=ga-side*rnd(.24,.34),k=mix(kb,far,.4),h=top+rnd(.24,.34);
+  for(const e of [-1,1])flat(c+e*.17-.017,foot,c+e*.17+.017,h,k);
+  for(let i=0;i<3;i++)flat(c-.16,h-.07-i*.11,c+.16,h-.02-i*.11,k);
 }
 function villageWindow(o,W,p,lod){
   const T=o.T,{a,y0,y1,w}=p,h=y1-y0,inset=o.style==='board'||o.style==='frame'?.07:.13;
@@ -557,8 +890,9 @@ function villageWindow(o,W,p,lod){
   }
   if(o.open)return;
   // A shut house: a shallow lit room behind the glass, curtains and a thing on the sill.
-  const kb=-T/2,depth=.62,ext=p.dormer?.143:.32,g=glow,ga=a+rnd(-.3,.3)*w,gy=y0+rnd(.2,.7)*h;
-  villageGlow(W,a-w/2-ext,a+w/2+ext,y0-.35,y1+.3,kb-depth,g,ga,gy,.9);
+  const kb=-T/2,depth=p.wall==='front'&&!p.dormer?1.05:.62,ext=p.dormer?.143:.32,g=glow,ga=a+rnd(-.3,.3)*w,gy=y0+rnd(.2,.7)*h;
+  villageGlow(W,a-w/2-ext,a+w/2+ext,y0-.35,y1+.3,kb-depth,g,ga,gy,.9,6,true);
+  aside(farSeed('village/room/'+o.name+p.wall+a+y0),()=>villageRoom(W,p,kb,depth,ext,ga,gy,g));
   const dim=mul(g,.28);
   for(const e of [-1,1]){
     const s=a+e*(w/2+ext);
@@ -591,7 +925,7 @@ function villageWindow(o,W,p,lod){
   villageBlock(W,a,y0-.01,kb-.1,w+.1,.04,.22,mul(o.frameColour,.8));
   if(kind===0)lathe(q,[[.05,0],[.07,.08],[.05,.18],[.035,.2],[.045,.24],[0,.24]],7,shade,IRON);
   else if(kind===1){lathe(q,[[.05,0],[.02,.02],[.012,.2],[.03,.21],[.0,.21]],6,shade,IRON);tube(add(q,[0,.21,0]),add(q,[0,.34,0]),.012,.011,tint(0x8a8270),CLOTH,5)}
-  else if(kind===2){lathe(q,[[.05,0],[.075,.14],[.065,.15],[0,.15]],7,mul(tint(0x5a3a2c),.6),ROCK);for(let i=0;i<5;i++)tube(add(q,[0,.14,0]),add(q,[rnd(-.12,.12),rnd(.2,.42),rnd(-.06,.06)]),.006,.002,shade,BARK,3)}
+  else if(kind===2){villageTurned(q,[[.05,0],[.075,.14],[.065,.15],[0,.15]],7,mul(tint(0x5a3a2c),.6),ROCK);for(let i=0;i<5;i++)tube(add(q,[0,.14,0]),add(q,[rnd(-.12,.12),rnd(.2,.42),rnd(-.06,.06)]),.006,.002,shade,BARK,3)}
 }
 // The pane of glass in each window, built where the window stands in the world.
 function villageWindowGlass(o,W,p){
@@ -671,6 +1005,14 @@ function villageLanternGeometry(W,a,y,k,lit=true){
 }
 
 // ---- Each house's own design. F0 is the ground floor's top, F1 the upper floor's.
+// Where the limewash has fallen: wall, middle, half its size, and whether laths show instead.
+const villageBare={
+  cottage:[['right',1.62,1.15,.95,.62],['right',-1.1,4.3,.9,.5],['back',.4,1.4,.9,.6]],
+  baker:[['right',-1.3,3.75,.8,.5],['left',1.0,1.2,.9,.6],['front',-1.18,3.05,.28,.22]],
+  widow:[['left',-1.3,1.3,.85,.6],['right',.8,1.25,.95,.6]],
+  weaver:[['right',-1.4,1.6,.36,.5,true]],
+  hall:[['right',-1.3,3.35,.34,.3,true],['left',-.35,1.75,.3,.46,true]]
+};
 const villageDesigns={
   cottage:{T:.45,E:5.3,F1:2.88,pitch:38,style:'lime',roof:'slate',quoins:true,ceiling:true,
     chimneys:[{x:3.55,z:0,w:.9,d:1.2,pots:2}],
@@ -767,25 +1109,21 @@ function villageHouseKit(o){
   });
   return farKit([[build,80],[build,Infinity]]);
 }
-// Wind packs a scalloped bank along a wall. Its darker toe follows the
-// heightfield, so it can also be used on the slope by the church.
+// The wind packs a bank along a wall, hollowed on its face, deep in one bay and thin in the
+// next. Its toe follows the heightfield, so it can also be used on the slope by the church.
 function villageDrift(W,x0,x1,depth,ground,width){
-  const n=Math.ceil((x1-x0)/.295);
-  let back,edge,foot;
+  const L=x1-x0,n=max(3,Math.ceil(L/.36)),k=x0*3.1+depth*7+W.n[0]*5+W.n[2]*11,P=[],D=[];
   for(let i=0;i<=n;i++){
-    const x=mix(x0,x1,i/n),r=width*rnd(.72,1.18)*(.17+.83*sin(PI*i/n));
-    const pt=(k,h)=>{
-      const p=villageAt(W,x,0,k);
-      p[1]=ground(p[0],p[2])+h;
-      return p;
-    };
-    const a=pt(depth,r*.46),b=pt(depth+r*.54,r*rnd(.18,.31)),c=pt(depth+r,-.041);
-    if(i){
-      face(back,a,b,edge,norm(add(Y,mul(W.n,.32))),mul(villageSnow(),.83),PLASTER,.3,r*.57,i,0);
-      face(edge,b,c,foot,norm(add(Y,mul(W.n,.67))),mul(villageSnow(),.56),PLASTER,.3,r*.52,i,1);
+    const x=mix(x0,x1,i/n),f=farFbm(x*.55+k,k,2)*1.33,end=pow(sin(PI*clamp((i+.12)/(n+.24))),.45);
+    const reach=width*(.62+1.15*f)*(.35+.65*end),h=width*(.16+.62*f*f)*end,p=[],d=[];
+    for(const [q,v] of [[1,0],[.84,.09],[.6,.27],[.3,.62],[0,1]]){
+      const g=villageAt(W,x+.1*q*(farNoise(x*2+k,q*3)-.5),0,depth+reach*q),t=v?h*v*(.86+.28*farNoise(x*3-k,q*4)):-.03;
+      g[1]=ground(g[0],g[2])+t;p.push(g);d.push(t);
     }
-    back=a;edge=b;foot=c;
+    P.push(p);D.push(d);
   }
+  villageSheet(P,D);
+  skip(4*Math.ceil(L/.295)+2); // The old bank's scallops and tones.
 }
 // Thorn canes trained up the wall. Opposing sprays fork towards the
 // edges of the bay, with just a few clusters of last autumn's hips.
@@ -810,9 +1148,13 @@ function villageBriar(W,x,k,width,h){
     prev=q;
   }
 }
+// The coloured glass in the top lights of each house. The carter's has none.
+const villageQuarries={
+  cottage:[0xa8323a,0xc98a3c],hall:[0xa8323a],baker:[0xc98a3c,0x8a3a30],weaver:[0x567078,0xc98a3c],mill:[0x5f8050,0xc98a3c],widow:[0x6c5a86]
+};
 function villageWinterFront(o,W){
   const k=o.T/2,w=W.front,ground=villageGroundAt(o.x,o.z,o.ground,o.turn);
-  const oak=tint(0x4a322b),frost=tint(0xb6bbc4),trim=mul(o.wallColour,1.26);
+  const oak=tint(0x4a322b),trim=mul(o.wallColour,1.26);
   for(const p of o.openings){
     if(p.door||p.wall!=='front')continue;
     const {a,y0,y1,w:span}=p;
@@ -820,15 +1162,30 @@ function villageWinterFront(o,W){
     // top light, clear of the glass and behind the outer sash lip.
     const n=span>1.35?3:2,dx=(span-.12)/n,dy=(y1-y0-.12)/(y1-y0>1.05?3:2);
     const d=k-(o.style==='board'||o.style==='frame'?.07:.13)-.018;
+    const glass=villageQuarries[o.name];
     if(span>.74)for(let j=0;j<n;j++){
-      const x=a+dx*(j-(n-1)/2),y=y1-.06-dy/2;
-      const corners=[[x-dx/2,y],[x,y+dy/2],[x+dx/2,y],[x,y-dy/2]];
-      for(let t=0;t<4;t++)villageMember(w,...corners[t],...corners[(t+1)%4],.017,.012,d,oak,IRON);
-      villageFan(w,corners.map(([u,v])=>[mix(u,x,.08),mix(v,y,.08)]),d+.002,w.n,
-        tint(o.open?0xa32c33:j%2?0xca8640:0x7a2631,.19),LAMP);
+      skip(8);
+      if(!glass)continue;
+      const x=a+dx*(j-(n-1)/2),y=y1-.06-dy/2,rx=dx*.33,ry=dy*.36;
+      const tips=[[x-rx,y],[x,y+ry],[x+rx,y],[x,y-ry]],ends=[[x-dx/2+.012,y],[x,y+dy/2-.012],[x+dx/2-.012,y],[x,y-dy/2+.012]];
+      // Lead round the quarry and out from its points to the bars. The glass itself is lit
+      // from behind, so it is deepest where it meets the lead.
+      const lead=(p,q)=>{
+        const l=hypot(q[0]-p[0],q[1]-p[1]),u=(q[1]-p[1])/l*.0085,v=(p[0]-q[0])/l*.0085;
+        villageQuad(villageAt(w,p[0]-u,p[1]-v,d+.008),villageAt(w,p[0]+u,p[1]+v,d+.008),villageAt(w,q[0]+u,q[1]+v,d+.008),villageAt(w,q[0]-u,q[1]-v,d+.008),oak,IRON);
+      };
+      const c=tint(glass[j%glass.length],.2),mid=villageAt(w,x,y,d+.002);
+      for(let t=0;t<4;t++){
+        const p=tips[t],q=tips[(t+1)%4];
+        lead(p,q);lead(p,ends[t]);
+        for(const [r,b] of [[mid,1.9],[villageAt(w,...p,d+.002),.5],[villageAt(w,...q,d+.002),.5]])V(r,w.n,r[0],r[1],mul(c,b),LAMP);
+      }
     }
     // Snow is held on the outer lip, clear of shutters and window boxes.
-    if(y0>2.5||!o.open)villageBlock(w,a,y0+.011,k+.023,span*.92,.028,.079,frost,PLASTER);
+    if(y0>2.5||!o.open){
+      villageSnowOn(...[[-.48,.072],[.48,.072],[.48,-.05],[-.48,-.05]].map(([t,z])=>villageAt(w,a+t*span,y0+.009,k+z)),.055,{step:.22,lip:.016,seat:true,bare:.3});
+      skip(2);
+    }
   }
   for(const dm of villageRoofShape(o).dormers){
     const x=dm.xd,h=dm.Ea;
@@ -856,6 +1213,7 @@ function villageWinterFront(o,W){
     if(o.name!=='widow'){
       villageBlock(w,0,y,k+.026,o.w+.025,.112,.062,trim,ROCK);
       villageBlock(w,0,y+.07,k+.05,o.w+.03,.034,.106,mul(trim,.83),ROCK);
+      villageLedgeSnow(w,o.w/2,y+.087,k+.1,k);
     }
   }
   if(o.name==='baker'){
@@ -1159,6 +1517,7 @@ function villageStreetFront(o,W){
       const x=mix(-w,w,i/7),b=x+w*2/7-.006,z=.805-j*.265;
       villageSlab(pt(x,z,.035),pt(b,z,.035),pt(b,z-.275,.017),pt(x,z-.275,.017),.021,mul(tint(0x3e434b),rnd(.7,1.17)),SLATE,.25,.29);
     }
+    villageSnowOn(pt(-w,.8,.052),pt(w,.8,.052),pt(w,.01,.052),pt(-w,.01,.052),.075,{step:.26,lip:.03,seat:true,bare:.25});
     villageBlock(W,a,y-.069,k+.72,2*w,.084,.064,oak);
     villageLanternGeometry(W,a,2.46,k);
     for(const s of [-1,1]){
@@ -1204,6 +1563,26 @@ function villageStreetFront(o,W){
 }
 // An open quatrefoil of iron set into the little attic vents. On the
 // inhabited gables the attic is already lit through a sash instead.
+// What has caught along a ledge that runs reach either way at height y, from k0 back to k1.
+function villageLedgeSnow(W,reach,y,k0,k1){
+  villageSnowOn(...[[-reach,k0],[reach,k0],[reach,k1],[-reach,k1]].map(([a,k])=>villageAt(W,a,y,k)),.06,{step:.42,lip:.02,seat:true,bare:.42});
+}
+// A long ladder on two iron hooks along a wall from a0 to a1, and a hay rake under it.
+function villageHungLadder(W,a0,a1,y,k){
+  const wood=tint(0x5e4c3b),iron=tint(0x25201c),p=(a,v,d)=>villageAt(W,a,v,k+d);
+  for(const v of [y,y+.36])tube(p(a0,v+.012,.09),p(a1,v,.086),.027,.022,wood,WOOD,6,true);
+  for(let i=1;i<9;i++){const a=mix(a0,a1,i/9);tube(p(a,y+.01,.089),p(a+.01,y+.37,.087),.014,.014,mul(wood,1.15),WOOD,5)}
+  for(const a of [a0+.38,a1-.4]){
+    tube(p(a,y-.02,0),p(a,y-.036,.13),.013,.013,iron,IRON,5);tube(p(a,y-.036,.13),p(a,y+.05,.142),.013,.009,iron,IRON,5);
+    tube(p(a+.03,y+.34,0),p(a+.03,y+.33,.055),.012,.012,iron,IRON,5);
+  }
+  const line=[];for(let i=0;i<=9;i++)line.push(p(mix(a0+.03,a1-.03,i/9),y+.382,.088));
+  villageCapSnow(line,W.n,.02,.05,{lip:.008,bare:.1});
+  tube(p(a0+.1,y-.33,.05),p(a1-.35,y-.3,.05),.015,.013,mul(wood,1.2),WOOD,5,true);
+  tube(p(a0+.12,y-.52,.052),p(a0+.12,y-.13,.052),.018,.018,wood,WOOD,5,true);
+  for(let i=0;i<7;i++)tube(p(a0+.12,y-.49+i*.055,.052),p(a0+.05,y-.49+i*.055,.075),.007,.004,wood,WOOD,4);
+  for(const a of [a0+.75,a1-.7])tube(p(a,y-.345,0),p(a,y-.33,.085),.01,.008,iron,IRON,4);
+}
 function villageGable(o,W,side){
   const {R,tp}=villageRoofShape(o),k=o.T/2,d=o.d/2,c=mul(o.frameColour,.8),iron=tint(0x25201c);
   const attic=o.openings.some(p=>p.wall===side&&p.y1>o.E);
@@ -1230,6 +1609,8 @@ function villageGable(o,W,side){
     const h=o.F1-.085;
     villageBlock(W,0,h,k+.031,2*d,.116,.092,mul(o.wallColour,.85),ROCK);
     villageBlock(W,0,h+.072,k+.061,2*d+.03,.037,.129,mul(o.wallColour,1.12),ROCK);
+    villageLedgeSnow(W,d,h+.09,k+.122,k);
+    if(o.name==='cottage')villageHungLadder(W,-1.35,.95,1.86,k);
     for(const s of [-1,1]){
       const x=s*d*.62;
       villageMember(W,x,h-.33,x,h+.33,.052,.022,k+.125,iron,IRON);
@@ -1269,10 +1650,7 @@ function villageWallFoot(o,walls){
       if(side==='front'&&abs(x-o.doorAt.a)<o.doorAt.w/2+.41)continue;
       const [a,,b]=villageAt(W,x,0,o.T/2+rnd(.11,.23)),y=ground(a,b);
       villageWeeds([a,y-.036,b],rnd(.63,1.36));
-      if(rnd()<.41){
-        const r=rnd(.13,.34);
-        lump([a,y-.014,b],[r,.062,r*.75],mul(villageSnow(),.68),PLASTER,6,2,.23);
-      }
+      if(rnd()<.41)skip(9); // Old lumps of snow, now under the drifts.
     }
   }
 }
@@ -1282,6 +1660,7 @@ function villagePorch(o,W,lod){
   const a0=d.a-w/2,a1=d.a+w/2;
   const A=villageAt(W,a0,y+.45,o.T/2),B=villageAt(W,a1,y+.45,o.T/2),C=villageAt(W,a1,y,o.T/2+out),D=villageAt(W,a0,y,o.T/2+out);
   villageSlab(D,C,B,A,.06,villageColours.slate(),SLATE,w,out);
+  if(!lod)villageSnowOn(...[D,C,B,A].map(p=>add(p,[0,.004,0])),.09,{step:.28,lip:.035,seat:true,bare:.2});
   aside(seed,()=>{
     // The two supports coincide with the gateposts in villageShutWorld.
     for(const s of [-1,1]){
@@ -1310,6 +1689,7 @@ function villageLeanTo(o,lod){
   post(x1-.06,(edge+base)/2,z1-.05,.12,edge-base,.12,mul(c,.8),WOOD);
   villageSlab([x0,yHi+.05,z1+.25],[x1+.25,yLo,z1+.25],[x1+.25,yLo,z0-.2],[x0,yHi+.05,z0-.2],.04,villageColours.shingle(),SHINGLE);
   if(lod)return;
+  villageSnowOn([x1+.25,yLo+.004,z0-.17],[x1+.25,yLo+.004,z1+.22],[x0,yHi+.054,z1+.22],[x0,yHi+.054,z0-.17],.13,{step:.42,seat:true,bare:.35});
   // The stack: split logs end on, in rows, under the roof.
   const bark=tint(0x3e352d),heart=tint(0x7a6650);
   // Space the six-sided billets so their flats rest on the row below.
@@ -1356,6 +1736,7 @@ function villageCartShed(o,lod){
     box((x1+x0)/2,(h+back)/2,z0,x1-x0,back-h,.112,c,WOOD);
     tube([x0,R,zr],[x1+.32,R,zr],.094,.094,tint(0x393732),SLATE,6,true);
     if(lod)return;
+    for(const z of [z1+.45,z0-.35])villageSnowOn([x0,h+.005,z],[x1+.27,h+.005,z],[x1+.27,R+.005,zr],[x0,R+.005,zr],.13,{step:.45,seat:true,bare:.4});
     for(const x of [x0+.115,x0+1.26,x1-1.26,x1-.127]){
       beam([x,h+.009,z0-.114],[x,R-.065,zr],.134,.088,c);
       beam([x,h+.009,z1+.219],[x,R-.065,zr],.134,.088,c);
@@ -2458,7 +2839,8 @@ function villageHall(o,lod){
     villagePut(3.15,0,0,F0,()=>{villageTable(1.0,.6,.78,villageWood.scrubbed(),pine);lathe([.1,.78,0],[[0,0],[.12,0],[.2,.1],[0,.1]],12,villageCrock(),GLASS);box(-.25,.8,.05,.26,.04,.2,tint(0xa8a090),CLOTH)});
     for(const [x,z] of [[3.0,-.6],[3.45,.5]]){
       wire([[x,jb+.004,z],[x,jb-.57,z]],.005,tint(0x8a8070),CLOTH,3);
-      lump([x,jb-.75,z],[.13,.25,.1],mul(tint(0x6a3a28),rnd(.85,1.1)),CLOTH,8,5,.08);
+      lathe([x,jb-.75,z],[[0,-.27],[.066,-.252],[.118,-.18],[.136,-.08],[.118,.03],[.07,.13],[.04,.21],[.045,.26],[0,.275]],16,mul(tint(0x6a3a28),rnd(.85,1.1)),CLOTH);
+      skip(33);
       aside(seed,()=>{
         const straw=tint(0xa08e77);
         tube([x,jb-.61,z],[x,jb-.57,z],.116,.095,straw,CLOTH,8);
@@ -2694,13 +3076,16 @@ function villageArchDress(W,A,y0,k,dressed,door,narrow=false){
 }
 // A buttress against a wall: base [x, z] on the wall's face, out the way [ox, oz], two
 // stages with sloped weatherings.
-function villageButtress(x,z,ox,oz,stone,dressed,h1=2.6,h2=4.3){
+function villageButtress(x,z,ox,oz,stone,dressed,h1=2.6,h2=4.3,snowy=true){
   const n=[ox,0,oz],u=[-oz,0,ox],B={o:[x,0,z],u,n},S={o:[x,0,z],u:n,n:u};
   villageBlock(B,0,(h1-.3)/2,.4,.62,h1+.3,.8,mul(stone,rnd(.9,1.05)),ROCK);
   villagePlate(S,[[.54,h1],[.8,h1],[.54,h1+.3]],.31,-.31,dressed,ROCK);
   villageBlock(B,0,(h1+h2)/2,.27,.54,h2-h1,.54,mul(stone,rnd(.9,1.05)),ROCK);
   villagePlate(S,[[0,h2],[.54,h2],[0,h2+.65]],.27,-.27,dressed,ROCK);
   villageBlock(B,0,-.1,.45,.72,.3,.9,mul(dressed,.8),ROCK);
+  if(!snowy)return;
+  for(const [n0,y0,n1,y1,w,h] of [[.8,h1,.54,h1+.3,.31,.05],[.54,h2,0,h2+.65,.27,.05]])
+    villageSnowOn(...[[-w,y0,n0],[w,y0,n0],[w,y1,n1],[-w,y1,n1]].map(([a,y,k])=>villageAt(B,a,y,k)),h,{step:.15,lip:.035,seat:true,bare:.2});
 }
 function villageChapelShell(o,lod){
   const W=villageWalls(o),T=o.T,hw=o.w/2,hd=o.d/2,stone=o.wallColour,dressed=o.dressed;
@@ -2773,6 +3158,10 @@ function villageChapelPorchGeometry(o,lod){
     box(xm+s*(hw+.28),P.E-.3*tp-.05,(zs+ze)/2,.03,.16,ze-zs,tint(0x2e2924),WOOD);
   }
   tube([xm,Rp+.09,P.z0],[xm,Rp+.09,P.z1+.3],.11,.11,mul(roofCol,.85),SLATE,lod?4:7,true);
+  if(!lod)for(const s of [-1,1]){
+    const n=norm([s*tp,1,0]),pt=(x,z)=>add([xm+x,Rp-abs(x)*tp,z],mul(n,.072)),e=s*(hw+.3),z0=P.z0+.02,z1=P.z1-.17;
+    villageSnowOn(pt(e,z0),pt(e,z1),pt(s*.06,z1),pt(s*.06,z0),.13,{step:.38,seat:true,bare:.4});
+  }
   for(const s of [-1,1])beam([xm+s*(hw+.32),P.E-.3*tp+.02,P.z1+.1],[xm,Rp+.06,P.z1+.1],.14,.5,mul(dressed,.92),ROCK,norm([s*tp,1,0]));
   box(xm,Rp+.45,P.z1,.14,.7,.14,dressed,ROCK);box(xm,Rp+.55,P.z1,.48,.13,.14,dressed,ROCK);
   if(lod)return;
@@ -2821,10 +3210,10 @@ function villageChapelPorchGeometry(o,lod){
 function villageTowerWalls(){
   const t=villageSteeple,hz=t.z,T=t.T,cx=t.cx,hx=(t.x1-t.x0)/2;
   return {
-    front:{o:[cx,0,hz-T/2],u:X,n:Z,a0:-hx,a1:hx},
-    back:{o:[cx,0,-hz+T/2],u:X,n:[0,0,-1],a0:-hx,a1:hx},
-    left:{o:[t.x0+T/2,0,0],u:Z,n:[-1,0,0],a0:-hz+T,a1:hz-T},
-    right:{o:[t.x1-T/2,0,0],u:Z,n:X,a0:-hz+T,a1:hz-T}
+    front:{o:[cx,0,hz-T/2],u:X,n:Z,a0:-hx,a1:hx,face0:T/2},
+    back:{o:[cx,0,-hz+T/2],u:X,n:[0,0,-1],a0:-hx,a1:hx,face0:T/2},
+    left:{o:[t.x0+T/2,0,0],u:Z,n:[-1,0,0],a0:-hz+T,a1:hz-T,face0:T/2},
+    right:{o:[t.x1-T/2,0,0],u:Z,n:X,a0:-hz+T,a1:hz-T,face0:T/2}
   };
 }
 // Its openings, each with the sharpness of its arch: the west door, three slits lighting the
@@ -2872,11 +3261,12 @@ function villageLouvres(W,A,y0,T){
   });
 }
 // A string course right round the tower at y.
-function villageTowerBand(W,y,h,out,col){
+function villageTowerBand(W,y,h,out,col,snow=0){
   const t=villageSteeple,hx=(t.x1-t.x0)/2;
   for(const [name,w] of Object.entries(W)){
     const reach=name==='front'||name==='back'?hx+out:t.z+out;
     villageBlock(w,0,y,t.T/2+out/2,2*reach,h,out,col,ROCK);
+    if(snow)villageSnowOn(...[[-reach,out],[reach,out],[reach,0],[-reach,0]].map(([a,k])=>villageAt(w,a,y+h/2,t.T/2+k)),snow,{step:.5,lip:.03,seat:true,bare:.3});
   }
 }
 function villageTowerShell(o,lod){
@@ -2898,18 +3288,24 @@ function villageTowerShell(o,lod){
       villageMember(w,p.a-p.w/2,p.y0+.55,p.a+p.w/2,p.y0+.55,.025,.025,-.05,tint(0x1c1b1a),IRON);
     }
   }
+  if(!lod)for(const [name,w] of Object.entries(W)){
+    if(name==='right')continue; // The nave stands against it.
+    const holes=ops.filter(p=>p.wall===name).map(p=>({...p,rise:p.w}));
+    villageProudStones(w,w.a0+.15,w.a1-.15,.1,4.9,holes,stone);
+    villageProudStones(w,w.a0+.15,w.a1-.15,5,top-.6,holes,stone,.13);
+  }
   // Bands at the stages, a corbelled cornice at the top, buttresses at the west corners.
   villageTowerBand(W,-.2,.5,.1,mul(tint(0x55524c),rnd(.85,1.05)));
-  villageTowerBand(W,t.Fb-.15,.18,.12,dressed);
-  if(lod===0)villageTowerBand(W,3.91,.14,.1,dressed);
-  villageTowerBand(W,top-.1,.26,.22,dressed);
+  villageTowerBand(W,t.Fb-.15,.18,.12,dressed,lod?0:.09);
+  if(lod===0)villageTowerBand(W,3.91,.14,.1,dressed,.08);
+  villageTowerBand(W,top-.1,.26,.22,dressed,lod?0:.12);
   if(lod===0)for(const [name,w] of Object.entries(W)){
     const reach=(name==='front'||name==='back'?(t.x1-t.x0)/2:t.z)-.15;
     for(let a=-reach;a<=reach+.01;a+=reach/5)villageBlock(w,a,top-.35,T/2+.07,.16,.252,.14,mul(dressed,.9),ROCK);
   }
   for(const s of [-1,1]){
-    villageButtress(t.x0,s*(t.z-.45),-1,0,stone,dressed,3.4,7.2);
-    villageButtress(t.x0+.45,s*t.z,0,s,stone,dressed,3.4,7.2);
+    villageButtress(t.x0,s*(t.z-.45),-1,0,stone,dressed,3.4,7.2,!lod);
+    villageButtress(t.x0+.45,s*t.z,0,s,stone,dressed,3.4,7.2,!lod);
   }
   // Cap the belfry and give the broaches a continuous stone bed.
   aside(seed,()=>box(t.cx,top+.055,0,t.x1-t.x0+.206,.145,2*t.z+.206,mul(dressed,.79),ROCK));
@@ -2943,7 +3339,8 @@ function villageSpire(o,lod){
         const a=edge(k),b=edge(k+1);
         if(b-a<.02||rnd()<.006)continue;
         const left=add(lerp(L0,R0,a),lift),right=add(lerp(L0,R0,b),lift);
-        const high=add(lerp(L1,R1,a),mul(n,.006)),col=mul(roofCol,rnd(.72,1.2));
+        const rime=.6*smooth(.42,.72,farFbm(i*1.7+(a+b)*.8,s0*7,3)*1.14)*(1-s0*.5)*(.55+.45*n[2]);
+        const high=add(lerp(L1,R1,a),mul(n,.006)),col=lerp(mul(roofCol,rnd(.72,1.2)),villageThin,rime);
         if(s1===1){
           V(right,n,i+k,j,col,SLATE);V(left,n,i+k+.34,j,col,SLATE);V(high,n,i+k+.17,j+.32,col,SLATE);
         }else villageQuad(right,left,high,add(lerp(L1,R1,b),mul(n,.006)),col,SLATE,.34,.32,i+k,j);
@@ -2961,6 +3358,7 @@ function villageSpire(o,lod){
       const n=outward(norm(cross(sub(a,C),sub(b,C))),C);
       const col=mul(roofCol,lod?1:rnd(.85,1.05));
       V(C,n,0,0,col,SLATE);V(a,n,1,0,col,SLATE);V(b,n,0,1,col,SLATE);
+      if(!lod){const e=a===p?p:q,o=mul(n,.004);villageSnowOn(...[C,e,lerp(P,e,.1),lerp(P,C,.1)].map(p=>add(p,o)),.09,{step:.4,lip:.03,bare:.3})}
     }
     if(!lod)tube(C,P,.04,.025,tint(0x3a3c3e),IRON,4);
   }
@@ -2976,6 +3374,8 @@ function villageSpire(o,lod){
     for(const e of [-1,1]){
       const [a,b]=e>0?[.06,-.9]:[-.9,.06];
       villageSlab(villageAt(L,e*.38,yl+.86,a),villageAt(L,0,yl+1.24,a),villageAt(L,0,yl+1.24,b),villageAt(L,e*.38,yl+.86,b),.04,roofCol,SLATE);
+      const g=(x,y,k)=>villageAt(L,x,y+.03,k);
+      villageSnowOn(g(e*.37,yl+.875,-.5),g(e*.37,yl+.875,.05),g(e*.02,yl+1.235,.05),g(e*.02,yl+1.235,-.5),.07,{step:.3,seat:true,bare:.1});
     }
   }
   // The finial: an iron rod, a ball, the arms of the compass and the cock, turned to the
@@ -3153,8 +3553,8 @@ function villagePew(len,col){
   }
 }
 function villageFont(col){
-  lathe([0,0,0],[[.62,0],[.62,.16],[.46,.16],[.46,.3],[0,.3]],8,mul(col,.9),ROCK);
-  lathe([0,.3,0],[[.22,0],[.2,.5],[.32,.62],[.44,.66],[.46,.95],[.4,.95],[.38,.7],[0,.7]],8,col,ROCK);
+  villageTurned([0,0,0],[[.62,0],[.62,.16],[.46,.16],[.46,.3],[0,.3]],8,mul(col,.9),ROCK);
+  villageTurned([0,.3,0],[[.22,0],[.2,.5],[.32,.62],[.44,.66],[.46,.95],[.4,.95],[.38,.7],[0,.7]],8,col,ROCK);
   lathe([0,1.25,0],[[.47,0],[.47,.04],[.12,.36],[.05,.4],[.06,.48],[0,.52]],8,villageWood.dark(),WOOD);
   tube([0,1.75,0],[0,1.8,0],.04,.04,tint(0x1c1b1a),IRON,6,true);
   aside(seed,()=>{
@@ -3775,7 +4175,7 @@ function villageChapelTracery(o){
     }
   }
   for(const x of [t.x0,t.x1])for(const z of [-t.z,t.z]){
-    lathe([x,t.top,z],[[.22,0],[.22,.23],[.255,.26],[.192,.34],[.17,.6],[.197,.67],[.04,1.47],[0,1.65]],6,trim,ROCK);
+    villageTurned([x,t.top,z],[[.22,0],[.22,.23],[.255,.26],[.192,.34],[.17,.6],[.197,.67],[.04,1.47],[0,1.65]],6,trim,ROCK);
   }
   // Opaque leading separates the ruby, blue and honey-coloured quarries.
   // Two shallow faces let the medallion read through the roof space and
@@ -4091,7 +4491,7 @@ const villageSnow=()=>mul(tint(0xd9dee2),rnd(.9,1.04));
 // left out: a snowman gone hard as stone, a hoop and stick, a sled against the trough.
 function villageWell(lod){
   const stone=villageColours.stone(),dressed=mul(tint(0x8a857a),rnd(.9,1)),oak=villageWood.oak(),dark=villageWood.dark(),k=lod?8:14;
-  if(lod){lathe([0,-.2,0],[[1,0],[.98,1.02],[.66,1.02],[.66,.4],[0,.4]],k,stone,ROCK)}
+  if(lod){villageTurned([0,-.2,0],[[1,0],[.98,1.02],[.66,1.02],[.66,.4],[0,.4]],k,stone,ROCK)}
   else{
     // The stones taper towards the shaft. A thin bed of mortar shows
     // through the joints and keeps the coping seated on the last course.
@@ -4107,7 +4507,7 @@ function villageWell(lod){
         face(a,b,f,e,norm(cross(Y,sub(b,a))),c,ROCK,hypot(...sub(b,a)),h,u,v);
       }
     };
-    lathe([0,-.12,0],[[.952,0],[.952,.939],[.694,.939],[.694,0]],26,mul(stone,.42),ROCK);
+    villageTurned([0,-.12,0],[[.952,0],[.952,.939],[.694,.939],[.694,0]],26,mul(stone,.42),ROCK);
     for(let c=0;c<3;c++){
       const n=13,off=c*.5;
       for(let i=0;i<n;i++){
@@ -4161,9 +4561,13 @@ function villageWell(lod){
   }
   tube([-1.2,R+.04,0],[1.2,R+.04,0],.07,.07,mul(col,.8),SHINGLE,lod?4:6);
   // Snow lying on the roof, thicker on the north side.
-  if(!lod)for(const s of [-1,1]){
-    const n=norm([0,1,s*tp]),snow=(x,z)=>add([x*s,R-z*tp,s*z],mul(n,s>0?.095:.065));
-    villageSlab(snow(-1.1,.95),snow(1.1,.95),snow(1.1,.1),snow(-1.1,.1),s>0?.05:.02,villageSnow(),PLASTER);
+  if(!lod){
+    for(const s of [-1,1]){
+      const n=norm([0,1,s*tp]),snow=(x,z)=>add([x,R-z*tp,s*z],mul(n,.055));
+      villageSnowOn(snow(-1.17,1.02),snow(1.17,1.02),snow(1.17,.02),snow(-1.17,.02),s>0?.13:.09,{step:.26,lip:.07,seat:true,bare:.1});
+    }
+    villageRingSnow(.7,1.06,.918,.055,{k:30,bare:.4,id:4});
+    skip(2);
   }
   // The windlass with its rope coiled on it, the crank, the bucket set on the coping.
   tube([-.8,1.3,0],[.8,1.3,0],.1,.1,mul(oak,.9),WOOD,lod?5:9,true);
@@ -4190,11 +4594,6 @@ function villageWell(lod){
       }
       beam([s*.88,1.724,0],[s*.532,2.094,0],.066,.074,oak);
       box(s*.88,1.674,0,.175,.059,.169,iron,IRON);
-      for(const e of [-1,1]){
-        const a=s*(e>0?.535:2.21);
-        if(s===1&&e===1)continue; // Leave room for the bucket.
-        lump([.81*cos(a),.918,.81*sin(a)],[.19,.048,.114],villageSnow(),PLASTER,7,3,.2);
-      }
     }
     // The trailing end winds down the back of the left upright.
     let p=[-.88,1.747,0];
@@ -4216,6 +4615,8 @@ function villageTrough(lod){
   for(const s of [-1,1]){box(0,.33,s*.27,1.7,.54,.11,stone,ROCK);box(s*.8,.33,0,.1,.54,.44,stone,ROCK)}
   box(0,.48,0,1.48,.02,.42,tint(0x86929a),ICE);
   if(lod)return;
+  for(const e of [-1,1])villageSnowOn([-.84,.598,e*.33],[.84,.598,e*.33],[.84,.598,e*.215],[-.84,.598,e*.215],.05,{step:.2,lip:.02,bare:.5});
+  villageSnowOn([-.74,.489,.2],[.74,.489,.2],[.74,.489,-.21],[-.74,.489,-.21],.06,{step:.2,lip:0,bare:.6});
   for(let i=0;i<7;i++){const x=rnd(-.75,.75),l=rnd(.08,.22);tube([x,.6,.33],[x,.6-l,.335],.012,.002,tint(0xa8b8c0),ICE,4)}
   // Lean the sled against the near lip. The slats bear on the backs
   // of both runners and the turned toes face out into the green.
@@ -4246,8 +4647,9 @@ function villageTreeSeat(lod){
       continue;
     }
     for(const r of [.95,1.18])post(cos(m)*r,.173,sin(m)*r,.06,.49,.06,mul(oak,.85),WOOD);
-    if(i%3===0)villageSlab(at(q(1.3),Y,.02),at(p(1.3),Y,.02),at(p(1),Y,.02),at(q(1),Y,.02),.03,villageSnow(),PLASTER);
+    if(i%3===0)skip(1);
   }
+  if(!lod)villageRingSnow(.97,1.35,.452,.075,{k:28,bare:.22,id:9});
 }
 // The cross itself is missing. An iron saddle and two later memorial
 // lamps are clamped to its shaft. Hang them above the tallest step,
@@ -4305,16 +4707,38 @@ function villageCrossLights(){
     if(i%2===0)lump(end,[.026,.032,.025],i===4?gilt:claret,CLOTH,5,3,.19);
   }
 }
+// One round step of the cross, its top at y: n wedges of worn stone with open joints between,
+// each a little higher or lower than the next, its nose rubbed down where people sat.
+function villageStepRing(r,y,h,inner,n,col){
+  villageTurned([0,y-h,0],[[r-.05,0],[r-.05,h-.035],[inner,h-.035]],n*2,mul(col,.3),ROCK);
+  aside(farSeed('village/step'+n),()=>{
+    for(let i=0;i<n;i++){
+      const a0=(i+.018)/n*TAU,a1=(i+.982)/n*TAU,c=mul(col,rnd(.78,1.16)),up=rnd(-.007,.003),wear=rnd(.012,.045),u=rnd(8),v=rnd(8);
+      const line=[[inner,up,0],[r-.1-wear,up,1],[r-.03,up-wear*.45,1],[r+rnd(-.008,.004),up-.03-wear*.8,2],[r+rnd(-.006,.006),-h,2]];
+      for(let k=0;k<2;k++)for(let j=1;j<line.length;j++){
+        const at=(q,a)=>[q[0]*cos(a),y+q[1],q[0]*sin(a)],s=mix(a0,a1,k/2),e=mix(a0,a1,(k+1)/2),p=line[j-1],q=line[j];
+        const slope=[p[1]-q[1],q[0]-p[0]],nm=a=>norm([slope[0]*cos(a),slope[1],slope[0]*sin(a)]);
+        const run=j<2?q[0]-p[0]:.05,w=r*(e-s),uv=(a,b)=>[u+(k+a)*w,v+j*.3+b*(j<4?run:h)];
+        const A=at(p,s),B=at(p,e),C=at(q,e),D=at(q,s),n0=nm(s),n1=nm(e);
+        for(const [x,m,t] of [[A,n0,uv(0,0)],[B,n1,uv(1,0)],[C,n1,uv(1,1)],[A,n0,uv(0,0)],[C,n1,uv(1,1)],[D,n0,uv(0,1)]])V(x,m,...t,c,ROCK);
+      }
+    }
+  });
+}
 function villageMarketCross(lod){
   const stone=mul(tint(0x77736b),rnd(.9,1.05)),k=lod?8:20;
-  for(const [r,y] of [[1.5,0],[1.1,.25],[.75,.5]])lathe([0,y-.25,0],[[r,0],[r,.47],[r-.027,.5],[0,.5]],k,mul(stone,rnd(.85,1.05)),ROCK);
+  for(const [r,y,n,inner] of [[1.5,0,13,1.04],[1.1,.25,10,.69],[.75,.5,7,.3]]){
+    const c=mul(stone,rnd(.85,1.05));
+    if(lod)villageTurned([0,y-.25,0],[[r,0],[r,.47],[r-.027,.5],[0,.5]],k,c,ROCK);
+    else villageStepRing(r,y+.25,y?.25:.5,inner,n,c);
+  }
   box(0,1.0,0,.52,.5,.52,stone,ROCK);
-  lathe([0,1.25,0],[[.17,0],[.15,1.6],[.13,3.0],[.1,3.08],[.06,3.12],[0,3.14]],8,mul(stone,1.05),ROCK);
+  villageTurned([0,1.25,0],[[.17,0],[.15,1.6],[.13,3.0],[.1,3.08],[.06,3.12],[0,3.14]],8,mul(stone,1.05),ROCK);
   if(lod)return;
   aside(farSeed('village/green/memorial'),villageCrossLights);
   // A worn plinth, chipped mouldings and the rusted pin of the missing cross.
-  lathe([0,1.25,0],[[.285,0],[.285,.05],[.201,.14],[.223,.18],[.184,.22],[.19,.27],[.156,.31]],8,mul(stone,.84),ROCK);
-  lathe([0,3.84,0],[[.128,0],[.182,.035],[.175,.09],[.208,.13],[.2,.195],[.125,.223]],8,mul(stone,.9),ROCK);
+  villageTurned([0,1.25,0],[[.285,0],[.285,.05],[.201,.14],[.223,.18],[.184,.22],[.19,.27],[.156,.31]],8,mul(stone,.84),ROCK);
+  villageTurned([0,3.84,0],[[.128,0],[.182,.035],[.175,.09],[.208,.13],[.2,.195],[.125,.223]],8,mul(stone,.9),ROCK);
   aside(1772,()=>{
     beam([0,4.32,0],[.032,4.56,-.01],.043,.043,tint(0x492b1e),IRON);
     for(let i=0;i<4;i++){
@@ -4328,35 +4752,75 @@ function villageMarketCross(lod){
   // The head broke off long ago; what is left of it lies in the grass by the steps.
   lump([1.9,.1,.6],[.22,.12,.3],mul(stone,.9),ROCK,6,4,.25);
   for(let i=0;i<14;i++){const a=rnd(TAU),y=rnd(1.3,3.8),q=[cos(a)*.155,y,sin(a)*.155];lump(q,[.03,.025,.03],tint(0x6a7a52),ROCK,4,3,.3)}
-  for(let i=0;i<8;i++){const a=rnd(TAU),r=rnd(.86,1.31),q=[cos(a)*r,(r>1.1?.25:.5)+.01,sin(a)*r];lump(q,[rnd(.1,.2),.02,rnd(.1,.2)],villageSnow(),PLASTER,6,2,.2)}
+  villageRingSnow(1.1,1.5,.244,.075,{k:46,bare:.33,id:2,lip:.03});
+  villageRingSnow(.76,1.1,.494,.075,{k:38,bare:.36,id:6,lip:.03});
+  villageRingSnow(.3,.75,.744,.07,{k:28,bare:.38,id:13,lip:.025});
 }
+// Three rolled balls packed into one body, so the necks between them are filled in. axis and
+// girth give the middle of the body and its radius at a height.
+const villageSnowmanShape={
+  girth:y=>[[.4,.5,.46],[1.01,.355,.335],[1.46,.228,.218]].reduce((s,[c,r,h])=>s+(r*sqrt(max(0,1-((y-c)/h)**2)))**4.5,0)**(1/4.5),
+  axis:y=>[.012+.03*smooth(.3,1.5,y)+.012*sin(y*4),.02*sin(y*2.3)]
+};
 function villageSnowman(){
-  const sn=villageSnow();
-  lump([0,.42,0],[.5,.44,.48],sn,PLASTER,10,7,.08);
-  lump([.02,1.02,.0],[.34,.31,.33],mul(sn,.98),PLASTER,10,7,.08);
-  lump([.04,1.46,.02],[.22,.21,.22],sn,PLASTER,10,7,.06);
-  for(const e of [-1,1])lump([e*.08+.04,1.52,.21],[.025,.025,.02],tint(0x0e0d0c),CHAR,5,3,0);
-  for(let i=-2;i<=2;i++){
-    const x=i*.05,y=1.38-abs(i)*.02,z=.02+.22*sqrt(1-(x/.22)**2-((y-1.46)/.21)**2);
-    lump([.04+x,y,z-.006],[.017,.018,.021],tint(0x0e0d0c),CHAR,4,3,0);
+  const {girth,axis}=villageSnowmanShape,K=20,J=22;
+  const lumpy=(a,y)=>1+.13*(farFbm(cos(a)*1.7+y*1.9,sin(a)*1.7+3,3)-.44);
+  // The point on the body at angle a (+z is his front) and height y, k out from it.
+  const skin=(a,y,k=0)=>{const r=girth(y)*lumpy(a,y)+k,[x,z]=axis(y);return [x+r*sin(a),y,z+r*cos(a)]};
+  const P=[],D=[];
+  for(let i=0;i<K;i++){
+    P.push([]);D.push([]);
+    for(let j=0;j<=J;j++){P[i].push(skin(i/K*TAU,mix(-.03,1.67,(1-cos(PI*mix(.12,1,j/J)))/2)));D[i].push(1)}
   }
-  tube([.04,1.47,.21],[.06,1.45,.34],.025,.006,tint(0x5a2e1e),BARK,5);
-  for(const y of [.83,1,1.155])lump([.02,y,.33*sqrt(1-((y-1.02)/.31)**2)-.008],[.03,.03,.032],tint(0x0e0d0c),CHAR,5,3,0);
-  wire([[.3,1.05,0],[.6,1.25,.05],[.78,1.45,.0]],.016,tint(0x3a2e24),BARK,4);
-  wire([[-.3,1.05,0],[-.55,1.0,.1],[-.72,.82,.15]],.016,tint(0x3a2e24),BARK,4);
-  // A scarf of red wool, frozen stiff in a flap.
-  lathe([.03,1.22,0],[[.27,0],[.28,.08],[.25,.12],[0,.12]],10,tint(0x7a2622),CLOTH);
-  block([.18,1.06,.18],[.09,0,.03],[.02,-.32,.06],[.01,0,-.03],tint(0x7a2622),CLOTH);
-  // And an old pail for a hat.
-  lathe([.05,1.62,0],[[.13,0],[.15,.2],[.14,.2],[0,.2]],9,tint(0x5a5c5e),IRON);
-  aside(1882,()=>{
-    const hoop=i=>[.05+.135*cos(i*PI/8),1.68-.063*sin(i*PI/8),.154*sin(i*PI/8)];
-    for(let i=0;i<8;i++)tube(hoop(i),hoop(i+1),.005,.005,tint(0x26211d),IRON,4);
-    lump([.05,1.823,0],[.144,.037,.146],sn,PLASTER,8,3,.14);
-    for(let i=0;i<7;i++){
-      const x=.125+i*.015;
-      tube([x,.912,.198],[x-.01,rnd(.81,.86),.229],.005,.004,claret,CLOTH,3);
+  const grime=[.43,.435,.44];
+  villageSheet(P,D,{round:true,mid:[0,.8,0],paint:(i,j)=>[lerp(grime,villageDeep,smooth(.0,.42,P[i][j][1]+.2*farNoise(i*.7,j*.6))),CLOTH]});
+  villageMound(0,.03,.86,.74,.15,.3,()=>0,15);
+  const coal=tint(0x100f0e),stud=(a,y,r)=>lump(skin(a,y,-r*.25),[r,r,r*.75],coal,CHAR,6,4,.2);
+  for(const e of [-1,1])stud(e*.36,1.525,.029);
+  for(let i=-3;i<=3;i++)stud(i*.145,1.372+abs(i)**1.6*.012,.0155);
+  for(const [y,a] of [[.83,.03],[.985,-.02],[1.13,.04]])stud(a,y,.033);
+  // The carrot, shrunk and gone soft at the tip.
+  const n0=skin(.02,1.462,-.03),n1=add(n0,[.012,-.004,.15]),n2=add(n1,[.03,-.05,.1]),carrot=tint(0xa8561f);
+  tube(n0,n1,.034,.024,carrot,CLOTH,8);tube(n1,n2,.024,.003,mul(carrot,.85),CLOTH,8);
+  for(const t of [.35,.62,.86])lathe(add(lerp(n0,n1,t),[0,-.001,0]),[[.0295-t*.004,-.0015],[.031-t*.004,.0015]],7,mul(carrot,.45),CLOTH);
+  // Hazel sticks for arms, forked at the ends.
+  const stick=tint(0x43352a),twig=(pts,r)=>{for(let i=1;i<pts.length;i++)tube(pts[i-1],pts[i],r*(1-.22*(i-1)),r*(1-.22*i),stick,BARK,5)};
+  twig([skin(1.5,1.1,-.08),[.55,1.24,.06],[.78,1.47,.02],[.83,1.62,.05]],.019);
+  twig([[.68,1.37,.036],[.86,1.44,.1],[.95,1.5,.09]],.011);twig([[.78,1.47,.02],[.76,1.6,-.05],[.8,1.67,-.09]],.009);
+  twig([skin(-1.6,1.08,-.08),[-.52,.98,.08],[-.7,.76,.17],[-.74,.62,.2]],.019);
+  twig([[-.63,.85,.135],[-.8,.72,.13],[-.86,.63,.1]],.011);twig([[-.7,.76,.17],[-.69,.63,.28]],.009);
+  // A knitted scarf, wound once with both ends hanging stiff.
+  const red=tint(0x7a2220),cream=tint(0x9a8a70),SK=18,SP=[],SD=[];
+  for(let i=0;i<SK;i++){
+    const a=i/SK*TAU,y=1.245+.018*sin(a+.6),c=skin(a,y,.026);
+    SP.push([]);SD.push([]);
+    for(let j=0;j<=8;j++){
+      const t=j/8*TAU,k=.038*cos(t)*(1+.1*sin(i*2.1)),h=.058*sin(t)*(1+.12*sin(i*1.3+1));
+      SP[i].push([c[0]+k*sin(a),c[1]+h,c[2]+k*cos(a)]);SD[i].push(1);
     }
+  }
+  villageSheet(SP,SD,{round:true,mid:[.04,1.245,.01],paint:()=>[red,CLOTH]});
+  for(const [a,w,len,k0] of [[.62,.115,.5,.055],[.36,.105,.34,.07]]){
+    const T=9,Q=[],R=[];
+    for(let i=0;i<=3;i++){
+      Q.push([]);R.push([]);
+      for(let j=0;j<=T;j++){
+        const y=1.262-len*j/T,s=(i/3-.5)*w*(1-.12*sin(j/T*PI)),p=skin(a+.1*j/T,max(y,.7),k0*.62+.014*sin(j*1.5+i)+.012);
+        Q[i].push([p[0]+s*cos(a),y,p[2]-s*sin(a)]);R[i].push(1);
+      }
+    }
+    villageSheet(Q,R,{mid:[0,1,0],paint:(i,j)=>[j===T-1||j===T-3?cream:red,CLOTH]});
+    for(let i=0;i<6;i++){const p=lerp(Q[0][T],Q[3][T],i/5);tube(add(p,[0,.004,0]),add(p,[rnd(-.008,.008),-rnd(.045,.07),rnd(-.004,.01)]),.007,.004,i%2?cream:red,CLOTH,4)}
+  }
+  // And an old pail for a hat, knocked over one ear and snowed on.
+  const zinc=tint(0x5c5f62),rust=tint(0x4a3428);
+  villageIn(villageTilt(.045,1.6,.012,.4,-.05,-.17),()=>{
+    lathe([0,0,0],[[.176,0],[.182,.012],[.17,.02],[.143,.21],[.139,.225],[0,.222]],16,zinc,IRON);
+    for(const y of [.05,.165])lathe([0,y,0],[[.168-y*.16,-.006],[.1725-y*.16,0],[.168-y*.16,.006]],16,rust,IRON);
+    for(const e of [-1,1])tube([e*.165,.035,0],[e*.186,.035,0],.014,.01,rust,IRON,6,true);
+    const bail=t=>[.186*cos(t),.035-.155*sin(t)*.55,-.17*sin(t)];
+    for(let i=0;i<9;i++)tube(bail(i/9*PI),bail((i+1)/9*PI),.0045,.0045,rust,IRON,4);
+    villageMound(.01,0,.135,.13,.062,0,()=>.226,10);
   });
 }
 function villageHoop(){
@@ -4382,10 +4846,16 @@ function villageGreenKit(G){
     const point=(x,z,h=0)=>[x,ground(x,z)+h,z];
     for(const [x,z,r] of [[-1.6,-2.2,.6],[3.4,-.4,.45],[-2.6,-.4,.5],[1.4,-3.8,.4]]){
       const rim=[],c=point(x,z,.018),blue=tint(0x495667);
+      const P=[],D=[];
       for(let i=0;i<14;i++){
         const a=TAU*i/14,w=r*rnd(.68,1.26);
         rim.push(point(x+cos(a)*w,z+sin(a)*w*.7,.008));
+        // The snow stops short of the ice in a soft bank.
+        const out=.2+.3*farNoise(cos(a)*1.5+x,sin(a)*1.5+z);
+        P.push([-.035,.02,.12,.24,out+.12].map((q,j)=>point(x+cos(a)*(w+q),z+sin(a)*(w*.7+q),[-.004,.03,.052,.038,-.02][j])));
+        D.push([-.004,.03,.05,.035,-.02]);
       }
+      villageSheet(P,D,{round:true});
       for(let i=0;i<14;i++){
         const a=rim[i],b=rim[(i+1)%14],col=mul(tint(0x839398),rnd(.6,1.03));
         V(c,Y,x,z,blue,ICE);V(b,Y,b[0],b[2],col,ICE);V(a,Y,a[0],a[2],col,ICE);
@@ -4398,9 +4868,12 @@ function villageGreenKit(G){
         const a=rnd(0,TAU),w=r+rnd(0,.23);
         const p=point(x+cos(a)*w,z+sin(a)*w,-.025);
         villageWeeds(p,rnd(.54,.98));
-        if(i%3===0)lump(p,[.22,.068,.19],mul(villageSnow(),.73),PLASTER,7,2,.245);
       }
     }
+    // Banks the wind has left on the open side of things.
+    for(const [x,z,rx,rz,h,t] of [[-.2,.9,1.25,.5,.17,.2],[4.5,-3.1,.8,.4,.15,-.9],[-4.7,3.3,.55,1.2,.16,.2],[3.6,2.3,1.3,.5,.14,.1],
+      [-2.2,-4.3,1.3,.6,.12,.5],[4.5,.9,.6,.9,.1,.2],[-4.2,-.9,.7,1.1,.11,.4],[-.6,5.0,1.1,.35,.1,-.1],[2.2,-4.5,1.2,.5,.12,-.3]])
+      villageMound(x,z,rx,rz,h,t,ground);
     for(let i=0;i<50;i++){
       const x=rnd(-4.7,4.7),z=rnd(-5,4.7);
       if(hypot(x,z)<5.4)villageWeeds(point(x,z,-.028),rnd(.42,.77));
@@ -4489,10 +4962,10 @@ function villageApothecary(ground,lod){
   const bottle=(x,z,y,r,h,col,glow)=>{
     const body=[x,y,z];
     const glass=tint(col);
-    lathe(body,[[r*.82,0],[r,.039],[r,h*.65],[r*.417,h*.79],[r*.417,h*.955],[r*.529,h],[0,h]],8,glass,GLASS);
-    tube(at(body,Y,h),at(body,Y,h+.042),r*.383,r*.425,pale,WOOD,6,true);
-    if(glow)tube(at(body,Y,h*.061),at(body,Y,h*.434),r*1.014,r*1.013,[.272,.009,.031],LAMP,8);
-    tube(at(body,Y,h*.445),at(body,Y,h*.608),r*1.022,r*1.02,paper,CLOTH,8);
+    lathe(body,[[r*.82,0],[r,.039],[r,h*.65],[r*.417,h*.79],[r*.417,h*.955],[r*.529,h],[0,h]],14,glass,GLASS);
+    tube(at(body,Y,h),at(body,Y,h+.042),r*.383,r*.425,pale,WOOD,10,true);
+    if(glow)tube(at(body,Y,h*.061),at(body,Y,h*.434),r*1.014,r*1.013,[.272,.009,.031],LAMP,14);
+    tube(at(body,Y,h*.445),at(body,Y,h*.608),r*1.022,r*1.02,paper,CLOTH,14);
     const seal=[x,y+h*.527,z+r*1.022];
     tube(at(seal,Z,-.007),at(seal,Z,.006),h*.049,h*.054,claret,CLOTH,7,true);
     villageDisc(at(seal,Z,.008),h*.023,6,gold,BRASS,Z);
@@ -4564,7 +5037,13 @@ function villageAlong(points,step){
     return {x:p.x,z:p.z,d:l>.01?[dx/l,dz/l]:p.d};
   });
 }
-function villageSettKit(rows,origin,skip){
+// How deep the snow lies against the kerb on side e of a lane at (x, z), and how far it
+// reaches in over the setts.
+function villageLaneSnow(x,z,e){
+  const a=farFbm(x*.33+e*7,z*.33-e*5,3)*1.14,b=farNoise(x*.9-e*3,z*.9);
+  return {deep:(a-.3)*.24+.02*b,reach:max(.1,.12+1.35*(a-.26)+.3*(b-.5))};
+}
+function villageSettKit(rows,origin,skip,mouth,next){
   const [x0,z0,y0]=origin,lift=.028,w=villageLaneWidth/2-.3;
   const at=(x,z,up=lift)=>[x-x0,farGround(x,z)-y0+up,z-z0];
   return villageKit('setts/'+x0.toFixed(1)+','+z0.toFixed(1),lod=>{
@@ -4575,7 +5054,7 @@ function villageSettKit(rows,origin,skip){
       // lane, including the slope and the tighter radius of the inside edge.
       if(i%3===1)for(const e of [-1,1]){
         const c=[r.x+s[0]*e*(w+.17),r.z+s[1]*e*(w+.17)];
-        if(skip(c[0],c[1]))continue;
+        if(mouth(c[0],c[1]))continue;
         const end=t=>{
           const p=rows[clamp(i+t,0,rows.length-1)];
           const x=p.x-p.d[1]*e*(w+.17),z=p.z+p.d[0]*e*(w+.17);
@@ -4584,19 +5063,20 @@ function villageSettKit(rows,origin,skip){
         beam(end(-1),end(1),.18,.2,mul(tint(0x6a665f),rnd(.8,1.1)),ROCK);
         if(!lod)aside(seed,()=>{
           const x=c[0]+s[0]*e*.153,z=c[1]+s[1]*e*.153;
-          if(rnd()<.44)villageWeeds(at(x,z,-.024),rnd(.57,.96));
-          if(rnd()<.33)lump(at(x,z,.006),[.16,.058,.19],mul(snow,.81),PLASTER,6,2,.21);
+          if(rnd()<.3)villageWeeds(at(x,z,-.024),rnd(.57,.96));
         });
       }
       if(lod)return;
       const half=w-rnd(0,.18),off=(i%2)*.095;
       for(let a=-half+off;a<half;a+=.19){
         const cx=r.x+s[0]*a+d[0]*rnd(-.012,.012),cz=r.z+s[1]*a+d[1]*rnd(-.012,.012);
-        if(skip(cx,cz)||rnd()<.04)continue;
+        const sd=a<0?-1:1,bank=abs(a)>half*.35&&villageLaneSnow(cx,cz,sd);
+        if(skip(cx,cz)||rnd()<.04||bank&&bank.deep>.05&&w-abs(a)<bank.reach*.62-.12)continue;
         const hx=.088,hz=.083,ex=[d[0]*hx,d[1]*hx],ez=[s[0]*hz,s[1]*hz],up=lift+rnd(-.008,.01);
         const q=(i0,j0)=>at(cx+ex[0]*i0+ez[0]*j0,cz+ex[1]*i0+ez[1]*j0,.005);
         const edge=abs(a)>half-.5,frost=rnd()<(edge?.55:.18);
-        const col=frost?lerp(pick(stone),snow,rnd(.24,.65)):mul(pick(stone),rnd(.75,1.2));
+        const rime=smooth(.4,.75,farFbm(cx*.55+4,cz*.55,2)*1.33);
+        const col=frost?lerp(pick(stone),snow,rnd(.24,.65)*rime):mul(pick(stone),rnd(.75,1.2)*(1-.15*rime));
         // Four facets instead of a floating square. Darken the joint
         // around a frost-heaved crown and tilt each facet into the light.
         const u=rnd(0,8),v=rnd(0,8),low=mul(col,.61),high=at(cx,cz,up);
@@ -4609,8 +5089,29 @@ function villageSettKit(rows,origin,skip){
         }
       }
       // Snow lodged in the gaps and drifted at the edges.
-      if(rnd()<.25){const a=rnd(-w,w),c=[r.x+s[0]*a,r.z+s[1]*a];if(!skip(c[0],c[1]))lump(at(c[0],c[1],.03),[rnd(.12,.3),.012,rnd(.1,.22)],snow,PLASTER,7,2,.2)}
+      if(i%9===4){
+        const a=rnd(-.6,.6)*w,x=r.x+s[0]*a,z=r.z+s[1]*a,f=farFbm(x*.4+3,z*.4,2);
+        if(!skip(x,z)&&f>.36)villageMound(x-x0,z-z0,rnd(.4,.85),rnd(.14,.3),.045,atan2(d[1],d[0]),(u,v)=>farGround(u+x0,v+z0)-y0+.022,9);
+      }
     });
+    if(lod)return;
+    // A bank against each kerb, over it in places and feathering out across the setts.
+    for(const e of [-1,1]){
+      const P=[],D=[];
+      const line=rows.filter((_,i)=>i%2===0).concat(next||rows[rows.length-1]);
+      for(const r of line){
+        const n=[-r.d[1]*e,r.d[0]*e],q=[r.x+n[0]*w,r.z+n[1]*w],lie=villageLaneSnow(q[0],q[1],e);
+        const deep=mouth(q[0]+n[0]*.17,q[1]+n[1]*.17)?-.16:lie.deep,h=deep+.035*smooth(0,.025,deep),p=[],d=[];
+        // Across from the verge: its height with none lying, how much of h it gains, and
+        // the ground, kerb or setts underneath.
+        for(const [k,v0,gain,under] of [[.56+.4*lie.reach,-.02,0,0],[.4,0,.75,0],[.275,.05,.85,0],[.23,.105,1,.128],[.11,.105,1,.128],[.06,.065,.95,.02],[-lie.reach*.45,.02,.5,.02],[-lie.reach,.012,0,.02]]){
+          const v=v0+(h<0?h*max(.5,gain):h*gain);
+          p.push(at(q[0]+n[0]*k,q[1]+n[1]*k,v));d.push(v-under);
+        }
+        P.push(p);D.push(d);
+      }
+      villageSheet(P,D);
+    }
   },40);
 }
 function villageLanesBuild(){
@@ -4619,11 +5120,37 @@ function villageLanesBuild(){
     // The entry's setts begin a few metres in, clear of the lamp where the track ends.
     const earlier=lanes.slice(0,k),rows=villageAlong(points,.19).slice(points===villageLanes.entry?13:0);
     const skip=(x,z)=>earlier.some(p=>villageLaneDistance(x,z,p)<villageLaneWidth/2-.12);
+    // Neither kerb nor bank runs across the mouth of another lane.
+    const mouth=(x,z)=>lanes.some(p=>p!==points&&villageLaneDistance(x,z,p)<villageLaneWidth/2-.12);
     for(let i=0;i<rows.length;i+=63){
       const part=rows.slice(i,i+63),o=part[0],y=farGround(o.x,o.z);
-      farPlace(villageSettKit(part,[o.x,o.z,y],skip),o.x,o.z,{y});
+      farPlace(villageSettKit(part,[o.x,o.z,y],skip,mouth,rows[i+63]),o.x,o.z,{y});
     }
   });
+}
+// The way in is a cart track: two bare wheelings with snow left along the middle and thrown
+// up on either side, and dead grass standing where no wheel runs.
+function villageCartTrack(){
+  const rows=villageAlong([...farTracks.village.slice(15),[61.6,-73.97]],.4),o=rows[rows.length>>1],y=farGround(o.x,o.z);
+  farPlace(villageKit('track',lod=>{
+    for(const e of [-1,0,1]){
+      const P=[],D=[],wide=e?.42:.3;
+      rows.forEach((r,i)=>{
+        if(lod&&i%3)return;
+        const n=[-r.d[1],r.d[0]],m=e*1.28+.3*(farNoise(i*.11,e*3+5)-.5),ends=smooth(0,7,i)*smooth(0,4,rows.length-1-i);
+        const lie=(farFbm(i*.17+e*9,4,3)*1.14-.33)*ends-.12*(1-ends),full=smooth(-.06,.22,lie);
+        const p=[],d=[],rag=j=>.75+.7*farNoise(i*.9+j*9,e*7);
+        for(const [q,k] of [[-1.25,-.022],[-.95,.12],[-.5,.6],[-.05,1],[.45,.7],[.9,.14],[1.2,-.022]]){
+          const reach=q*wide*(.45+.9*full)*rag(q<0?1:2),x=r.x+n[0]*(m+reach),z=r.z+n[1]*(m+reach);
+          const v=k<0?k:lie<0?lie*.2-.006:(.014+.075*full)*k*(.7+.6*farNoise(i*1.3+q*3,e+q));
+          p.push([x-o.x,farGround(x,z)-y+v,z-o.z]);d.push(v);
+        }
+        P.push(p);D.push(d);
+        if(!e&&!lod&&i%4===1&&rnd()<.6*ends)villageWeeds([r.x+n[0]*(m+rnd(-.2,.2))-o.x,farGround(r.x,r.z)-y-.03,r.z+n[1]*m-o.z],rnd(.4,.8));
+      });
+      villageSheet(P,D);
+    }
+  },45),o.x,o.z,{y});
 }
 // Flags from each door's step to the nearest lane.
 function villageDoorPaths(){
@@ -4645,7 +5172,7 @@ function villageDoorPaths(){
         for(const e of [-1,1]){
           const cw=wide/2-.02,cc=[c[0]+side[0]*e*cw/2,c[1]+side[1]*e*cw/2];
           const g=(a,b)=>{const x=cc[0]+dir[0]*a+side[0]*b,z=cc[1]+dir[1]*a+side[1]*b;return [x-px,farGround(x,z)-y+.035,z-pz]};
-          const ha=l/2-.02,hb=cw/2-.015,col=rnd()<.25?lerp(tint(0x5f5b55),villageSnow(),.6):mul(tint(0x5f5b55),rnd(.8,1.15));
+          const ha=l/2-.02,hb=cw/2-.015,col=rnd()<.25?lerp(tint(0x5f5b55),villageSnow(),.22):mul(tint(0x5f5b55),rnd(.8,1.15));
           face(g(-ha,-hb),g(ha,-hb),g(ha,hb),g(-ha,hb),Y,col,ROCK,l,cw,rnd(0,8),rnd(0,8));
         }
         t+=l;
@@ -4743,7 +5270,15 @@ function villageDryWall(L,ground,lod){
     const g=ground(a,0),hh=rnd(.22,.3);
     block([a,g+y+hh/2-.03,0],[rnd(.06,.09),0,0],[rnd(-.04,.04),hh,0],[0,0,Tp+rnd(0,.08)],mul(pick(stones),rnd(.75,1.05)),ROCK);
   }
-  for(let a=.3;a<L-.2;a+=rnd(.6,1.1)){const g=ground(a,0);lump([a,g+y+.26,0],[rnd(.3,.5),.035,.2],snow,PLASTER,7,2,.15)}
+  // The wind has filled the angle at the wall's foot in some bays and swept it in others.
+  aside(seed,()=>{
+    for(const e of [-1,1])for(let a=.1;a<L-1;a+=3.1)
+      if(farHash(floor(a*3)+e,floor(L*10))<.6)villageDrift({o:[0,0,0],u:X,n:[0,0,e]},a,min(L-.1,a+2.9),B/2-.02,ground,.42);
+  });
+  const cope=[],nc=max(3,Math.ceil(L/.27));
+  for(let i=0;i<=nc;i++){const a=mix(.03,L-.03,i/nc);cope.push([a,ground(a,0)+y+.222,0])}
+  villageCapSnow(cope,Z,Tp/2+.02,.1,{lip:.02,bare:.35});
+  for(let a=.3;a<L-.2;a+=rnd(.6,1.1))skip(9);
   for(let a=rnd(0,3);a<L;a+=rnd(2.5,5)){
     const s=rnd()<.5?-1:1,g=ground(a,s*.6);
     lump([a,g+.06,s*.6],[rnd(.12,.2),rnd(.07,.1),rnd(.1,.16)],mul(pick(stones),rnd(.8,1)),ROCK,6,3,.15);
@@ -4836,14 +5371,9 @@ function villageLychGate(lod,ground){
     villageSlab(...corners,.054,lod?slate:mul(oak,.6),lod?SLATE:WOOD,2.34,1.7);
     if(lod)continue;
     villageSlates(r0,r1,e0,e1,slate,lod);
-    // The snow and the rafters follow the slate pitch. Flat drifts
-    // used to punch straight through the roof into the lantern light.
-    for(let z=-Q;z<=Q;z+=.5){
-      const x=sx*(P+.48)*.5,roll=-sx*Math.atan(pitch);
-      villageIn(villageTilt(x,height(x)+.042,z+rnd(-.1,.1),0,0,roll),()=>{
-        lump([0,0,0],[.535,.039,.303],snow,PLASTER,7,2,.2);
-      });
-    }
+    const at=([x,y,z])=>[x*(x?1:0),y+.033,z],E0=at(e0),E1=at(e1),R0=at(r0),R1=at(r1);
+    villageSnowOn(E0,E1,R1,R0,.12,{step:.32,seat:true,bare:.34});
+    for(let z=-Q;z<=Q;z+=.5)skip(9);
   }
   tube([0,R+.176,-Q-.34],[0,R+.176,Q+.34],.081,.081,mul(slate,.8),SLATE,6,true);
   if(lod)return;
@@ -4887,7 +5417,8 @@ function villageLychGate(lod,ground){
     });
   }
   // A drift against the north wall, footprints none.
-  lump([-.2,ground(-.2,.6)+.02,.62],[.7,.06,.12],snow,PLASTER,8,2,.2);
+  villageMound(-.2,.66,.75,.16,.12,0,ground);
+  skip(9);
 }
 function villageLychGateBuild(){
   const [x,z]=villageYard.gate,y=farGround(x,z),ground=villageGroundAt(x,z,y),{P,Q,R}=villageGateSize;
@@ -4940,8 +5471,20 @@ function villageHeadstoneShape(g){
 }
 // One stone, in its own metres: its foot at the origin, its face toward +z.
 function villageHeadstone(g,lod,poly=villageHeadstoneShape(g)){
-  const W={o:[0,0,0],u:X,n:Z},{w,h,t,col}=g,snow=villageSnow();
-  villagePlate(W,poly,t/2,-t/2,col,ROCK);
+  const W={o:[0,0,0],u:X,n:Z},{w,h,t,col}=g,bevel=lod?0:.014;
+  skip(1);
+  villagePlate(W,poly,t/2-bevel,-t/2,col,ROCK);
+  if(bevel){
+    // The arris worn off round the face, and a sunk border just inside it.
+    const c=[0,h*.45],inset=d=>poly.map(([a,b])=>{const q=[c[0]-a,c[1]-b],l=hypot(...q);return [a+q[0]*d/l,b+q[1]*d/l]});
+    const a=inset(.02),b=inset(.062),p=([x,y],z)=>[x,y,z];
+    for(let i=0;i<poly.length;i++){
+      const k=(i+1)%poly.length,e=norm([poly[k][1]-poly[i][1],poly[i][0]-poly[k][0],0]);
+      face(p(poly[i],t/2-bevel),p(poly[k],t/2-bevel),p(a[k],t/2),p(a[i],t/2),norm(add(e,[0,0,1.2])),mul(col,1.12),ROCK,hypot(...sub(p(poly[k],0),p(poly[i],0))),.03,poly[i][0]+poly[i][1],0);
+      face(p(a[i],t/2),p(a[k],t/2),p(b[k],t/2-.004),p(b[i],t/2-.004),norm(add(mul(e,-.5),[0,0,1])),mul(col,.92),ROCK,hypot(...sub(p(a[k],0),p(a[i],0))),.05,a[i][0]+a[i][1],.3);
+    }
+    villageFan(W,b,t/2-.004,Z,col,ROCK);
+  }
   const top=max(...poly.map(q=>q[1]));
   if(g.top==='flat'&&poly.length===4){
     block([0,top+.04,0],[w+.07,0,0],[0,.08,0],[0,0,t+.05],mul(col,.95),ROCK);
@@ -4964,18 +5507,27 @@ function villageHeadstone(g,lod,poly=villageHeadstoneShape(g)){
   }
   const lichen=[tint(0x9a9a62),tint(0x7d8a6a),tint(0xb0a878)];
   for(let i=0;i<3;i++)villageDisc([rnd(-w*.296,w*.296),rnd(.097,top*.635),t/2+.004+i*.0008],min(w*.116,rnd(.025,.07)),7,pick(lichen),ROCK,Z);
-  lump([0,top+(g.top==='flat'&&poly.length===4?.1:.012),0],[w*.36,.03,t/2+.03],snow,PLASTER,7,2,.2);
+  if(!g.laid){
+    const flat=g.top==='flat'&&poly.length===4,line=flat?[[w/2+.035,top+.08],[w*.32,top+.08],[w*.16,top+.14],[0,top+.2],[-w*.16,top+.14],[-w*.32,top+.08],[-w/2-.035,top+.08]]:poly.slice(2);
+    villageCapSnow(line.map(([a,b])=>[a,b,0]),Z,t/2+(flat?.01:0),.085,{lip:.014});
+  }
+  skip(8);
 }
 // The plot behind a stone: kerbs round snow, or a mound under it.
 function villageGravePlot(g,len){
-  const kerb=mul(g.col,.95),snow=villageSnow();
+  const kerb=mul(g.col,.95),soil=tint(0x4a4038);
+  skip(1);
   const head=g.kind==='cross'?.584:.141,tail=head+len;
   if(g.kerb){
     for(const s of [-1,1])block([s*.42,.032,-head-(len-.04)/2],[.08,0,0],[0,.196,0],[0,0,len-.04],kerb,ROCK);
     block([0,.032,-tail],[.92,0,0],[0,.196,0],[0,0,.08],kerb,ROCK);
-    const fill=lerp(tint(0x8c8a84),snow,rnd(.4,.9));
-    aside(seed,()=>box(0,.014,-head-len/2,.765,.166,len-.035,fill,ROCK));
-  }else lump([0,0,-head-len/2],[.42,.1,len*.48],lerp(tint(0x4a4038),snow,rnd(.6,.9)),PLASTER,8,3,.1);
+    const lie=rnd(.4,.9);
+    aside(seed,()=>box(0,.004,-head-len/2,.765,.15,len-.035,soil,SOIL));
+    villageSnowOn([-.385,.079,-head],[.385,.079,-head],[.385,.079,-head-len+.03],[-.385,.079,-head-len+.03],.11,{step:.26,lip:0,bare:.95-lie});
+  }else{
+    villageMound(0,-head-len/2,.44,len*.52,.17,0,()=>0,12);
+    skip(18);
+  }
   if(g.flowers){
     const jar=[rnd(-.2,.2),g.kerb?.097:.018,-head-.156];
     lathe(jar,[[0,0],[.045,0],[.05,.12],[.04,.15],[0,.15]],7,tint(0x5d6a66,.9),GLASS);
@@ -4983,16 +5535,25 @@ function villageGravePlot(g,len){
   }
 }
 function villageTallCross(col,lod){
-  const snow=villageSnow();
-  for(const [y,s,h] of [[.06,1.15,.24],[.28,.82,.2],[.46,.52,.18]]){block([0,y,0],[s,0,0],[0,h,0],[0,0,s],mul(col,rnd(.9,1.05)),ROCK);lump([0,y+h/2+.01,s*.36],[s*.42,.025,.08],snow,PLASTER,6,2,.2)}
+  skip(1);
+  for(const [y,s,h] of [[.06,1.15,.24],[.28,.82,.2],[.46,.52,.18]]){
+    block([0,y,0],[s,0,0],[0,h,0],[0,0,s],mul(col,rnd(.9,1.05)),ROCK);
+    const top=y+h/2,in0=y<.4?s/2-.165:.09;
+    if(!lod)for(const e of [-1,1])villageSnowOn([-s/2,top,e*s/2],[s/2,top,e*s/2],[s/2,top,e*in0],[-s/2,top,e*in0],.075,{step:.2,lip:.02,bare:.12,seat:true});
+    skip(7);
+  }
   block([0,1.384,0],[.17,0,0],[0,1.692,0],[0,0,.15],col,ROCK);
   block([0,1.86,0],[.66,0,0],[0,.16,0],[0,0,.14],col,ROCK);
   for(let i=0;i<12&&!lod;i++){const a0=i/12*TAU,a1=(i+1)/12*TAU,r=.22;tube([r*cos(a0),1.86+r*sin(a0),0],[r*cos(a1),1.86+r*sin(a1),0],.03,.03,col,ROCK,5)}
-  lump([0,2.25,0],[.1,.03,.09],snow,PLASTER,6,2,.2);
+  skip(7);
+  if(lod)return;
+  villageCapSnow([-.09,-.03,.03,.09].map(x=>[x,2.23,0]),Z,.075,.075);
+  for(const e of [-1,1])villageCapSnow([.09,.15,.22,.29,.33].map(x=>[e*x,1.94,0]),Z,.07,.07);
 }
 const villageTombLength=1.576;
 function villageTableTomb(col){
-  const dressed=mul(col,1.05),snow=villageSnow(),z=-villageTombLength/2;
+  const dressed=mul(col,1.05),z=-villageTombLength/2;
+  skip(1);
   block([0,.04,z],[1.22,0,0],[0,.2,0],[0,0,villageTombLength],mul(col,.85),ROCK);
   block([0,.45,z],[.94,0,0],[0,.62,0],[0,0,1.36],col,ROCK);
   for(const s of [-1,1]){
@@ -5001,15 +5562,17 @@ function villageTableTomb(col){
       const arch=villageArch(a,.306,.641);
       villagePlate(side,villageArchShape(arch,.24,3),.019,-.004,mul(col,.735),ROCK);
     }
-    for(const zz of [z+.68,z-.68])lathe([s*.47,.14,zz],[[.06,0],[.05,.1],[.07,.3],[.05,.55],[.06,.62],[0,.62]],8,dressed,ROCK);
+    for(const zz of [z+.68,z-.68])villageTurned([s*.47,.14,zz],[[.06,0],[.05,.1],[.07,.3],[.05,.55],[.06,.62],[0,.62]],8,dressed,ROCK);
   }
   aside(seed,()=>box(0,.757,z,1.085,.073,1.486,mul(col,.854),ROCK));
   block([0,.83,z+.39],[1.14,0,0],[0,.1,0],[0,0,.766],dressed,ROCK);
   block([.026,.835,z-.39],[1.14,rnd(-.02,.02),0],[0,.1,0],[0,0,.766],mul(dressed,.95),ROCK);
-  for(const zz of [z+.486,z,z-.486])lump([rnd(-.2,.2),.89,zz],[.32,.03,.22],snow,PLASTER,7,2,.2);
+  villageSnowOn([-.56,.882,z+.77],[.56,.882,z+.77],[.56,.882,z-.77],[-.56,.882,z-.77],.105,{step:.24,lip:.025,bare:.45});
+  skip(27);
 }
 function villageRailedPlot(col,lod){
-  const iron=tint(0x23211f),X0=-1.0,X1=1.0,Z0=-1.55,Z1=0,snow=villageSnow();
+  const iron=tint(0x23211f),X0=-1.0,X1=1.0,Z0=-1.55,Z1=0;
+  skip(1);
   const side=(ax,az,bx,bz)=>{
     const L=hypot(bx-ax,bz-az),n=Math.round(L/.12);
     for(let i=1;i<n&&!lod;i++){
@@ -5026,9 +5589,12 @@ function villageRailedPlot(col,lod){
   block(add(c,[0,.05,0]),[.78,0,0],[0,.24,0],[0,0,.78],mul(col,.9),ROCK);
   block(add(c,[0,.44,0]),[.56,0,0],[0,.56,0],[0,0,.56],col,ROCK);
   block(add(c,[0,.75,0]),[.64,0,0],[0,.07,0],[0,0,.64],mul(col,1.05),ROCK);
-  lathe(add(c,[0,.78,0]),[[.2,0],[.14,1.5],[0,1.72]],4,col,ROCK);
-  lump(add(c,[0,.8,0]),[.3,.03,.3],snow,PLASTER,6,2,.2);
-  lump([0,0,-.78],[.9,.08,.7],lerp(tint(0x4a4038),snow,.8),PLASTER,8,3,.1);
+  villageTurned(add(c,[0,.78,0]),[[.2,0],[.14,1.5],[0,1.72]],4,col,ROCK);
+  if(!lod){
+    villageSnowOn([-.31,.785,-.44],[.31,.785,-.44],[.31,.785,-.6],[-.31,.785,-.6],.06,{step:.2,lip:.02,seat:true});
+    villageMound(0,-.75,1.0,.78,.12,0,()=>0,14);
+  }
+  skip(24);
 }
 function villageFreshGrave(){
   const soil=tint(0x3a2c22),pine=villageWood.pine(),frost=villageSnow();
@@ -5072,7 +5638,7 @@ function villageBarrow(){
     tube([s*.24,.28,-.45],[s*.24,-.021,-.5],.018,.018,wood,WOOD,4);
     aside(seed,()=>tube(elbow,[s*.275,.544,-1.05],.024,.021,wood,WOOD,5));
   }
-  lump([0,.352,-.2],[.22,.08,.28],snow,PLASTER,7,2,.2);
+  villageTuft([0,.352,-.2],[.22,.08,.28],8);
 }
 function villageGravesKit(list,O){
   const ground=villageGroundAt(O[0],O[1],O[2]);
@@ -5091,14 +5657,15 @@ function villageGravesKit(list,O){
         if(!lod)villageIn(flat,()=>villageGravePlot(g,len));
       }else if(g.kind==='fallen'){
         villageIn(flat,()=>{
-          villageIn(villageTilt(0,(lod?0:.092)+g.t/2,-.258,0,-PI/2+.02),()=>villageHeadstone({...g,plinth:false},lod));
+          villageIn(villageTilt(0,(lod?0:.092)+g.t/2,-.258,0,-PI/2+.02),()=>villageHeadstone({...g,plinth:false,laid:true},lod));
+          if(!lod)villageTuft([g.w*.16,.092+g.t,-.258-g.h*.62],[g.w*.3,.045,g.h*.26]);
           block([0,.02,0],[g.w+.12,0,0],[0,.12,0],[0,0,g.t+.14],mul(g.col,.85),ROCK);
           if(!lod)villageGravePlot({...g,kerb:true,flowers:false},len);
         });
       }else if(g.kind==='broken'){
         const cut=g.h*.45,lower=[[-g.w/2,-.15],[g.w/2,-.15],[g.w/2,cut-.03],[g.w*.2,cut+.05],[-g.w*.1,cut-.02],[-g.w/2,cut+.04]];
         villageIn(lean,()=>villageHeadstone(Object.assign({},g,{letters:0}),lod,lower));
-        const fragment={...g,plinth:false,h:g.h-cut};
+        const fragment={...g,plinth:false,laid:true,h:g.h-cut};
         villageIn(flat,()=>{
           villageIn(villageTilt(.06,g.t/2+(lod?0:.059),-.351,-.196,-PI/2+.027),()=>
             villageHeadstone(fragment,lod,villageHeadstoneShape(fragment).map(([a,b])=>[a,max(0,b)])));
@@ -5174,7 +5741,8 @@ function villageWoodpile(len,h,lod){
       beam([s*(len/2+.028),.114,-.182],[s*(len/2+.028),h+.151,.182],.041,.046,dark);
     }
   });
-  lump([0,h+.28,0],[len*.48,.05,.34],villageSnow(),PLASTER,9,2,.15);
+  villageSnowOn([-len/2-.08,h+.247,.37],[len/2+.08,h+.247,.37],[len/2+.08,h+.247,-.37],[-len/2-.08,h+.247,-.37],.09,{step:.3,bare:.3});
+  skip(11);
 }
 function villageChoppingBlock(lod){
   const bark=tint(0x3e342b),top=tint(0x8a7458);
@@ -5207,7 +5775,8 @@ function villagePrivy(lod){
   });
   if(!lod){villagePlate(Wf,moon,.045,.04,tint(0x0c0b0a),IRON);for(const y of [.3,1.3])block(villageAt(Wf,0,y,.054),[W-.12,0,0],[0,.1,0],[0,0,.032],dark,WOOD)}
   villageSlab([-W/2-.12,H+.06,D/2+.22],[W/2+.12,H+.06,D/2+.22],[W/2+.12,L+.06,-D/2-.18],[-W/2-.12,L+.06,-D/2-.18],.04,villageColours.shingle(),SHINGLE);
-  lump([0,(H+L)/2+.12,.02],[.5,.05,.55],villageSnow(),PLASTER,8,2,.15);
+  if(!lod)villageSnowOn([-W/2-.1,L+.06,-D/2-.16],[W/2+.1,L+.06,-D/2-.16],[W/2+.1,H+.06,D/2+.18],[-W/2-.1,H+.06,D/2+.18],.1,{step:.3});
+  skip(10);
 }
 // Posts, a line and frozen washing pegged to it: two shirts, a sheet, a child's smock.
 function villageWashing(L,lod,ground){
@@ -5332,6 +5901,12 @@ function villagePicket(pts,ground,lod,col=mul(villageWood.scrubbed(),.7)){
       if(i)for(const y of [.28,.72])beam(at(end(i-1),Y,y),at(p,Y,y),.06,.025,col);
     }
     if(lod)continue;
+    aside(seed,()=>{
+      for(let a=0;a<L-.8;a+=2.6)if(farHash(floor(a*3)+k,floor(L*10))<.62){
+        const e=farHash(floor(L*7)+k,floor(a*5))<.5?-1:1;
+        villageDrift({o:[ax,0,az],u:d,n:[-d[2]*e,0,d[0]*e]},a,min(L,a+2.5),-.09,ground,.5);
+      }
+    });
     for(let t=.09;t<L-.05;t+=.13){
       if(rnd()<.05)continue;
       if(abs(t-Math.round(t*bays/L)*L/bays)<.087)continue;
@@ -5373,10 +5948,25 @@ function villageHandcart(lod){
   if(lod)return;
   for(const [x,z,w,d] of [[-.207,-.24,.212,.312],[.207,-.24,.212,.301],[0,.3,.412,.263]])
     lump([x,.739,z],[w,.185,d],mul(sack,rnd(.85,1.1)),CLOTH,8,4,.083);
-  lump([0,.874,0],[.361,.074,.461],villageSnow(),PLASTER,8,2,.16);
+  villageTuft([0,.874,0],[.361,.074,.461],10);
 }
 // The baker's oven in the yard: a dome of clay on a stone base, its mouth stopped with a
 // board, a flue at the back.
+// Snow on the crown of a dome of radii r about p, its edge slumped lower on some sides.
+function villageDomeSnow(p,r){
+  const P=[],D=[],n=18;
+  for(let i=0;i<n;i++){
+    const a=i/n*TAU,edge=.42+.55*farNoise(cos(a)*1.3+4,sin(a)*1.3+p[1]);
+    P.push([]);D.push([]);
+    for(const [q,t] of [[.02,-.06],[0,.035],[.07,.085],[.3,.1],[.65,.095],[1,.085]]){
+      const b=mix(edge,1.46,q);
+      P[i].push([p[0]+(r[0]+t)*cos(b)*cos(a),p[1]+(r[1]+t)*sin(b),p[2]+(r[2]+t)*cos(b)*sin(a)]);D[i].push(t);
+    }
+  }
+  villageSheet(P,D,{round:true});
+  const c=P.map(q=>q[5]);
+  for(let i=0;i<n;i++)for(const q of [[p[0],c[0][1]+.004,p[2]],c[(i+1)%n],c[i]])V(q,Y,q[0]*.1,q[2]*.3,villageDeep,CLOTH);
+}
 function villageOven(lod){
   const stone=villageColours.stone(),clay=tint(0x6a5446),dark=tint(0x1c1816);
   block([0,.316,0],[1.9,0,0],[0,.768,0],[0,0,1.9],stone,ROCK);
@@ -5387,7 +5977,8 @@ function villageOven(lod){
   villagePlate(W,mouth.map(([a,b])=>[a*.92,b-.018]),.2,.162,villageWood.dark(),WOOD);
   tube([0,1.076,-.5],[0,1.75,-.62],.11,.09,mul(stone,.9),ROCK,7,true);
   if(lod)return;
-  lump([0,1.24,0],[.7,.12,.66],villageSnow(),PLASTER,10,3,.1);
+  villageDomeSnow([0,.7,0],[.87,.63,.87]);
+  skip(22);
   block([.74,.719,.75],[.4,0,0],[0,.04,0],[0,0,.3],villageWood.dark(),WOOD);
   aside(seed,()=>{
     const brick=tint(0x734c43),iron=tint(0x28211d);
@@ -5404,7 +5995,7 @@ function villageOven(lod){
       villageBlock(W,-.3,y,.222,.042,.081,.029,iron,IRON);
     }
     tube(villageAt(W,.166,.886,.188),villageAt(W,.166,.886,.266),.018,.028,iron,IRON,7,true);
-    lathe([0,1.694,-.61],[[.093,0],[.115,.018],[.119,.083],[.075,.083]],8,brick,ROCK);
+    villageTurned([0,1.694,-.61],[[.093,0],[.115,.018],[.119,.083],[.075,.083]],8,brick,ROCK);
   });
 }
 function villageCrate(s,col=villageWood.pine()){
@@ -5436,7 +6027,7 @@ function villageHarrow(){
   for(const z of [-.6,-.2,.2,.6])block([0,.12,z],[1.5,0,0],[0,.08,0],[0,0,.08],wood,WOOD);
   for(const x of [-.6,0,.6])block([x,.2,0],[.08,0,0],[0,.08,0],[0,0,1.4],wood,WOOD);
   for(const z of [-.6,-.2,.2,.6])for(const x of [-.5,-.17,.17,.5])tube([x,.12,z],[x+.02,-.04,z+.03],.012,.004,iron,IRON,3);
-  lump([0,.25,0],[.6,.03,.6],villageSnow(),PLASTER,8,2,.3);
+  villageTuft([0,.25,0],[.6,.03,.6],10);
 }
 function villageGrindstone(){
   const wood=villageWood.oak(),stone=tint(0x8a8274);
@@ -5483,12 +6074,12 @@ function villageSkeps(lod){
   for(const x of [-.45,.05,.5]){
     lathe([x,.48,0],[[.2,0],[.21,.12],[.18,.26],[.1,.36],[0,.39]],10,mul(straw,rnd(.85,1.1)),CLOTH);
     if(!lod)villagePlate({o:[x,0,.19],u:X,n:Z},[[-.035,.48],[.035,.48],[.035,.52],[-.035,.52]],.02,0,tint(0x141210),IRON);
-    lump([x,.86,0],[.14,.03,.14],villageSnow(),PLASTER,6,2,.2);
+    villageTuft([x,.86,0],[.14,.03,.14],8);
   }
 }
 function villageBirdbath(){
   const stone=tint(0x8a857a);
-  lathe([0,0,0],[[.2,0],[.16,.08],[.08,.12],[.07,.7],[.12,.74],[.34,.82],[.36,.86],[0,.84]],10,stone,ROCK);
+  villageTurned([0,0,0],[[.2,0],[.16,.08],[.08,.12],[.07,.7],[.12,.74],[.34,.82],[.36,.86],[0,.84]],10,stone,ROCK);
   villageDisc([0,.85,0],.31,10,tint(0x9aa6ac),ICE);
 }
 function villageRoses(w,h,lod){
@@ -5504,8 +6095,9 @@ function villageMountingBlock(){
   const stone=villageColours.stone();
   block([0,.2,0],[.9,0,0],[0,.4,0],[0,0,.75],stone,ROCK);
   block([0,.6,-.19],[.9,0,0],[0,.4,0],[0,0,.37],mul(stone,.95),ROCK);
-  lump([0,.81,-.19],[.35,.03,.15],villageSnow(),PLASTER,6,2,.2);
-  lump([0,.41,.19],[.35,.03,.15],villageSnow(),PLASTER,6,2,.2);
+  villageSnowOn([-.45,.8,-.005],[.45,.8,-.005],[.45,.8,-.375],[-.45,.8,-.375],.07,{step:.24,lip:.02});
+  villageSnowOn([-.45,.4,.375],[.45,.4,.375],[.45,.4,0],[-.45,.4,0],.08,{step:.24,lip:.02,seat:true});
+  skip(16);
 }
 function villageHitchRail(L){
   const wood=villageWood.oak();
@@ -5708,12 +6300,48 @@ function villageShape(field){
   field.paint(gx,gz,6.5,'snow',.45);
   villageChapelShape(field);
   villageYardShape(field);
+  villageSnowfall();
+}
+// The village lies in a pocket of the hills where the snow has gathered: over the green, the
+// plots and the churchyard, thinning out into the frost of the open country. What tracks the
+// people left are still trodden through it.
+const villageTracks=[
+  [[73.4,-82.6],[76.2,-84.4],[79,-85.6]],[[80.9,-87],[83.2,-89.6],[85.4,-92.6]],[[79.4,-77.6],[79.6,-79.2]],
+  [[77.4,-93.8],[78.5,-91.4],[79.9,-87.7]],[[81.3,-86.9],[82.3,-87.6]],[[83.6,-80],[87.6,-83.6]]
+];
+const villageYardTracks={
+  cottage:[[-1.4,-3.4],[-3,-4.6],[-3.2,-6.6]],baker:[[-4.9,3.4],[-5.1,-2.6],[-2,-3.9]],carter:[[-4,2.6],[-4.1,-3.2],[.2,-4.2]],
+  hall:[[5.6,3.4],[5.7,-3.4],[1.4,-4.6]],weaver:[[4.6,3],[4.9,-3.6],[.2,-3.7]],widow:[[-4.2,2.8],[-4.4,-3.4],[-1.4,-4.2]]
+};
+function villageSnowfall(){
+  const C=far.cover;
+  farAround(80,-87,47,(k,x,z,d)=>{
+    const lie=farFbm(x*.17+9,z*.17-4,3),fall=(1-smooth(22,47,d+10*lie))*(.6+.62*lie);
+    C[k*4]=max(C[k*4],floor(255*clamp(fall)));
+  });
+  // It lies along both sides of the way in, out as far as the bend.
+  farAlong(farTracks.village.slice(15),7,(k,x,z,d)=>{
+    const lie=farFbm(x*.21+2,z*.21+5,3),fall=smooth(.7,2.2,d+1.4*(lie-.4))*(1-smooth(4,7,d+2*lie))*(.45+.9*lie)*smooth(44,52,x);
+    C[k*4]=max(C[k*4],floor(255*clamp(fall)));
+  });
+  const tread=(points,width,much)=>farAlong(points,width,(k,x,z,d)=>{
+    const w=(1-smooth(width*.35,width,d))*much*(.65+.6*farNoise(x*1.3,z*1.3));
+    C[k*4]=floor(C[k*4]*(1-min(.9,w)));C[k*4+3]=max(C[k*4+3],floor(150*min(1,w)));
+  });
+  for(const points of villageTracks)tread(points,.95,.85);
+  for(const o of villageHouses){
+    const f=villageFrame(o.x,o.z,0,o.turn),flat=q=>{const p=f.p(q[0],0,q[1]);return [p[0],p[2]]};
+    if(villageYardTracks[o.name])tread(villageYardTracks[o.name].map(flat),.85,.75);
+    const at=villageDesigns[o.name].openings.find(p=>p[5]==='door')[1];
+    tread([[at,o.d/2+.2],[at,o.d/2+2.6]].map(flat),1.2,.9);
+  }
 }
 function villageBuild(){
   villageChapelBuild();
   villageGreenBuild();
   villageLanesBuild();
   villageDoorPaths();
+  villageCartTrack();
   villageFingerpost(58,-75.6);
   villageYardWalls();
   villageLychGateBuild();
