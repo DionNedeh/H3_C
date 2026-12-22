@@ -1722,7 +1722,7 @@ function roadsideDrifts(clear,reserve){
 // What years of carts have left on the roads: two ruts between crusts of frozen mud, ice
 // standing in them, and here and there a puddle frozen right across.
 function trackWear(){
-  const mud=tint(0x39312a),ice=tint(0x2c343d),rime=tint(0x6f7986);
+  const mud=tint(0x39312a),ice=tint(0x2c343d),murk=tint(0x20272e),rime=tint(0x6f7986);
   for(const [name,path] of Object.entries(farTracks)){
     if(name==='ravine')continue;
     const lengths=[0];
@@ -1735,10 +1735,15 @@ function trackWear(){
       const u=norm(lerp(way(k-1),way(k),f)),x=mix(path[k-1][0],path[k][0],f)-u[2]*w,z=mix(path[k-1][1],path[k][1],f)+u[0]*w;
       return [x,farGround(x,z)+h,z];
     };
-    const sheet=(rows,n,col,mat)=>{
+    // The ice is pale with rime only along its edge. Over deeper water it is dark and dirty,
+    // which the charred surface gives: less frost settles on it and it still catches the moon.
+    const sheet=(rows,n,col,mat,deep)=>{
       for(let i=1;i<rows.length;i++)for(let j=1;j<rows[0].length;j++){
         const a=rows[i-1][j-1],b=rows[i-1][j],c=rows[i][j],d=rows[i][j-1];
-        for(const q of [a,b,c,a,c,d])V(q,typeof n==='function'?n(j-(q===a||q===d?1:0)):n,q[0],q[2],col,mat);
+        for(const q of [a,b,c,a,c,d]){
+          const under=deep&&j===2,k=under?.11:1;
+          V(q,typeof n==='function'?n(j-(q===a||q===d?1:0)):n,q[0]*k,q[2]*k,under?deep:col,under?CHAR:mat);
+        }
       }
     };
     const kept=s=>s<total-1&&farOpen(...[0,2].map(i=>on(s,0,0)[i]))<.7;
@@ -1762,9 +1767,10 @@ function trackWear(){
             const m=min(rnd(.5,2.4),s+l-p),r=rnd(.05,.085),k=max(6,Math.ceil(m/.2)),rows=[];
             for(let i=0;i<=k;i++){
               const t=i/k,q=p+m*t,w=r*max(.05,sqrt(1-(2*t-1)**4)),e=(farNoise(q*2.1,phase)-.5)*.05;
-              rows.push([on(q,gauge+e-w*(.75+.5*farNoise(q*2.6+9,phase)),.007),on(q,gauge+e+w*(.75+.5*farNoise(q*2.6,phase+4)),.007)]);
+              const l=w*(.6+.8*farNoise(q*3.7+9,phase)),g=w*(.6+.8*farNoise(q*3.7,phase+4));
+              rows.push([-l,-l*.8,g*.8,g].map((x,j)=>on(q,gauge+e+x,j%3?.009:.006)));
             }
-            sheet(rows,Y,mul(ice,rnd(.7,1.1)),ICE);
+            sheet(rows,Y,mul(ice,rnd(.7,1.1)),ICE,mul(murk,rnd(.7,1.2)));
             p+=m+rnd(.25,1.6);
           }
         }
@@ -1774,13 +1780,16 @@ function trackWear(){
     for(let s=rnd(6,11);s<total-4;s+=rnd(9,19)){
       const a0=on(s-.7,0,0)[1],a1=on(s+.7,0,0)[1];
       if(!kept(s)||abs(a0-a1)>.09)continue;
-      const long=rnd(.45,.95),wide=rnd(.24,.42),off=rnd(-.3,.3),wave=rnd(0,TAU),count=19;
-      const rim=(j,f,h)=>{const a=j*TAU/count,r=f*(1+.2*sin(a*2+wave)+.11*sin(a*3-wave*2)+.04*sin(a*7+wave));return on(s+cos(a)*long*r,off+sin(a)*wide*r,h)};
-      const heart=on(s,off,.012),mid=mul(ice,rnd(.6,.9));
+      const long=rnd(.45,.95),wide=rnd(.24,.42),off=rnd(-.3,.3),wave=rnd(0,TAU),count=27;
+      const rim=(j,f,h)=>{const a=j*TAU/count,r=f*(1+.2*sin(a*2+wave)+.11*sin(a*3-wave*2)+.05*sin(a*7+wave)+.025*sin(a*12-wave));return on(s+cos(a)*long*r,off+sin(a)*wide*r,h)};
+      const heart=on(s,off,.02),deep=mul(murk,rnd(.7,1.1)),shore=[];
+      for(let j=0;j<count;j++)shore.push(rnd(.81,.88));
       for(let j=0;j<count;j++){
-        for(const q of [heart,rim(j+1,.9,.012),rim(j,.9,.012)])V(q,Y,q[0],q[2],mid,ICE);
+        const k=(j+1)%count,a=rim(j,.42,.018),b=rim(j+1,.42,.018),c=rim(j+1,shore[k],.014),d=rim(j,shore[j],.014),e=rim(j+1,.9,.012),f=rim(j,.9,.012);
+        for(const q of [heart,b,a,a,b,c,a,c,d])V(q,Y,q[0]*.11,q[2]*.11,deep,CHAR);
+        for(const q of [d,c,e,d,e,f])V(q,Y,q[0],q[2],ice,ICE);
         const n=norm(add(Y,mul(norm(sub(rim(j+.5,1,0),heart)),.3)));
-        face(rim(j,.9,.012),rim(j+1,.9,.012),rim(j+1,1.06,-.004),rim(j,1.06,-.004),n,rime,PLASTER,.1,.08,j*.1,0);
+        face(f,e,rim(j+1,1.02,-.006),rim(j,1.02,-.006),n,rime,PLASTER,.1,.08,j*.1,0);
       }
     }
   }
