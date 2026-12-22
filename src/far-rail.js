@@ -262,6 +262,25 @@ const farRail=(()=>{
       last=p;
     }
   }
+  // A pipe along the points, r thick, whose lengths share their joints so that a bend shows no
+  // seam. It draws no numbers. side is any direction square to every length.
+  function pipe(pts,r,side,col,m=IRON,K=9){
+    let last=null,run=0;
+    pts.forEach((p,i)=>{
+      const d=norm(sub(pts[min(i+1,pts.length-1)],pts[max(i-1,0)])),y=cross(side,d),ring=[];
+      for(let k=0;k<=K;k++){const a=k/K*TAU,n=add(mul(side,cos(a)),mul(y,sin(a)));ring.push([at(p,n,r),n])}
+      if(last){
+        const l=hypot(...sub(p,pts[i-1]));
+        for(let k=0;k<K;k++){
+          const q=[[last[k],0,k],[ring[k],l,k],[ring[k+1],l,k+1],[last[k],0,k],[ring[k+1],l,k+1],[last[k+1],0,k+1]];
+          const [a,b,c]=q.map(o=>o[0][0]),turned=dot(cross(sub(b,a),sub(c,a)),last[k][1])<0;
+          for(const j of turned?[0,2,1,3,5,4]:[0,1,2,3,4,5]){const [[o,n],u,v]=q[j];V(o,n,run+u,v/K*r*TAU,col,m)}
+        }
+        run+=l;
+      }
+      last=ring;
+    });
+  }
   // Timber and slate lie with the grain along their longest side. The shared box always runs
   // it along x, which cut every upright across the grain and showed only sawn ends on the
   // boards of a gable. Both draw the same two numbers.
@@ -273,9 +292,28 @@ const farRail=(()=>{
     };
     if(m===PAINT)flaked(make);else make();
   }
+  // A block bedded in something, without the underside nobody can see. u is its length and v
+  // points up. It draws the same two numbers as block.
+  function bedded(p,u,v,w,col,m=WOOD,ends=true){
+    const a=mul(u,.5),b=mul(v,.5),c=mul(w,.5),s=rnd(0,8),t=rnd(0,8);
+    const q=(i,j,k)=>add(p,add(mul(a,i),add(mul(b,j),mul(c,k)))),l=hypot(...u),h=hypot(...v),d=hypot(...w);
+    const out=(n,to)=>norm(dot(n,to)<0?mul(n,-1):n);
+    face(q(-1,1,-1),q(1,1,-1),q(1,1,1),q(-1,1,1),out(cross(u,w),v),col,m,l,d,s,t+3);
+    for(const k of [-1,1])face(q(-1,-1,k),q(1,-1,k),q(1,1,k),q(-1,1,k),out(cross(u,v),mul(w,k)),col,m,l,h,s+(k<0?1:0),t);
+    if(ends)for(const i of [-1,1])face(q(i,-1,-1),q(i,1,-1),q(i,1,1),q(i,-1,1),out(cross(v,w),mul(u,i)),mul(col,.83),m===WOOD?END_GRAIN:m,h,d,(s-4)*.035-h/2,(t-4)*.035-d/2);
+  }
+  // The head of a spike or a bolt, r across, standing l out along n: four faces to a point.
+  function stud(p,n,r,l,col){
+    const x=norm(cross(n,abs(n[1])<.9?Y:X)),y=cross(n,x),tip=at(p,n,l),q=k=>at(at(p,x,r*(k%3?1:-1)),y,r*(k<2?-1:1));
+    for(let k=0;k<4;k++){
+      const a=q(k),b=q((k+1)%4),m=norm(at(sub(lerp(a,b,.5),p),n,r));
+      V(tip,m,0,0,col,IRON);
+      for(const o of dot(cross(sub(a,tip),sub(b,tip)),m)<0?[b,a]:[a,b])V(o,m,r,r,col,IRON);
+    }
+  }
   // Old paint: chalky, streaked and flaking, where bare timber shows its grain. The flakes
   // are drawn out along the length of a board and kept small across it.
-  const PAINT=PLASTER,SNOW=T(0xb9c2cc,.74);
+  const PAINT=PLASTER;
   function flaked(build){
     const saved=batch;
     batch={vertex:(p,n,u,v,c,m)=>saved.vertex(p,n,u*.42,v*2.3,c,m)};
@@ -287,52 +325,75 @@ const farRail=(()=>{
     const order=dot(cross(sub(p[1],p[0]),sub(p[2],p[0])),n)<0?[0,2,1,0,3,2]:[0,1,2,0,2,3];
     for(const i of order)V(p[i],n,uv[i][0],uv[i][1],c[i],m);
   }
-  // A smooth sheet over a grid of nu by nv, lying toward up: p(i, j) gives each point and
-  // col(i, j) its colour. Squares that have closed to nothing are left out.
-  function sheet(nu,nv,p,col,m=CLOTH,up=Y){
-    const at2=[],nrm=[];
-    for(let i=0;i<=nu;i++)for(let j=0;j<=nv;j++)at2.push(p(i,j));
-    const q=(i,j)=>at2[clamp(i,0,nu)*(nv+1)+clamp(j,0,nv)];
+  // ---- Snow. A smooth sheet over a grid of nu by nv, lying toward up: p(i, j) gives each point
+  // and depth(i, j) how deep it lies there, 1 for a full cover and 0 for a bare rim. On open
+  // ground (ground 1) it thins out into the earth's own colors and anywhere else into under,
+  // the frosted timber or stone it lies on. What would be bare at every corner is left out.
+  const BARE=[.07,.073,.08],SNOWY=T(0xb9c2cc,.74);
+  // ice makes it a skin of ice of that color instead.
+  function snowSheet(nu,nv,p,depth,{ground=0,under=BARE,up=Y,ice=null}={}){
+    const at2=[],deep=[],nrm=[],at3=(i,j)=>i*(nv+1)+j;
+    for(let i=0;i<=nu;i++)for(let j=0;j<=nv;j++){at2.push(p(i,j));deep.push(clamp(depth(i,j)))}
+    const q=(i,j)=>at2[at3(clamp(i,0,nu),clamp(j,0,nv))];
     for(let i=0;i<=nu;i++)for(let j=0;j<=nv;j++){
       const n=norm(cross(sub(q(i+1,j),q(i-1,j)),sub(q(i,j+1),q(i,j-1))));
       nrm.push(dot(n,up)<0?mul(n,-1):hypot(...n)<.5?up:n);
     }
-    const c=typeof col==='function'?col:()=>col;
-    for(let i=0;i<nu;i++)for(let j=0;j<nv;j++)for(const t of [[[i,j],[i+1,j],[i+1,j+1]],[[i,j],[i+1,j+1],[i,j+1]]]){
-      const [a,b,d]=t.map(([k,l])=>q(k,l)),w=cross(sub(b,a),sub(d,a));
-      if(hypot(...w)<2e-4)continue;
-      const order=dot(w,up)<0?[0,2,1]:[0,1,2];
-      for(const k of order){
-        const [e,f]=t[k],o=q(e,f);
-        V(o,nrm[e*(nv+1)+f],o[0]*.23,o[2]*.74,c(e,f),m);
+    for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){
+      const a=at3(i,j),b=at3(i+1,j),c=b+1,d=a+1;
+      for(const t of [[a,b,c],[a,c,d]]){
+        if(max(...t.map(k=>deep[k]))<.03)continue;
+        const w=cross(sub(at2[t[1]],at2[t[0]]),sub(at2[t[2]],at2[t[0]]));
+        if(hypot(...w)<2e-4)continue;
+        for(const k of dot(w,up)<0?[t[0],t[2],t[1]]:t)
+          if(ice)V(at2[k],nrm[k],at2[k][0],at2[k][2],ice,ICE);else V(at2[k],nrm[k],deep[k],ground,under,SNOW);
       }
     }
   }
-  // Snow blown against something that runs from a to b: a bank h deep at its foot, thinning
-  // out over w toward the side n points to, broken and ragged along its length and grey
-  // where it is thin.
-  const SLUSH=T(0x6d7177,.62);
-  function drift(a,b,n,w,h,level=farGround){
-    const len=hypot(b[0]-a[0],b[1]-a[1]),count=max(4,Math.ceil(len/.3)),off=rnd(0,90);
-    const rise=[1,.86,.5,.17,0];
-    sheet(count,4,(i,j)=>{
-      const l=i/count*len,end=smooth(0,1.1,l)*smooth(0,1.1,len-l);
-      const k=.3+1.1*farFbm(l*.5+off,off,3),f=end*smooth(.4,.82,k),o=j/4;
-      const reach=w*(.3+.7*k)*(.25+.75*f)*(1+.5*o*(farNoise(l*1.9,off+9)-.5)+.34*o*(farNoise(l*4.7,off+21)-.5));
+  // Runs build, which makes stones, with snow on whatever faces up where the wind has left it:
+  // the triangles that carry any turn to snow and thin out into their own color. The rest get
+  // the grain laid square on each face, where a lump would draw it out down its sides.
+  // soft(p) may give the snow's own normal, rounder than the broken stone's under it.
+  function powdered(build,soft=null){
+    const saved=batch,tri=[];
+    batch={vertex(p,n,u,v,c,m){
+      tri.push([p,n,u,v,c,m]);
+      if(tri.length<3)return;
+      const across=add(tri[0][1],add(tri[1][1],tri[2][1])).map(abs),lean=across.indexOf(max(...across));
+      const deep=tri.map(([p,n])=>smooth(.38,.8,(soft?soft(p):n)[1])*smooth(.2,.52,farFbm(p[0]*.7+p[1]*.4,p[2]*.9+3,2)));
+      const snowed=max(...deep)>.12;
+      tri.forEach(([p,n,u,v,c,m],i)=>snowed?saved.vertex(p,soft?norm(lerp(n,soft(p),.8)):n,deep[i],0,lerp(c,BARE,.35),SNOW)
+        :saved.vertex(p,n,lean?p[0]:p[2],lean===1?p[2]:p[1],c,m));
+      tri.length=0;
+    }};
+    build();batch=saved;
+  }
+  // Snow blown against something that runs from a to b, to the side n points to: deepest a
+  // little way out, then a long tail that thins to nothing over the outer third. Its edge
+  // wanders in and out by lobes and tongues, and both ends taper off along the ground.
+  function drift(a,b,n,w,h){
+    const len=hypot(b[0]-a[0],b[1]-a[1]),pitch=min(.42,w*.3),count=max(5,Math.ceil(len/pitch)),off=rnd(0,90);
+    const across=[[0,.86,1],[.17,1,1],[.4,.68,1],[.62,.3,.86],[.82,.07,.4],[1,-.03,0]];
+    const taper=min(2.2,len*.3);
+    const row=l=>{
+      const end=smooth(0,taper,min(l,len-l)),k=farFbm(l*.36+off,off,2)*1.33,lobe=farNoise(l*.95,off+9)-.5;
+      return [end*(.75+.5*farNoise(l*.7,off+30)),w*(.28+.72*sqrt(end))*(.5+.75*k+.34*lobe)];
+    };
+    snowSheet(count,across.length-1,(i,j)=>{
+      const l=i/count*len,[f,reach]=row(l),[o,rise]=across[j];
       const x=mix(a[0],b[0],i/count)+n[0]*o*reach,z=mix(a[1],b[1],i/count)+n[1]*o*reach;
-      return [x,level(x,z)-.02+(h*rise[j]*k*(.8+.4*farNoise(l*2.6,j*3.1+off))+(j<4?.022:.004))*f,z];
-    },(i,j)=>j===0?mul(SNOW,.7):j===4?SLUSH:mul(SNOW,.94+.08*farHash(i,j)));
+      return [x,farGround(x,z)+(rise>0?.012+h*rise*f*(.85+.3*farNoise(l*1.3,j*2.1+off)):-.015),z];
+    },(i,j)=>i%count?across[j][2]*min(1,.35+1.5*row(i/count*len)[0])*(across[j][2]===1?1:.55+.8*farNoise(i*pitch*1.1+off,j*1.7)):0,{ground:1});
   }
   // Snow lying along the top of something narrow: p(t, s) is its upper surface t along and s
   // to one side, w the width covered and h the depth. It comes and goes with the wind.
-  // full spreads it from edge to edge and lets it die away only at its two ends.
-  function snowcap(p,len,w,h,pitch=.42,bare=.4,full=false){
+  function snowcap(p,len,w,h,{pitch=.42,bare=.4}={}){
     const n=max(2,Math.ceil(len/pitch)),off=rnd(0,90);
-    sheet(n,3,(i,j)=>{
-      const t=i/n*len,k=full&&i%n===0?0:smooth(bare,bare+.2,farFbm(t*.8+off,off,3)+(i%n?0:-.12)),o=[-.5,-.24,.2,.5][j];
-      const q=p(t,full?o*w:k?o*w*(.55+.45*k)*(1+.24*(farNoise(t*3.1,j*5+off)-.5)):0);
-      return at(q,Y,j%3?h*k*(.7+.6*farNoise(t*2.3,j+off)):-.008);
-    },(i,j)=>full&&i%n===0?SLUSH:mul(SNOW,j%3?1:.66));
+    const lies=i=>smooth(bare,bare+.2,farFbm(i/n*len*.8+off,off,3)+(i%n?0:-.12));
+    snowSheet(n,3,(i,j)=>{
+      const t=i/n*len,k=lies(i),o=[-.5,-.24,.2,.5][j];
+      return at(p(t,o*w*(.6+.4*k)*(1+.24*(farNoise(t*3.1,j*5+off)-.5))),Y,j%3?.004+h*k*(.7+.6*farNoise(t*2.3,j+off)):-.008);
+    },(i,j)=>lies(i)*(j%3?1:.08));
   }
   // A railway wheel's tyre about an axle along Z: the tread of radius r on the rail and the
   // flange that keeps it there, on the side away from out.
@@ -499,13 +560,13 @@ const farRail=(()=>{
       // Snow the length of the coping on both sides of the sleepers, and ice below its lip.
       for(const side of [-1,1]){
         for(const [d,w,h] of [[1.1,.36,.09],[.62,.3,.05]])
-          snowcap((t,s)=>p(t-3.8,cap+.206,side*d+s),7.6,w,h,.4,side*d===1.1?.24:.36);
+          snowcap((t,s)=>p(t-3.8,cap+.206,side*d+s),7.6,w,h,{pitch:.4,bare:side*d===1.1?.24:.36});
         for(let i=0;i<22;i++){
           const s=rnd(-3.8,3.8),l=rnd(.1,.62)*(.35+farNoise(s*1.4,side*3));
           icicle(p(s,cap,side*1.27),l,rnd(.009,.026));
         }
       }
-      snowcap((t,s)=>p(.056+t,cap+1.86,s-.2),1.6,.7,.07,.3,.2);
+      snowcap((t,s)=>p(.056+t,cap+1.86,s-.2),1.6,.7,.07,{pitch:.3,bare:.2});
     });
     // The iron tub widens at the lip. Axles and flanges straddle the
     // rails and the ends of its braces are riveted into the top band.
@@ -572,9 +633,21 @@ const farRail=(()=>{
       flat(q(-1,neck,near+.022),q(1,neck,near+.022),q(1,base,.15),q(-1,base,.15),norm([0,.8,s]),mul(iron,1.15));
       flat(q(-1,neck,near),q(1,neck,near),q(1,neck,near+.022),q(-1,neck,near+.022),Y,mul(iron,1.3));
       for(const d of [-1,1])flat(q(d,neck,near),q(d,neck,near+.022),q(d,base,.15),q(d,base,near),[d,0,0],mul(iron,.7));
-      if(!y)box(x-s*.066,base+.008,z+s*.158,.032,.016,.032,mul(iron,1.3),IRON);
+      if(!y)stud([x-s*.066,base,z+s*.158],Y,.018,.018,mul(iron,1.6));
     }
-    if(key)box(x+key*.02,y+.137,z+side*.031,.2,.052,.041,mul(T(0x6a4f35),.8+.4*farHash(floor(x*90),floor(z*7))),WOOD);
+    if(key){
+      const c=[x+key*.02,y+.137,z+side*.0385],oak=mul(T(0x6a4f35),.8+.4*farHash(floor(x*90),floor(z*7)));
+      bedded(c,[.2,0,0],[0,.052,0],[0,0,.026],oak);
+    }
+  }
+  // The same chair from a few steps off: its two jaws and the end of the key.
+  function farChair(x,z,side,sole,iron){
+    for(const s of [-1,1]){
+      const p=(dx,h,d)=>[x+dx,h,z+s*d],lit=mul(iron,1.15),dim=mul(iron,.75);
+      face(p(-.07,.16,.03),p(.07,.16,.03),p(.09,sole,.19),p(-.09,sole,.19),norm([0,1.1,s]),lit,IRON,.2,.2,x,z);
+      for(const d of [-1,1])face(p(d*.07,.16,.012),p(d*.07,.16,.03),p(d*.09,sole,.19),p(d*.09,sole,.012),[d,0,0],dim,IRON,.1,.2,x,z);
+    }
+    face([x-.1,.118,z+side*.05],[x+.1,.118,z+side*.05],[x+.1,.16,z+side*.044],[x-.1,.16,z+side*.044],[0,0,side],T(0x5f4630),WOOD,.2,.05,x,z);
   }
   function trackKit(variant){
     const key=farSeed('rail/track/'+variant);
@@ -600,32 +673,35 @@ const farRail=(()=>{
         const y=sl.dy-(sl.sunk?.06:0),c=[sl.x,y-.005,sl.off];
         if(sl.broken){
           // A rotten sleeper, broken through the middle and sagging.
-          block(add(c,[0,-.02,-.68]),[0,-.04,sl.len/2-.1],[.25,0,0],[0,.13,0],sl.tone,WOOD);
-          block(add(c,[0,-.03,.68]),[0,.05,sl.len/2-.1],[.25,0,0],[0,.13,0],mul(sl.tone,.85),WOOD);
+          bedded(add(c,[0,-.02,-.68]),[0,-.04,sl.len/2-.1],[0,.13,0],[.25,0,0],sl.tone);
+          bedded(add(c,[0,-.03,.68]),[0,.05,sl.len/2-.1],[0,.13,0],[.25,0,0],mul(sl.tone,.85));
           continue;
         }
-        block(c,[sin(sl.yaw)*sl.len,0,cos(sl.yaw)*sl.len],[.25,0,-sin(sl.yaw)*.25],[0,.13,0],sl.tone,WOOD);
+        bedded(c,[sin(sl.yaw)*sl.len,0,cos(sl.yaw)*sl.len],[0,.13,0],[.25,0,-sin(sl.yaw)*.25],sl.tone,WOOD,lod<2);
         // Check splits along the grain, opening toward the ends.
         if(lod===0&&sl.split){
-          const along=dir(PI/2-sl.yaw),s=rnd()<.5?-1:1;
-          for(const [o,l] of [[rnd(-.08,-.02),rnd(.5,.8)],[rnd(.02,.08),rnd(.2,.5)]])
-            block(at([sl.x+o,y+.0585,sl.off],along,s*(sl.len/2-l/2-.006)),mul(along,l),[0,.006,0],mul(cross(Y,along),rnd(.006,.013)),mul(sl.tone,.25),WOOD);
+          const along=dir(PI/2-sl.yaw),wide=cross(Y,along),s=rnd()<.5?-1:1;
+          for(const [o,l] of [[rnd(-.08,-.02),rnd(.5,.8)],[rnd(.02,.08),rnd(.2,.5)]]){
+            const end=at([sl.x+o,y+.0632,sl.off],along,s*(sl.len/2-.006)),w=rnd(.004,.008);
+            face(at(end,wide,-w),at(end,wide,w),at(at(end,along,-s*l),wide,.001),at(at(end,along,-s*l),wide,-.001),Y,mul(sl.tone,.22),WOOD,.01,l,o,l);
+          }
         }
       }
       for(const side of [-1,1]){
         const z=side*RAIL_Z;
-        if(lod===2){box(0,.145,z,11.99,.14,.07,rail,IRON);continue}
+        if(lod===2){bedded([0,.145,z],[11.99,0,0],[0,.14,0],[0,0,.07],rail,IRON,false);continue}
+        railLength([-5.995,0,z],[5.995,0,z],rail,head);
         if(lod===1){
-          box(0,.112,z,11.99,.084,.05,rail,IRON);
-          box(0,.186,z,11.99,.061,.07,mul(head,1.2),IRON);
-          for(const sl of sleepers)if(!sl.broken&&!sl.sunk)box(sl.x+Math.tan(sl.yaw)*(z-sl.off),.082,z,.13,.09,.3,iron,IRON);
+          for(const sl of sleepers)if(!sl.broken&&!sl.sunk)farChair(sl.x+Math.tan(sl.yaw)*(z-sl.off),z,side,sl.dy+.055,iron);
           continue;
         }
-        railLength([-5.995,0,z],[5.995,0,z],rail,head);
         // Fishplates and bolts at both joints, on both sides of the web.
-        for(const end of [-1,1])for(const face2 of [-1,1]){
-          box(end*5.84,.139,z+face2*.017,.3,.05,.018,iron,IRON);
-          for(const b of [.07,.21])box(end*(6-b),.139,z+face2*.031,.026,.026,.016,mul(iron,1.3),IRON);
+        for(const end of [-1,1])for(const s of [-1,1]){
+          const l=end*5.69,r=end*5.99,a=.114,b=.164,o=z+s*.026,web=z+s*.0085;
+          face([l,a,o],[r,a,o],[r,b,o],[l,b,o],[0,0,s],iron,IRON,.3,.05);
+          face([l,b,o],[r,b,o],[r,b,web],[l,b,web],Y,mul(iron,1.3),IRON,.3,.02);
+          face([l,a,o],[l,b,o],[l,b,web],[l,a,web],[-end,0,0],iron,IRON,.05,.02);
+          for(const d of [.07,.21])stud([end*(6-d),.139,o],[0,0,s],.015,.014,mul(iron,1.5));
         }
         for(const sl of sleepers){
           if(sl.broken)continue;
@@ -635,60 +711,71 @@ const farRail=(()=>{
       }
       if(lod===0)for(const [x,z] of weeds)for(let i=0;i<6;i++){
         const a=rnd(0,TAU),l=rnd(.14,.34);
-        tube([x,0,z],[x+cos(a)*l*.4,l,z+sin(a)*l*.4],.006,.001,T(0x7d7359),GRASS,3);
+        tube([x,0,z],[x+cos(a)*l*.4,l,z+sin(a)*l*.4],.006,0,T(0x7d7359),GRASS,3);
       }
     });
-    return {kit:farKit([[build,23],[build,115],[build,Infinity]]),ballast:farKit([[()=>ballast(shape.sleepers,key),13]],{shadow:false}),sleepers:shape.sleepers};
+    return {kit:farKit([[build,12],[build,48],[build,Infinity]]),sleepers:shape.sleepers};
   }
   // The ballast underfoot: broken stone packed between the sleepers and heaped over their
-  // ends. Each stone is the worn corner that shows, three broken faces round a blunt peak,
-  // dark where it goes down among its neighbours. Fine snow has sifted in. Near by only.
-  function ballast(sleepers,key){
-    const stone=T(0x7a766e),ash=T(0x403b37),off=key%97;
+  // ends, in patches of three metres that fit the gaps from either end. Each stone is the
+  // worn corner that shows, one broad broken face and two steep ones, dark where it goes down
+  // among its neighbours. Fine snow has sifted in. Near by only, and coarser past the first
+  // few steps.
+  const PATCH=3;
+  function ballastKit(variant){
+    const stone=T(0x7a766e),ash=T(0x403b37),off=variant*23;
     const chip=(x,z,r,lift)=>{
       const a=rnd(0,TAU),out=max(0,abs(z)-1.86)*.64,u=rnd(0,9),v=rnd(0,9);
-      const snow=smooth(.46,.66,farFbm(x*.62+off,z*.9,3)+(abs(z)>1.5?.05:0));
+      // Every patch has the same snow at its ends, so that none shows where it meets the next.
+      const drifted=mix(farFbm(x*.62+off,z*.9,3),farFbm(3.3,abs(z)*1.7,2)*1.1,smooth(.5,1.4,abs(x)));
+      const snow=smooth(.46,.66,drifted+(abs(z)>1.5?.05:0));
       const base=mul(lerp(stone,ash,rnd()*rnd()),rnd(.6,1.45)),high=r*rnd(.45,.95);
-      const top=[x+r*rnd(-.4,.4),lift-out+high*.6,z+r*rnd(-.4,.4)],ring=[];
+      const tip=rnd(0,TAU),far=r*rnd(.2,.75),top=[x+far*cos(tip),lift-out+high*.52,z+far*sin(tip)],ring=[];
       for(let i=0;i<3;i++){
         const f=a+(i+rnd(-.28,.28))*TAU/3,w=r*rnd(.95,1.45);
         ring.push([x+w*cos(f),lift-out-high*rnd(.35,.6),z+w*sin(f)]);
       }
       for(let i=0;i<3;i++){
         const q=ring[i],p=ring[(i+1)%3],n=norm(cross(sub(p,top),sub(q,top)));
-        const c=lerp(mul(base,rnd(.8,1.2)),SNOW,snow*smooth(.4,.8,n[1])*.85);
+        const c=lerp(mul(base,rnd(.8,1.2)),SNOWY,snow*smooth(.4,.8,n[1])*.85);
         for(const [o,k] of [[top,1],[p,.36],[q,.36]])V(o,n,u+(o[0]-x)*1.5,v+(o[2]-z)*1.5,mul(c,k),ROCK);
       }
     };
-    const patch=(x0,x1,z0,z1,pitch,lift)=>{
-      const nx=max(1,Math.round((x1-x0)/pitch)),nz=max(1,Math.round((z1-z0)/pitch));
-      for(let i=0;i<nx;i++)for(let j=0;j<nz;j++)
-        chip(mix(x0,x1,(i+.5+rnd(-.3,.3))/nx),mix(z0,z1,(j+.5+rnd(-.3,.3))/nz),pitch*rnd(.6,.85),lift+rnd(-.012,.016));
-    };
-    for(let i=1;i<sleepers.length;i++){
-      const a=sleepers[i-1].x+.12,b=sleepers[i].x-.12;
-      if(b-a>.25)patch(a,b,-1.36,1.36,.12,.02);
-    }
-    for(const s of [-1,1]){
-      patch(-6,6,min(s*1.36,s*1.86),max(s*1.36,s*1.86),.133,.024);
-      patch(-6,6,min(s*1.86,s*2.36),max(s*1.86,s*2.36),.166,.018);
-    }
-    // Loose stones, thrown up on the sleepers and rolled down the shoulder.
-    for(let i=0;i<40;i++){
-      const z=i<14?rnd(-1.2,1.2):(rnd()<.5?-1:1)*rnd(1.35,2.3),r=rnd(.026,.06);
-      lump([rnd(-5.9,5.9),.045-max(0,abs(z)-1.86)*.64,z],[r*rnd(.8,1.3),r*.7,r],vary(stone,.6,1.35),ROCK,5,2,.24);
-    }
+    const build=coarse=>aside(farSeed('rail/ballast/'+variant),()=>{
+      const wide=coarse?1.42:1;
+      const patch=(x0,x1,z0,z1,pitch,lift)=>{
+        const nx=max(1,Math.round((x1-x0)/pitch/wide)),nz=max(1,Math.round((z1-z0)/pitch/wide));
+        for(let i=0;i<nx;i++)for(let j=0;j<nz;j++)
+          chip(mix(x0,x1,(i+.5+rnd(-.3,.3))/nx),mix(z0,z1,(j+.5+rnd(-.3,.3))/nz),pitch*wide*rnd(.6,.85),lift+rnd(-.012,.016));
+      };
+      const half=PATCH/2;
+      for(let k=-3;k<3;k++)patch(max(-half,k*.6+.12),min(half,k*.6+.48),-1.36,1.36,.12,.02);
+      for(const s of [-1,1]){
+        patch(-half,half,min(s*1.36,s*1.86),max(s*1.36,s*1.86),.133,.024);
+        patch(-half,half,min(s*1.86,s*2.36),max(s*1.86,s*2.36),.166,.018);
+      }
+      // Loose stones, thrown up on the sleepers and rolled down the shoulder.
+      if(!coarse)for(let i=0;i<10;i++){
+        const z=i<4?rnd(-1.2,1.2):(rnd()<.5?-1:1)*rnd(1.35,2.3),r=rnd(.026,.06);
+        lump([rnd(-half,half),.045-max(0,abs(z)-1.86)*.64,z],[r*rnd(.8,1.3),r*.7,r],vary(stone,.6,1.35),ROCK,5,2,.24);
+      }
+    });
+    return farKit([[()=>build(false),7],[()=>build(true),15]],{shadow:false});
   }
-  // Lays track along the main line from x0 to x1, in lengths as near twelve metres as fit.
-  function lay(kits,x0,x1,zAt=lineZ){
+  // Lays track along the main line from x0 to x1, in lengths as near twelve metres as fit,
+  // and four patches of ballast to each, turned end for end as it comes.
+  function lay(kits,stones,x0,x1,zAt=lineZ){
     const count=max(1,Math.round((x1-x0)/12)),L=(x1-x0)/count;
     for(let k=0;k<count;k++){
       const xa=x0+k*L,xb=xa+L,za=zAt(xa),zb=zAt(xb),ya=bed(xa),yb=bed(xb);
-      const h=hypot(xb-xa,zb-za),l=hypot(h,yb-ya);
-      const {kit,ballast}=kits[((floor(xa*7.31+1000)%kits.length)+kits.length)%kits.length];
-      const place={y:(ya+yb)/2,turn:atan2(zb-za,xb-xa),lean:[atan2(yb-ya,h),0],scale:[l/12,1,1]};
-      farPlace(kit,(xa+xb)/2,(za+zb)/2,place);
-      farPlace(ballast,(xa+xb)/2,(za+zb)/2,place);
+      const h=hypot(xb-xa,zb-za),l=hypot(h,yb-ya),slope=atan2(yb-ya,h),turn=atan2(zb-za,xb-xa),scale=[l/12,1,1];
+      const {kit}=kits[((floor(xa*7.31+1000)%kits.length)+kits.length)%kits.length];
+      farPlace(kit,(xa+xb)/2,(za+zb)/2,{y:(ya+yb)/2,turn,lean:[slope,0],scale});
+      for(let i=0;i<12/PATCH;i++){
+        const t=(i+.5)*PATCH/12,r=farHash(floor(xa*3.7),i),back=r*2%1<.5;
+        farPlace(stones[floor(r*stones.length)],mix(xa,xb,t),mix(za,zb,t),
+          {y:mix(ya,yb,t),turn:turn+(back?PI:0),lean:[back?-slope:slope,0],scale});
+      }
     }
   }
 
@@ -713,7 +800,13 @@ const farRail=(()=>{
         const a=mid<0||!gap?z:max(z,gap),b=mid<0&&gap?min(z+w,-gap):z+w;
         if(b-a>.031&&top-y>.029)aside(seed,()=>{
           const soot=abs(mid)<R+1.4&&y<crown+1.6?.55+.45*smooth(R,R+1.4,abs(mid)):1;
-          block([deep(-.15+rnd(-.02,.02)),cess+(y+top)/2,lz+(a+b)/2],[0,0,b-a-.02],[0,top-y-.02,0],[1.3,0,0],mul(vary(stone,.6,1.15),soot),ROCK);
+          const x=deep(-.15+rnd(-.02,.02)),col=mul(vary(stone,.6,1.15),soot);
+          // Whole stones at the two ends of a course. Between them only the faces show.
+          if(a<=-half||b>=half)block([x,cess+(y+top)/2,lz+(a+b)/2],[0,0,b-a-.02],[0,top-y-.02,0],[1.3,0,0],col,ROCK);
+          else{
+            const f=x-dir*.65,p=(h,z)=>[f,cess+h,lz+z];
+            face(p(y+.01,a+.01),p(y+.01,b-.01),p(top-.01,b-.01),p(top-.01,a+.01),[-dir,0,0],col,ROCK,b-a,top-y,rnd(0,8),rnd(0,8));
+          }
         });
         if(!open)skip(4);
         z+=w;
@@ -726,7 +819,7 @@ const farRail=(()=>{
     for(let i=0;i<K;i++){
       const a=PI*i/K,b=PI*(i+1)/K,m=(a+b)/2,key=i===8;
       const point=(angle,r,d)=>[deep(d),cess+spring+sin(angle)*r,lz+cos(angle)*r];
-      const col=vary(T(0x77726a),.75,1.05),u=rnd(0,8),v=rnd(0,8);
+      const col=vary(T(0x9a958a),.8,1.08),u=rnd(0,8),v=rnd(0,8);
       const r=R+(key?.732:.565),d=key?-1.047:-.954,front=[-dir,0,0];
       const A=point(a+.003,R,d),B=point(b-.003,R,d),C=point(b-.003,r,d),D=point(a+.003,r,d);
       const radial=[0,sin(m),cos(m)];
@@ -741,8 +834,8 @@ const farRail=(()=>{
       for(const side of [-1,1]){
         const z=lz+side*(R+.278);
         box(deep(-.445),cess+spring/2,z,.89,spring,.556,mul(stone,.53),ROCK);
-        for(let k=0;k<7;k++)box(deep(-.507),cess+.22+.44*k,z,.873,.431,.56,vary(stone,.69,.98),ROCK);
-        box(deep(-.464),cess+spring-.113,z,1.089,.228,.72,mul(stone,1.1),SLATE);
+        for(let k=0;k<7;k++)box(deep(-.507),cess+.22+.44*k,z,.873,.431,.56,vary(stone,1.1,1.6),ROCK);
+        box(deep(-.464),cess+spring-.113,z,1.089,.228,.72,mul(stone,1.9),SLATE);
       }
     });
     for(let z=-7.2;z<7.2;z+=1.2)block([deep(-.25),cess+9.32,lz+z+.6],[0,0,1.18],[0,.24,0],[1.6,0,0],vary(T(0x6f6b63),.8,1.1),SLATE);
@@ -765,6 +858,14 @@ const farRail=(()=>{
     face([deep(-.3),cess+9.416,lz-7.2],[deep(-.3),cess+9.416,lz+7.2],[deep(3.6),cess+9.416,lz+7.2],[deep(3.6),cess+9.416,lz-7.2],Y,mul(stone,.6),ROCK);
     for(const side of [-1,1])block([deep(1.6),cess+4.7,lz+side*(R+.4)],[3.7,0,0],[0,9.4,0],[0,0,.7],mul(stone,.5),ROCK);
     farRoom([min(xf,deep(3.42)),cess-1,lz-R],[max(xf,deep(3.42)),cess+crown,lz+R]);
+    // Snow has blown in under the arch and lies across the rails, thinning into the dark.
+    aside(farSeed('rail/mouth'+dir),()=>{
+      const off=rnd(0,90),lift=(x,z)=>max(farGround(x,z),bed(x)+(abs(z-lz)<1.2?.05:-.3));
+      snowSheet(9,8,(i,j)=>{
+        const u=i/9,v=j/4-1,z=lz+v*(2.32+1.4*u),x=deep(mix(1.5,-3.6-1.3*farNoise(v*2+off,1),u)-.0);
+        return [x,lift(x,z)+.3*sin(PI*min(1,u*1.5+.12))*(.55+.9*farNoise(u*3+off,v*2.2))*(1-.25*v*v)-(i%9&&j%8?0:.05),z];
+      },(i,j)=>i%9&&j%8?min(1,.5+(1-i/9)*1.4)*smooth(.1,.45,farNoise(i*.6+off,j*.8)+.2):0,{ground:1});
+    });
     // Icicles from the arch and frozen seeps down the face.
     for(let i=0;i<14;i++){
       const z=rnd(-R+.3,R-.3),top=spring+sqrt(max(0,R*R-z*z));
@@ -783,10 +884,10 @@ const farRail=(()=>{
         icicle([deep(-1.02),cess+9.22,lz+z],rnd(.12,.8)*(.4+farNoise(z*.9,dir)),rnd(.012,.034));
       }
       // Snow along the parapet, blown thin in the middle.
-      sheet(30,3,(i,j)=>{
+      snowSheet(30,3,(i,j)=>{
         const z=mix(-7.15,7.15,i/30),k=.35+.9*farNoise(z*.7,dir*5);
         return [deep([-1.06,-1.0,-.45,.5][j]),cess+9.43+[-.015,.1,.17,.04][j]*k,lz+z];
-      },(i,j)=>mul(SNOW,j?1:.75));
+      },(i,j)=>j===3?0:j?1:.7);
     });
     // The slip: boulders fallen from the cutting's faces across the rails.
     const slipX=xf-dir*rnd(9,11),rocks=T(0x57534c);
@@ -796,23 +897,36 @@ const farRail=(()=>{
       let zz=lz+z;
       while(farGround(x,zz)>cess+.75)zz-=.2*Math.sign(z);
       const size=[r*rnd(.9,1.3),r*rnd(.6,.9),r*rnd(.9,1.3)],col=vary(rocks,.65,1.2);
-      aside(farSeed('rail/slip'+i+dir),()=>lump([x,farGround(x,zz)+r*.25,zz],size,col,ROCK,7,4,.2));
+      aside(farSeed('rail/slip'+i+dir),()=>{
+        const c=[x,farGround(x,zz)+r*.25,zz];
+        powdered(()=>lump(c,size,col,ROCK,r>.6?9:7,r>.6?5:4,.2),p=>norm(p.map((v,k)=>(v-c[k])/size[k]**2)));
+      });
       skip(37);
       if(r>.45)farPillar(x,zz,r*.95);
     }
     for(let i=0;i<40;i++){
       const z=rnd(-4,5),x=slipX+rnd(-4,4),r=rnd(.06,.22);
-      lump([x,farGround(x,lz+z)+r*.2,lz+z],[r,r*.6,r],vary(rocks,.6,1.2),ROCK,6,3,.2);
+      const col=vary(rocks,.6,1.2),big=r>.13;
+      aside(seed,()=>powdered(()=>lump([x,farGround(x,lz+z)+r*.2,lz+z],[r,r*.6,r],col,ROCK,big?6:5,big?3:2,.2)));
+      skip(13);
     }
     // Nobody squeezes past the slip.
     farWall(slipX,lz-6,slipX,lz+6,1.2,cess-3,cess+6);
   }
 
-  // Water frozen as it ran: a cluster of ribs, w to either side of its middle and l long, laid
-  // on the surface at(s, t) with s across from -1 to 1 and t down from 0 to 1. Each rib swells
-  // and thins on its way and stops at its own height. n points out of the surface.
+  // Water frozen as it ran: a curtain with ribs standing out of it, w to either side of its
+  // middle and l long, laid on the surface at(s, t) with s across from -1 to 1 and t down from
+  // 0 to 1. Each rib swells and thins on its way and stops at its own height. n points out of
+  // the surface.
   function icefall(w,l,surface,n){
-    const count=max(4,Math.round(w*11)),glass=T(0x6d8494,.62);
+    const count=max(4,Math.round(w*7)),glass=T(0x9fb8c6,.8),shift=rnd(0,90),rows=max(3,Math.round(l*1.1));
+    const wide=t=>.25+.6*smooth(0,.22,t)*(.75+.5*farNoise(t*l*.9,shift));
+    // It hangs in tongues, each ending at a height of its own.
+    const tongue=[0,1,2,3,4,5,6].map(i=>i%2?rnd(.72,.98):rnd(.34,.72));
+    snowSheet(6,rows,(i,j)=>{
+      const s=i/3-1,t=j/rows*tongue[i],edge=1-s*s,p=surface(s*wide(t)*(1-.25*t),t);
+      return at(p,n,edge<.01||j===rows?-.03:edge*(.03+.06*farNoise(i*1.3+shift,t*l*1.4)));
+    },()=>1,{ice:mul(glass,.5),up:n});
     for(let i=0;i<count;i++){
       const s=(i+rnd(.1,.9))/count*2-1,from=rnd(0,.12)+.16*s*s,to=mix(from,1,(1-.62*abs(s)**1.5)*rnd(.55,1));
       const steps=max(3,Math.round((to-from)*l*1.4)),r=rnd(.035,.085)*(1.25-.6*abs(s)),off=rnd(0,90),pts=[];
@@ -820,70 +934,108 @@ const farRail=(()=>{
         const t=mix(from,to,j/steps),p=surface(s+.12*(farNoise(t*l*.8,off)-.5),t);
         pts.push([at(p,n,r*.25),j===steps?.004:r*(j?.6+.8*farNoise(t*l*1.7,off+7):.5)]);
       }
-      const c=mul(glass,rnd(.6,1.25));
+      const c=mul(glass,rnd(.7,1.5));
       for(let j=0;j<steps;j++)tube(pts[j][0],pts[j+1][0],pts[j][1],pts[j+1][1],c,ICE,5);
     }
   }
 
   // ---- The cuttings by the tunnels. The rock is bedded, dipping a little to the west, and
-  // has broken away along the beds, so ledges stand out of the face with snow on their backs
-  // and icicles at their lips. Broken stone lies in the ditch below.
+  // has broken away along the beds and the joints across them, so each bed stands out of the
+  // face in blocks or is lost in it. Snow lies on the steps between, and where a bed hangs
+  // over the next one down there are icicles along it.
   function cuttings(){
-    const rock=T(0x645e56);
+    const rock=T(0x6b655d),beds=[0,.58,1.2,2.25,2.95,4.1,4.95,6.3,7.4];
     // How far out from the line the face has risen h above the cess.
     const faceAt=(x,side,h)=>{
       const level=bed(x)-.35+h,z=lineZ(x);
-      for(let d=3.8;d<15;d+=.15)if(farGround(x,z+side*d)>=level)return d;
+      let last=farGround(x,z+side*3.65);
+      for(let d=3.8;d<15;d+=.15){
+        const y=farGround(x,z+side*d);
+        if(y>=level)return d-.15*clamp((y-level)/max(.001,y-last));
+        last=y;
+      }
       return null;
     };
-    // One bed's broken edge: it stands proud in the middle and runs back into the face at
-    // both ends, so that a run of them makes an angular step and not a row of boxes.
-    const ledge=(x,side,h,len,thick)=>{
-      // Only where the face goes on up above it.
-      if(faceAt(x,side,h+1.7)===null)return;
-      const back=[],top=[],foot=[],lie=rnd(.1,.9),col=vary(rock,.6,1.2),peak=rnd(.25,.75);
-      for(let i=0;i<4;i++){
-        const t=[0,peak-.17,peak+.17,1][i],u=x+(t-.5)*len,dip=(u-x)*.11+rnd(-.04,.04);
-        const a=faceAt(u,side,h+dip),b=faceAt(u,side,max(.06,h-thick)),y=bed(u)-.35,z=lineZ(u);
-        if(a===null||b===null)return;
-        // The lowest beds keep back from the ditch, where one can walk.
-        const out=i%3?rnd(.14,.26)+min(.36,h*.1)*rnd(.6,1.3):-.06;
-        back.push([u,y+h+dip+.05,z+side*(a+.5)]);
-        top.push([u,y+h+dip,z+side*max(3.75,min(a,b+.3)-out)]);
-        foot.push([u+rnd(-.08,.08),y+h-thick*rnd(.85,1.1),z+side*max(3.72,b-out*.45)]);
+    // The surface runs up from the foot of a bed to its brow, over its worn edge, and back
+    // along the step to the foot of the next. lost is how far behind the face a missing bed is.
+    const lost=-.32;
+    const crag=(x0,x1,side)=>{
+      const id=x0*.73+side*31,cols=[];
+      for(let x=x0,i=0;x<x1;i++){
+        const fade=min(1,(x-x0)/2.5,(x1-x)/2.5),near=side<0&&POLES.some(p=>abs(p-x)<1.1);
+        const y=beds.map((h,k)=>h+(k?.05*(x-(x0+x1)/2)+rnd(-.11,.11):0)),rows=[],step=i%3===2?rnd(-.3,.24):0;
+        for(let k=0;k<beds.length-1;k++){
+          const foot=faceAt(x,side,max(.03,y[k])),top=faceAt(x,side,max(.1,y[k+1])),wide=y[k+1]-y[k];
+          let o=(farFbm(x*.19+id,k*.52+id*1.7,2)-.3)*2.6*fade+rnd(-.17,.17)+step*rnd(.4,1.3);
+          if(near||rnd()<.1||foot===null||top===null||y[k]<-.1||faceAt(x,side,y[k+1]+.7)===null)o=lost;
+          // The lowest beds keep back from the ditch, where one can walk.
+          o=clamp(o,lost,k<2?.3:.72);
+          const a=foot??15,b=top??15,keep=(d,h)=>h<2.4?max(3.78,d):d;
+          rows.push({o,foot:[y[k]+.01,keep(a-(o>0?o*.5:o),y[k])],
+            brow:[y[k+1]-.2*wide,keep(b-o-.02,y[k+1])],crest:[y[k+1],keep(b-o+.11,y[k+1])]});
+        }
+        cols.push({x,rows,snow:beds.map((_,k)=>smooth(.24,.5,farFbm(x*.45+id,k*2.3,2)))});
+        // Some of the joints are clean breaks, square across the face.
+        x+=i%3===1?.09:rnd(.6,1.6);
       }
-      const plate=(a,b,c,d,out,cols)=>{
-        let n=norm(cross(sub(c,a),sub(d,b)));
-        if(dot(n,out)<0)n=mul(n,-1);
-        const uv=p=>abs(n[1])>.7?[p[0],p[2]]:abs(n[0])>.7?[p[2],p[1]]:[p[0],p[1]];
-        toned([a,b,c,d],n,cols,ROCK,[a,b,c,d].map(uv));
+      const base=x=>[bed(x)-.35,lineZ(x)],tone=beds.map((_,k)=>.68+.6*farHash(k*7+floor(id),k));
+      const quad=(p,cs,lie,lift)=>{
+        for(const t of [[0,1,2],[0,2,3]]){
+          const [a,b,c]=t.map(k=>p[k]);
+          let n=mul(cross(sub(b,a),sub(c,a)),-side);
+          if(hypot(...n)<2e-4)continue;
+          n=norm(n);
+          const order=side<0?t:[t[0],t[2],t[1]],snowed=lie&&n[1]>.45;
+          for(const k of order)
+            if(snowed)V(p[k],norm(add(n,[0,.6,0])),lie[k]*smooth(.45,.8,n[1]),0,lerp(cs[k],BARE,.35),SNOW);
+            else V(p[k],n,abs(n[0])>.7?p[k][2]:p[k][0],abs(n[1])>.7?p[k][2]:p[k][1]+lift,cs[k],ROCK);
+        }
       };
-      const lit=mul(col,1.2),dark=mul(col,.4),snow=lerp(col,SNOW,lie);
-      for(let i=0;i<3;i++){
-        const j=i+1,k=rnd(.8,1.2);
-        plate(top[i],top[j],foot[j],foot[i],[0,0,-side],[mul(lit,k),mul(lit,k),mul(dark,k),mul(dark,k)]);
-        plate(top[i],top[j],back[j],back[i],Y,[mul(snow,.8),mul(snow,.8),snow,snow]);
-        const under=k=>[foot[k][0],foot[k][1]+.02,foot[k][2]+side*.5];
-        plate(foot[i],foot[j],under(j),under(i),[0,-1,0],[dark,dark,mul(dark,.4),mul(dark,.4)]);
-      }
-      if(rnd()<.4){
-        const from=rnd(.2,.4),count=floor(rnd(4,9));
-        for(let k=0;k<count;k++){
-          const t=(from+k*.06*(1+rnd(-.2,.2))/len*1.6)*3,i=min(2,floor(t)),p=lerp(top[i],top[i+1],min(1,t-i));
-          icicle(add(p,[0,-.02,-side*.012]),rnd(.12,.75)*(.4+.6*sin(PI*k/count)),rnd(.012,.03));
+      for(let i=1;i<cols.length;i++){
+        const A=cols[i-1],B=cols[i],[ya,za]=base(A.x),[yb,zb]=base(B.x);
+        const p=(q,y,z,x)=>[x,y+q[0],z+side*q[1]],shown=k=>max(A.rows[k].o,B.rows[k].o)>-.05;
+        for(let k=0;k<beds.length;k++){
+          const under=k&&shown(k-1),here=k<beds.length-1&&shown(k),col=mul(rock,tone[k]*rnd(.82,1.2)),lift=k*1.7+i*.37;
+          // The step, or the underside of a bed that hangs over it.
+          if(k&&(under||here)){
+            const back=k<beds.length-1?c=>c.rows[k].foot:c=>[c.rows[k-1].crest[0]+.05,c.rows[k-1].crest[1]+1];
+            const a=p(A.rows[k-1].crest,ya,za,A.x),b=p(B.rows[k-1].crest,yb,zb,B.x),c=p(back(B),yb,zb,B.x),d=p(back(A),ya,za,A.x);
+            const hangs=(back(A)[1]+back(B)[1]<A.rows[k-1].crest[1]+B.rows[k-1].crest[1]);
+            const lit=mul(rock,tone[k-1]*1.1),dark=mul(col,hangs?.3:.7);
+            quad([a,b,c,d],[lit,lit,dark,dark],[.3*A.snow[k],.3*B.snow[k],B.snow[k],A.snow[k]],lift);
+            if(here&&hangs&&B.x-A.x>.5&&rnd()<.55)for(let j=0,count=floor(rnd(3,8));j<count;j++)
+              icicle(add(lerp(d,c,(j+rnd(.2,.8))/count),[0,.02,side*.01]),rnd(.12,.8)*(.4+.6*sin(PI*(j+.5)/count)),rnd(.012,.032));
+          }
+          if(!here)continue;
+          const a=A.rows[k],b=B.rows[k],foot=mul(col,.42),brow=mul(col,1.1),edge=mul(col,1.4);
+          quad([p(a.foot,ya,za,A.x),p(b.foot,yb,zb,B.x),p(b.brow,yb,zb,B.x),p(a.brow,ya,za,A.x)],[foot,foot,brow,brow],null,lift);
+          quad([p(a.brow,ya,za,A.x),p(b.brow,yb,zb,B.x),p(b.crest,yb,zb,B.x),p(a.crest,ya,za,A.x)],[brow,brow,edge,edge],null,lift);
         }
       }
     };
-    for(const [x0,x1] of [[-181,-139],[147,180]])for(const side of [-1,1]){
-      for(const [h,thick] of [[.75,.6],[1.6,.7],[2.6,.85],[3.7,.8],[4.9,1],[6.2,1],[7.6,1.1]])for(let x=x0+rnd(0,1.5);x<x1;){
-        const len=rnd(1,2.9);
-        if(farFbm(x*.12+h*.5,side*4+h*.4,3)>.41)ledge(x+len/2,side,h+rnd(-.18,.18),len,thick*rnd(.75,1.15));
-        x+=len*rnd(.72,.95);
+    for(const [x0,x1] of [[-183.6,-139],[147,182]])for(const side of [-1,1]){
+      crag(x0,x1,side);
+      // Broken stone in the ditch below, the larger pieces under the breaks.
+      for(let x=x0;x<x1;x+=rnd(.45,1.7)){
+        const r=rnd(.07,.27)*rnd(.6,1.2),z=lineZ(x)+side*rnd(3.2,4.1),big=r>.14;
+        powdered(()=>lump([x,farGround(x,z)+r*.25,z],[r*rnd(.8,1.4),r*rnd(.5,.8),r],vary(rock,.55,1.25),ROCK,big?6:5,big?3:2,.24));
       }
-      for(let x=x0;x<x1;x+=rnd(.35,1.1)){
-        const r=rnd(.07,.25)*rnd(.6,1.2),z=lineZ(x)+side*rnd(3.2,4.1);
-        lump([x,farGround(x,z)+r*.25,z],[r*rnd(.8,1.4),r*rnd(.5,.8),r],vary(rock,.55,1.25),ROCK,6,3,.24);
-      }
+    }
+    // Snow blown down the cuttings fills the ditches and has banked against the foot of the
+    // rock, h deep at the mouth end a and gone at b. It lies at its own slope from the wall to
+    // the ballast, and wherever the ground comes up through it, it thins out.
+    const across=[4.7,4.25,4,3.75,3.45,3.1,2.75,2.4,2.1];
+    for(const [a,b,side,h] of [[-184.2,-168,1,1.05],[-184.2,-171,-1,.9],[-165,-154,1,.55],[182.9,170,1,.95],[182.9,167,-1,1.1],[166,155,-1,.55]]){
+      const count=Math.ceil(abs(b-a)/.5),off=rnd(0,90),mouth=h>.8;
+      const above=(i,j)=>{
+        const f=i/count,x=mix(a,b,f),d=across[j],ditch=farGround(x,lineZ(x)+side*3.3),g=farGround(x,lineZ(x)+side*d);
+        const full=h*(1-smooth(.35,1,f))*(mouth?1:smooth(0,.4,f))*(.62+.75*farFbm(x*.33+off,off,2));
+        return ditch+full*smooth(2,4.1,d)*(.8+.4*farNoise(x*.9+off,d*1.3))+.1*(farNoise(x*1.9,d*2+off)-.5)-g;
+      };
+      snowSheet(count,across.length-1,(i,j)=>{
+        const x=mix(a,b,i/count),z=lineZ(x)+side*across[j];
+        return [x,farGround(x,z)+(j%8?max(-.02,above(i,j)):-.02),z];
+      },(i,j)=>j%8&&(i||mouth)&&i<count?smooth(-.02,.2,above(i,j)):0,{ground:1});
     }
     // Falls of ice where springs come out between the beds.
     for(const [x,side,h,w] of [[-172,1,5.6,1.1],[-166.5,-1,4.7,.8],[-157,1,3.4,.7],[-153,-1,3.1,1],[162,-1,4.6,1],[168.5,1,5.4,1.2],[176,-1,5.8,.9]]){
@@ -987,7 +1139,7 @@ const farRail=(()=>{
       }
       for(const [a,b] of posts)for(const f of [.15,.5,.85]){
         const q=lerp(a,b,f);
-        tube(at(q,X,.143),at(q,X,.208),.045,.036,iron,IRON,6,true);
+        skip(2);stud(at(q,X,.149),X,.043,.055,iron);
       }
       // Ice that dripped from the deck and froze on the cap.
       for(let i=0;i<5;i++)icicle([bx+rnd(-.1,.1),capY+.006,lz+rnd(-1.6,1.6)],rnd(.1,.5),rnd(.01,.025));
@@ -1002,7 +1154,7 @@ const farRail=(()=>{
             const foot=[bx+.169*e,capY-depth,lz+s*.75];
             const top=deck(bx+e*depth*1.1,-.563,s*.818);
             beam(foot,top,.151,.202,vary(wood,1,1.25),WOOD);
-            tube(at(foot,X,-e*.045),at(foot,X,e*.101),.052,.04,iron,IRON,5,true);
+            stud(at(foot,X,e*.075),[e,0,0],.046,.04,iron);
           }
         }
       });
@@ -1081,14 +1233,14 @@ const farRail=(()=>{
         // fixing the guard timbers, below the handrail and its cap.
         aside(farSeed('rail/shoes'+j),()=>{
           box(...deck(x,.053,2.28),.125,.117,.121,iron,IRON);
-          for(const z of [-1.28,1.28])tube(deck(x,.146,z),deck(x,.168,z),.033,.028,iron,IRON,5,true);
+          for(const z of [-1.28,1.28])stud(deck(x,.148,z),Y,.03,.024,iron);
         });
         box(...deck(x,1.16,2.28),.125,.061,.126,iron,IRON);
         if(j%3===0)lathe(deck(x,1.19,2.28),[[.086,0],[.066,.061],[.076,.09],[0,.238]],6,iron);
         if(previous!==null){
           const a=j%2?previous:x,b=j%2?x:previous;
           beam(deck(a,.121,2.337),deck(b,.562,2.337),.064,.038,vary(wood,.84,1.12));
-          if(j%4!==1){const from=previous+.07;snowcap((t,s)=>deck(from+t,1.14,2.3+s),1.54,.062,.034,.38,.34)}
+          if(j%4!==1){const from=previous+.07;snowcap((t,s)=>deck(from+t,1.14,2.3+s),1.54,.062,.034,{pitch:.5,bare:.34})}
         }
         previous=x;
       }
@@ -1096,17 +1248,17 @@ const farRail=(()=>{
     aside(farSeed('rail/deck snow'),()=>{
       const long=x1-x0-.4,on=(y,z)=>(t,s)=>deck(x0+.2+t,y,z+s);
       for(const z of [-1.28,1.28])snowcap(on(.149,z),long,.17,.045);
-      snowcap(on(.05,2.02),long,.36,.05,.45,.43);
-      snowcap(on(.05,1.66),long,.2,.022,.45,.5);
-      // Between the ties the wind goes through, so it lies on each of them by itself, and
-      // less where feet and wheels have gone.
-      for(let x=x0+.2,i=0;x<x1;x+=.42,i++){
-        if(i===31)continue;
-        for(const [a,b] of [[-1.18,-.86],[-.66,-.16],[.16,.66],[.86,1.18],[-1.5,-1.37]]){
-          if(farFbm(x*.31,a*.8+7,3)+rnd(-.1,.1)<.44)continue;
-          const from=mix(a,b,rnd(0,.25)),to=mix(a,b,rnd(.75,1));
-          snowcap((t,s)=>deck(x+s,0,from+t),to-from,.196,rnd(.008,.02),.15,.24,true);
-        }
+      snowcap(on(.05,2.02),long,.38,.05,{pitch:.5,bare:.41});
+      snowcap(on(.05,1.66),long,.22,.022,{pitch:.5,bare:.48});
+      // Between the ties the wind goes through, so it lies on each of them by itself: a thin
+      // dusting that comes and goes along the deck, worn away beside the rails and trodden off
+      // between them where one steps on and off at the abutments.
+      const trodden=(x,z)=>max(smooth(.25,.8,abs(z)),smooth(.4,1.6,min(abs(x-TA),abs(x-TB))));
+      const lies=(x,z,tie)=>trodden(x,z)*(.8*smooth(.36,.66,farFbm(x*.31+3,z*.95+7,3)+.34*(farHash(tie,5)-.5))+.7*(farNoise(x*2.3,z*2.9+tie*3)-.5))*smooth(.1,.3,abs(abs(z)-RAIL_Z));
+      for(let x=x0+.2,i=0;x<x1;x+=.42,i++)if(i!==31){
+        const from=-1.48,to=i%4===0||x+.42>x1?1.56:1.48;
+        snowSheet(9,1,(k,j)=>deck(x+(j-.5)*.19,.0035+.012*clamp(lies(x,mix(from,to,k/9),i)),mix(from,to,k/9)),
+          (k,j)=>k%9?lies(x+(j-.5)*.5,mix(from,to,k/9),i):0);
       }
     });
     aside(farSeed('rail/markers'),()=>trestleMarkers(x0));
@@ -1237,11 +1389,23 @@ const farRail=(()=>{
       if(w>.1&&rnd()>.03)box(x+w/2,P+.006+rnd(-.004,.006),PE+.616,w-.014,.044,.132,vary(T(0x57534c),.75,1.15),ROCK);
       x+=w;
     }
-    for(const [a,b] of [[40.1,56.05],[70.75,93.9]])for(let row=0;row<2;row++)for(let x=a+(row?-.3:0);x<b;){
-      const w=rnd(.62,1.04),l=max(a,x),r=min(b,x+w);
+    const flag=(l,r,z,d,rise,skew=0)=>{
+      const yl=rampTop(l),yr=rampTop(r);
+      block([(l+r)/2,(yl+yr)/2+rise,z],[r-l-.016,yr-yl+rnd(-.008,.008),0],[0,.042,rnd(-.004,.004)],[skew,0,d],vary(stone,.68,1.15),SLATE);
+    };
+    // Toward both ramps the courses give out one by one, with stones missing and the last of
+    // them sunk and broken. Here and there a flag of a third course has outlasted the rest.
+    const ends=[[38.7,97.1],[39.5,95.4]],gone=x=>max(smooth(41.5,38.5,x),smooth(92.6,97,x));
+    for(const [a,b] of [[0,56.05],[70.75,99]])for(let row=0;row<2;row++)for(let x=max(a,ends[row][0])+(row?-.3:0),stop=min(b,ends[row][1]);x<stop;){
+      const w=rnd(.62,1.04),l=max(a,x),r=min(b,x+w),worn=gone((l+r)/2);
       // The flags stop short of the lamps' and the crane's bases.
-      if(r-l>.12&&rnd()>.055)block([(l+r)/2,P+.006+rnd(-.006,.008),PE+.99+row*.59],[r-l-.016,rnd(-.008,.008),0],[0,.042,rnd(-.004,.004)],[0,0,.574],vary(stone,.68,1.15),SLATE);
+      if(r-l>.12&&rnd()>.055+.55*worn)flag(l,r,PE+.99+row*.59,.574-.12*worn*rnd(),.006+rnd(-.006,.008)-.013*worn,worn*rnd(-.12,.12));
       x+=w;
+    }
+    for(const [a,b] of [[41,55.6],[71.4,94.6]])for(let x=a;x<b;x+=rnd(.7,1.1)){
+      if(farFbm(x*.4,41,2)+rnd(-.1,.1)<.44)continue;
+      const w=rnd(.3,.68);
+      flag(x,x+w,PE+2.13+rnd(-.04,.1),rnd(.3,.54),-.006+rnd(-.006,.006),rnd(-.09,.09));
     }
     for(const [a,b] of [[40.3,48.7],[50.5,56.9],[70.3,76],[78.2,86],[86.4,93.7]])drift([a,PB-.112],[b,PB-.112],[0,-1],rnd(.8,1.25),rnd(.2,.32));
     for(const [a,b] of [[40.4,48.2],[51.2,56],[71,80],[81.4,93.6]])drift([a,PB-.06],[b,PB-.06],[0,1],rnd(.7,1.1),rnd(.12,.22));
@@ -1276,8 +1440,9 @@ const farRail=(()=>{
             const u=rnd(0,8),v=rnd(0,8);
             if(b-a>.015&&min(ha,hb)>lo){
               face([a,lo,z],[b,lo,z],[b,hb,z],[a,ha,z],mul(Z,-1),col,ROCK,b-a,h,u,v);
-              // The top edge lies deep in the joint, where no lamp on the platform finds it.
-              face([a,ha,z],[b,hb,z],[b,hb,back],[a,ha,back],norm([ha-hb,b-a,0]),mul(col,.04),ROCK,b-a,.061,u,v);
+              // The top edge lies deep in the joint, where no lamp on the platform finds it and
+              // no frost: it is lit as the face is.
+              toned([[a,ha,z],[b,hb,z],[b,hb,back],[a,ha,back]],mul(Z,-1),Array(4).fill(mul(col,.2)),ROCK,[[u,v],[u+b-a,v],[u+b-a,v+.06],[u,v+.06]]);
               face([a,lo,z],[b,lo,z],[b,lo,back],[a,lo,back],mul(Y,-1),mul(col,.74),ROCK,b-a,.061,u,v);
               for(const [edge,y,sign] of [[a,ha,-1],[b,hb,1]])
                 face([edge,lo,z],[edge,y,z],[edge,y,back],[edge,lo,back],mul(X,sign),mul(col,.8),ROCK,y-lo,.061,u,v);
@@ -2452,12 +2617,13 @@ const farRail=(()=>{
       for(const side of [-1,1]){
         const down=norm([0,-(RIDGE-eaveY),side*half]),nrm=norm([0,half,side*(RIDGE-eaveY)]),off=rnd(0,50);
         const count=52,body=[[-.03,-.02],[-.075,.028],[-.035,.078],[.12,.092],[.62,.074],[1,-.014]];
-        sheet(count,body.length-1,(i,j)=>{
-          const x=mix(X0-.44,X1+.44,i/count),k=smooth(.4,.64,farFbm(x*.42+off,off,3))*min(1,i/2,(count-i)/2);
+        const lies=(i,x)=>smooth(.4,.64,farFbm(x*.42+off,off,3))*min(1,i/2,(count-i)/2);
+        snowSheet(count,body.length-1,(i,j)=>{
+          const x=mix(X0-.44,X1+.44,i/count),k=lies(i,x);
           const top=.12+k*(1.15+.7*(farNoise(x*1.7,off)-.5)),[t,h]=body[j];
           const o=add([x,RIDGE,mid],mul(down,run-(j<3?t*k:t*top)));
           return at(o,nrm,mix(-.02,h*(.8+.4*farNoise(x*2.3,j+off)),k));
-        },(i,j)=>mul(SNOW,j<2?.7:1),CLOTH,nrm);
+        },(i,j)=>lies(i,mix(X0-.44,X1+.44,i/count))*[.5,.8,1,1,.8,0][j],{under:[.05,.054,.062],up:nrm});
         // The other side drops its melt on the canopy.
         if(side>0)for(let i=0;i<9;i++){
           const x=rnd(X0,X1-.6);
@@ -2570,8 +2736,8 @@ const farRail=(()=>{
     for(let x=x0+.2;x<x1;x+=.5)block([x,(yw+ye)/2+.05,(zw+ze)/2],[.04,0,0],mul(slope,len+.1),[0,.03,0],T(0x222122),CLOTH);
     aside(farSeed('rail/canopy snow'),()=>{
       const edge=d=>mix(ye+.038,yw+.038,d/(zw-ze));
-      snowcap((t,s)=>[x0+t,edge(s+.12),ze+s+.12],x1-x0,.5,.085,.4,.33);
-      for(const z of [.75,1.2])snowcap((t,s)=>[x0+t,edge(s+z),ze+s+z],x1-x0,.5,.05,.5,.45);
+      snowcap((t,s)=>[x0+t,edge(s+.12),ze+s+.12],x1-x0,.5,.085,{pitch:.4,bare:.33});
+      for(const z of [.75,1.2])snowcap((t,s)=>[x0+t,edge(s+z),ze+s+z],x1-x0,.5,.05,{pitch:.5,bare:.45});
     });
     // The valance: upright boards with pointed ends, along the front and down both ends.
     // The numbers the old sawtooth drew are drawn still, for the sake of what follows.
@@ -2995,26 +3161,58 @@ const farRail=(()=>{
     farBox(75.9,77.9,-277.8,-275.9,P-1,P+1);
   }
 
+  // Water that ran out over the ground and froze as it spread: a lumpy skin about (x, z), r
+  // across and long times that down the line, in tongues that thin out and dip into the earth.
+  function spill(x,z,r,long){
+    const off=rnd(0,90),clear=T(0x5f7684,.6);
+    const reach=a=>r*(.45+.95*farNoise(cos(a)*2.1+off,sin(a)*2.1+off)+.35*farNoise(a*2.6+off,3)*(1-cos(a*3)**2));
+    snowSheet(20,4,(i,j)=>{
+      const a=i%20/20*TAU,f=[.05,.32,.62,.86,1][j]*reach(a),u=x+cos(a)*f*long+(long-1)*.4*r,v=max(PE+.02,z+sin(a)*f);
+      return [u,farGround(u,v)+(j===4?-.014:.016+[.05,.045,.034,.018][j]*(.4+1.2*farNoise(u*7+off,v*7))),v];
+    },()=>1,{ice:clear});
+  }
+
   // ---- The water crane and the water tower.
   function waterCrane(){
     const [x,z]=CRANE,y=farGround(x,z),iron=T(0x24221f),ice=T(0xb4c8d6,.8);
     lathe([x,y,z],[[.35,0],[.35,.25],[.25,.3],[.2,.5],[.16,.6]],12,iron);
     tube([x,y+.6,z],[x,y+3.1,z],.13,.11,iron,IRON,10);
     lathe([x,y+3.05,z],[[.13,0],[.2,.1],[.18,.2],[0,.28]],12,iron);
-    // The arm, swung along the line, its leather bag frozen stiff.
-    const a=[x,y+3.1,z],b=[x-2.4,y+3.25,z];
-    tube(a,b,.1,.09,iron,IRON,8);
-    tube(b,add(b,[-.05,-.25,0]),.09,.09,iron,IRON,8);
-    const mouth=add(b,[-.08,-1.5,.05]);
-    tube(add(b,[-.05,-.25,0]),mouth,.13,.1,T(0x2a1f17),CLOTH,8);
-    disc(mouth,[0,-1,0],.1,ice,ICE,8);
+    // The arm, swung along the line, turning down at its end through a cast elbow.
+    const a=[x,y+3.1,z],b=[x-2.4,y+3.25,z],mouth=add(b,[-.08,-1.5,.05]);
+    skip(2);
+    pipe([a,add(b,[.24,-.015,0]),...[.25,.5,.75,1].map(t=>add(b,[.22-.22*sin(t*PI/2),-.225+.22*cos(t*PI/2),0])),add(b,[0,-.28,0])],.093,Z,iron);
+    // The leather bag below it has frozen stiff in its folds, and the water in its mouth.
+    skip(4);
     for(let i=0;i<6;i++){
       const r=rnd(.057,.083),a=i*PI/3+rnd(-.2,.2);
       icicle(at(mouth,dir(a),r),rnd(.1,.6),rnd(.01,.03));
     }
+    aside(farSeed('rail/bag'),()=>{
+      const from=add(b,[0,-.24,0]),hide=T(0x4a382a),K=10,off=rnd(0,9),turns=14;
+      // Creased between folds that sag to one side or the other, and hanging a little flat,
+      // wider along the line.
+      const ring=(i,k)=>{
+        const t=i/turns,a=(k%K)/K*TAU,o=lerp(from,mouth,t),end=i===0||i===turns;
+        const fold=end?.96:1+(i%2?.09:-.07)*(.2+1.5*farNoise(cos(a)*.9+i*1.9+off,sin(a)*.9+7));
+        const r=mix(.122,.108,t)*fold,sag=end?0:.045*(farNoise(cos(a)+off+i*2.3,sin(a))-.5);
+        return add(o,[r*1.1*cos(a),sag,r*.9*sin(a)]);
+      };
+      for(let i=0;i<turns;i++)for(let k=0;k<K;k++){
+        const p=[ring(i,k),ring(i,k+1),ring(i+1,k+1),ring(i+1,k)],a=(k+.5)/K*TAU,out=[cos(a),i%2?-.35:.35,sin(a)];
+        const c=j=>mul(hide,j%2?1.2:.6);
+        toned(p,norm(out),[c(i),c(i),c(i+1),c(i+1)],CLOTH,[[k*.07,i*.14],[k*.07+.07,i*.14],[k*.07+.07,i*.14+.14],[k*.07,i*.14+.14]]);
+      }
+      disc(at(mouth,Y,.012),[0,-1,0],.1,ice,ICE,8);
+      // The chain that used to draw the mouth over a tender, looped back to the column.
+      const eye=add(mouth,[.12,.05,0]);
+      span(eye,[x-.17,y+1.7,z],.22,.009,iron,9);
+      lathe([x,y+1.67,z],[[.124,0],[.15,.01],[.15,.05],[.124,.06]],10,iron);
+      snowcap((t,s)=>[x-.3-t,y+3.12+t*.062+.092-s*s*4.5,z+s],1.95,.15,.034,{pitch:.33,bare:.2});
+    });
     // The counterweight and the valve wheel.
     tube([x+.113,y+3.178,z],[x+.9,y+3.0,z],.04,.04,iron,IRON,5);
-    box(x+.95,y+2.9,z,.22,.3,.22,iron,IRON);
+    skip(2);aside(farSeed('rail/weight'),()=>lathe([x+.95,y+2.76,z],[[0,-.03],[.12,0],[.15,.03],[.15,.24],[.12,.27],[.045,.29],[0,.34]],10,iron));
     tube([x+.103,y+1.1,z],[x+.566,y+1.1,z],.03,.03,iron,IRON,5);
     arc([x+.55,y+1.1,z],Y,Z,.18,0,TAU,.015,iron,IRON,10);
     aside(farSeed('rail/crane'),()=>{
@@ -3030,16 +3228,27 @@ const farRail=(()=>{
       tube([x,y+3.185,z],cap,.063,.046,iron,IRON,7,true);
       for(const end of [add(b,[.056,.084,0]),[x+.847,y+3.014,z]])tube(cap,end,.018,.016,iron,IRON,5);
       lathe(cap,[[.042,-.024],[.077,0],[.077,.06],[.046,.09],[0,.164]],8,brass,BRASS);
-      for(const f of [.059,.91]){
-        const c=lerp(add(b,[-.05,-.25,0]),add(b,[-.08,-1.5,.05]),f),r=mix(.13,.1,f);
-        tube(c,at(c,Y,-.051),r+.008,r+.008,agedGold,BRASS,10);
+      for(const [f,r] of [[.03,.136],[.955,.122]]){
+        const c=lerp(add(b,[0,-.24,0]),mouth,f);
+        tube(at(c,Y,.024),at(c,Y,-.024),r,r,f<.5?agedGold:iron,f<.5?BRASS:IRON,10);
+      }
+      // A dressed stone to stand on, bedded in the ramp.
+      const seat=y+.05;
+      box(x,seat-.2,z,.98,.4,.98,T(0x5c5850),ROCK);
+    });
+    // What last ran out of it froze where it fell: a stump under the mouth, and a thin skin
+    // that spread over the ramp and away down it, no thicker anywhere than a hand.
+    skip(8*22);
+    aside(farSeed('rail/spill'),()=>{
+      const cx=mouth[0]+.03,cz=mouth[2];
+      spill(cx+.16,cz,.62,1.7);
+      const foot=farGround(cx,cz)+.03;
+      let last=[cx,foot,cz],w=.2;
+      for(const [h,r] of [[.05,.13],[.12,.1],[.17,.055],[.2,0]]){
+        const p=[cx+rnd(-.012,.012),foot+h,cz+rnd(-.012,.012)];
+        tube(last,p,w,r,ice,ICE,8);last=p;w=r;
       }
     });
-    // A sheet of ice where it was last left running.
-    for(let i=0;i<8;i++){
-      const px=x-2.5+rnd(-.6,.6),pz=z+rnd(-.5,.6);
-      lump([px,farGround(px,pz)+.02,pz],[rnd(.3,.6),.04,rnd(.3,.6)],vary(ice,.8,1.1),ICE,8,3,.1);
-    }
     farPillar(x,z,.36);
   }
   // The blank stone face toward the track carries the foundry's
@@ -3350,10 +3559,8 @@ const farRail=(()=>{
     tube([cx+tw,ty+th-.3,oz],[ox,ty+th-.3,oz],.06,.06,iron,IRON,6);
     tube([ox,ty+th-.3,oz],[ox,base+.2,oz],.06,.06,iron,IRON,6);
     for(let y=base+.2;y<ty+th-.4;y+=rnd(.25,.45))lump([ox+rnd(-.05,.05),y,oz+rnd(-.05,.05)],[rnd(.12,.22),rnd(.2,.35),rnd(.12,.22)],vary(ice,.85,1.1),ICE,7,4,.18);
-    for(let i=0;i<9;i++){
-      const px=ox+rnd(-.2,1.6),pz=oz+rnd(-1.2,.9);
-      lump([px,farGround(px,pz)+.03,pz],[rnd(.35,.8),rnd(.06,.16),rnd(.35,.8)],vary(ice,.8,1.05),ICE,8,3,.12);
-    }
+    skip(9*23); // Nine flat lumps of ice that used to lie here.
+    aside(farSeed('rail/overflow'),()=>spill(ox+.75,oz-.1,1.15,1.35));
     farPillar(ox,oz,.35);
   }
 
@@ -3512,7 +3719,7 @@ const farRail=(()=>{
   // ---- The telegraph line along the south side of the railway, and the boundary fence.
   function telegraph(){
     const poles=[];
-    const wood=T(0x3a322b),iron=T(0x26231f),glassy=T(0xb4c4bd,1.1),wireCol=T(0x37332e);
+    const wood=T(0x3a322b),iron=T(0x26231f),glassy=T(0xc4c8bf,.95),wireCol=T(0x37332e);
     for(const x of POLES){
       const z=poleZ(x),y=farGround(x,z)-.1,broken=x===-83;
       const lean=[rnd(-.04,.04)+(x===-125?.16:0),rnd(-.03,.03)],h=rnd(7.1,7.7);
@@ -3531,19 +3738,34 @@ const farRail=(()=>{
       } else {
         tube([x,y,z],top,.14,.1,vary(wood,.8,1.1),WOOD,8);
         lathe(top,[[.11,0],[.06,.08],[0,.12]],6,T(0x2a2622),IRON);
-        // Two crossarms, braced, with four insulators each on their pins.
+        // Two crossarms let into the pole and strapped to it, with flat iron braces under them
+        // and four white insulators each on their pins.
         for(const [dy,w] of [[-.35,1.9],[-.95,1.5]]){
-          const c=at(top,up,dy);
-          box(c[0],c[1],c[2],.1,.1,w,vary(wood,.7,1),WOOD);
-          for(const sd of [-1,1])tube(at(c,up,-.5),add(c,[0,-.02,sd*.45]),.015,.015,iron,IRON,4);
+          const c=at(at(top,up,dy),X,.06);
+          box(c[0],c[1],c[2],.085,.11,w,vary(wood,.7,1),WOOD);
+          for(const sd of [-1,1])beam(add(c,[.052,-.46,sd*.02]),add(c,[.052,-.03,sd*.46]),.034,.01,iron,IRON,X);
+          aside(farSeed('rail/arm'+x+dy),()=>{
+            box(c[0]+.05,c[1],c[2],.014,.17,.1,iron,IRON);
+            stud([c[0]+.056,c[1],c[2]],X,.024,.026,iron);
+          });
           for(let k=0;k<4;k++){
             const p=add(c,[0,.05,-w/2+.12+k*(w-.24)/3]),cracked=rnd()<.08;
             tube(p,add(p,[0,.08,0]),.01,.01,iron,IRON,4);
-            const cup=cracked?[[0,0],[.03,0],[.04,.04],[.02,.06],[0,.048]]:[[0,0],[.04,0],[.045,.05],[.035,.08],[.025,.11],[0,.12]];
-            lathe(add(p,[0,.08,0]),cup,8,vary(glassy,.8,1.2),GLASS);
+            const cup=cracked?[[.012,.01],[.042,0],[.03,.05],[0,.058]]:[[.012,.012],[.046,0],[.034,.05],[.036,.095],[0,.125]];
+            lathe(add(p,[0,.08,0]),cup,6,vary(glassy,.8,1.2),PLASTER);
             ups.push(cracked?null:add(p,[0,.18,0]));
           }
         }
+        // Climbing irons up both sides, a lineman's reach above the ground, and a blank plate.
+        aside(farSeed('rail/pole'+x),()=>{
+          for(let k=0;k<9;k++){
+            const sd=k%2?1:-1,o=at([x,y,z],up,2.5+k*.42),r=.14-.04*(2.5+k*.42)/h;
+            tube(at(o,Z,sd*(r-.02)),at(o,Z,sd*(r+.13)),.011,.011,iron,IRON,3);
+          }
+          const o=at([x,y,z],up,1.72);
+          box(o[0],o[1],o[2]+.128,.15,.2,.02,T(0x9a968a),PAINT);
+          for(const v of [.42,h-1.2])tube(at([x,y,z],up,v),at([x,y,z],up,v+.045),.147-.04*v/h,.147-.04*v/h,iron,IRON,8);
+        });
         farPillar(x,z,.18);
       }
       poles.push({x,z,ups,top});
@@ -3554,7 +3776,7 @@ const farRail=(()=>{
         const pa=a.ups[k],pb=b.ups[k];
         if(pa&&pb){
           if(rnd()<.06)continue;
-          span(pa,pb,rnd(.45,.75)+(i===4?.4:0),.006,wireCol,12);
+          span(pa,pb,rnd(.45,.75)+(i===4?.4:0),.006,wireCol,10);
         } else if(pa||pb){
           // A wire down: from the standing pole it droops to the ground and lies there.
           const from=pa||pb,to=pa?b:a,mz=mix(from[2],to.z,.55)+rnd(-.5,.5),mx=mix(from[0],to.x,.55);
@@ -3675,7 +3897,7 @@ const farRail=(()=>{
           block(add(at(c,n,.0135),[rnd(-.04,.04),-.1,0]),[0,rnd(.1,.16),0],mul(u,rnd(.02,.05)),mul(n,.002),rust,IRON);
         }
         box(x,y+.955,z-.02,.09,.3,.1,dark,IRON);
-        lump([x,y+1.155,z+.02],[.15,.035,.16],SNOW,CLOTH,7,3,.1);
+        lump([x,y+1.155,z+.02],[.15,.035,.16],SNOWY,CLOTH,7,3,.1);
       });
       farPillar(x,z,.1);
     }
@@ -3686,7 +3908,7 @@ const farRail=(()=>{
       flaked(()=>beam([x,y+1.05,z],[x+.55,y+1.05+(x<0?.08:.02),z],.14,.03,vary(white,.8,1),PAINT));
       aside(farSeed('rail/gradient'+x),()=>{
         box(x,y+1.04,z,.15,.24,.1,dark,IRON);
-        lump([x,y+1.165,z],[.1,.05,.08],SNOW,CLOTH,7,3,.1);
+        lump([x,y+1.165,z],[.1,.05,.08],SNOWY,CLOTH,7,3,.1);
       });
       farPillar(x,z,.1);
     }
@@ -3702,7 +3924,7 @@ const farRail=(()=>{
     block([hx,hy+h+.12,hz],[w+.5,0,0],[0,.1,0],[0,0,d+.6],T(0x1d1c1d),CLOTH);
     aside(farSeed('rail/hut snow'),()=>{
       for(const [o,wide,deep] of [[-1.12,.7,.1],[-.35,.75,.07],[.45,.7,.085],[1.2,.55,.11]])
-        snowcap((t,s)=>[hx-w/2-.25+t,hy+h+.17,hz+o+s],w+.5,wide,deep,.38,.27);
+        snowcap((t,s)=>[hx-w/2-.25+t,hy+h+.17,hz+o+s],w+.5,wide,deep,{pitch:.38,bare:.27});
       for(let i=0;i<9;i++)icicle([hx+rnd(-1.6,1.6),hy+h+.09,hz+(d/2+.31)],rnd(.08,.42),rnd(.008,.018));
       drift([hx-1.7,hz+d/2+.12],[hx-.6,hz+d/2+.12],[0,1],.8,.26);
       drift([hx+w/2+.13,hz-1.5],[hx+w/2+.13,hz+1.5],[1,0],1.2,.4);
@@ -3757,6 +3979,10 @@ const farRail=(()=>{
     farPillar(hx-2.4,hz+.58,.4);
     for(let k=0;k<4;k++)for(let j=0;j<5-k;j++)
       block([hx+3.6,hy+.07+k*.13,hz-.8+j*.27+k*.13],[2.6,0,0],[0,.13,0],[0,0,.25],vary(T(0x3c2e22),.8,1.1),WOOD);
+    aside(farSeed('rail/stack snow'),()=>{
+      for(let j=0;j<2;j++)snowcap((t,s)=>[hx+2.32+t,hy+.525,hz-.8+j*.27+.39+s],2.56,.25,.05,{pitch:.36,bare:.2});
+      for(const k of [0,1,2])snowcap((t,s)=>[hx+2.32+t,hy+.135+k*.13,hz-.8+(4-k)*.27+k*.13+s],2.56,.24,.035,{pitch:.42,bare:.36});
+    });
     farBox(hx+2.25,hx+4.95,hz-1,hz+.7,hy-1,hy+.7);
   }
 
@@ -3778,7 +4004,7 @@ const farRail=(()=>{
           const p=at(pt(-.01,h),Z,-side*.036),q=at(pt(1.01,h+rnd(-.02,.02)),Z,-side*.036);
           const mid=lerp(p,q,.5),face2=norm(cross(sub(q,p),up));
           block(mid,sub(q,p),mul(up,.115),mul(face2,.02),vary(oak,.7,1.3),WOOD);
-          if(j===5&&!down)snowcap((t,s)=>add(lerp(p,q,t/2.24),add(mul(up,.056),[0,0,s])),2.24,.05,.03,.4,.36);
+          if(j===5&&!down)snowcap((t,s)=>add(lerp(p,q,t/2.24),add(mul(up,.056),[0,0,s])),2.24,.05,.03,{pitch:.56,bare:.36});
         }
         if(!down)for(const t of [.28,.72])beam(pt(t,1.1),foot(mix(a,b,t),.85),.06,.05,vary(oak,.6,.9),WOOD,X);
         ends.push([a,b]);
@@ -3797,7 +4023,7 @@ const farRail=(()=>{
       const z=lineZ(x)-2.62,y=farGround(x,z),lean=rnd(-.07,.07),top=[x+lean*.5,y+.42,z];
       beam([x,y-.1,z],top,.075,.06,vary(oak,.6,1),WOOD);
       tube(at(top,Z,.04),at(top,Z,.075),.055,.055,iron,IRON,8,true);
-      snowcap((t,s)=>add(top,[s,.004,t-.045]),.09,.085,.03,.05,0);
+      snowcap((t,s)=>add(top,[s,.004,t-.045]),.09,.085,.03,{pitch:.045,bare:0});
       const q=add(top,[0,.056,.057]);
       if(last)span(last,q,rnd(.05,.16),.005,T(0x4a4038),4);
       last=q;
@@ -3827,7 +4053,7 @@ const farRail=(()=>{
       const h=i>2?.21:.055,e=mul([cos(yaw),0,sin(yaw)],l/2),a=sub([u,0,v],e),b=add([u,0,v],e);
       a[1]=farGround(a[0],a[2])+h;b[1]=farGround(b[0],b[2])+h;
       beam(a,b,.13,.25,vary(T(0x43382e),.6,1.15),WOOD);
-      if(i<4)snowcap((t,s)=>add(lerp(a,b,t/l),[0,.065,s]),l,.2,.035,.35,.38);
+      if(i<4)snowcap((t,s)=>add(lerp(a,b,t/l),[0,.065,s]),l,.2,.035,{pitch:.4,bare:.38});
     }
   }
 
@@ -3900,9 +4126,9 @@ const farRail=(()=>{
 
   // ---- The siding: points off the main line, a straight to the buffer stop, and a goods
   // van that has stood there a long time with its door half open.
-  function siding(kits){
+  function siding(kits,stones){
     const iron=T(0x24211e),rail=T(0x4e3326),head=T(0x5c4436);
-    lay(kits,SB,SC-.2,()=>SZ);
+    lay(kits,stones,SB,SC-.2,()=>SZ);
     aside(farSeed('rail/turnout'),()=>turnout(kits,iron,rail,head));
     skip(2*16*3*2+Math.round((SB-SA)/.6)*4+4); // Old turnout's UV and colour draws.
     // The point lever.
@@ -3922,7 +4148,7 @@ const farRail=(()=>{
     box(bx+.05,bufferY,SZ,.3,.35,2.4,vary(T(0x5a1914),.8,1),WOOD);
     farBox(bx-.6,bx+.3,SZ-1.3,SZ+1.3,by-1,by+1.4);
     // The goods van: a timber body on an iron underframe, the inside dark.
-    const vx=89,vy=bed(vx)+RAIL_TOP,vb=T(0x5a4136),roofC=T(0x2f2e30);
+    const vx=89,vy=bed(vx)+RAIL_TOP,vb=T(0x7d5c49),roofC=T(0x2f2e30);
     for(const dx of [-1.6,1.6])for(const sd of [-1,1]){
       const c=[vx+dx,vy+.46,SZ+sd*RAIL_Z];
       // Open spoked wheels, with the tread on the rail head. Connect
@@ -4016,8 +4242,8 @@ const farRail=(()=>{
     aside(farSeed('rail/van snow'),()=>{
       const top=(x,a)=>[vx+x,yc+cos(a)*(r+.004),SZ+sin(a)*(r+.004)];
       for(const [a,w,h] of [[-.05,.62,.075],[.26,.4,.05],[-.36,.34,.045]])
-        snowcap((t,s)=>top(t-2.7,a+s/r),5.4,w,h,.36,.36);
-      for(const e of [-1,1])snowcap((t,s)=>[vx+e*2.68+s,by2-1.08,SZ-1.2+t],2.4,.1,.03,.3,.42);
+        snowcap((t,s)=>top(t-2.7,a+s/r),5.4,w,h,{pitch:.4,bare:.36});
+      for(const e of [-1,1])snowcap((t,s)=>[vx+e*2.68+s,by2-1.08,SZ-1.2+t],2.4,.1,.03,{pitch:.4,bare:.42});
       for(let i=0;i<14;i++)icicle([vx+rnd(-2.6,2.6),yc+r*cos(.45)-.02,SZ-r*sin(.45)*(i%2?1:-1)],rnd(.06,.4),rnd(.008,.02));
     });
     farBox(vx-3.1,vx+3.1,SZ-1.35,SZ+1.4,vy-1,vy+3.4);
@@ -4036,9 +4262,9 @@ const farRail=(()=>{
 
   // ---- Everything, in order.
   function build(){
-    const kits=[0,1,2,3].map(trackKit);
-    lay(kits,XW-3.3,TA-1.5);
-    lay(kits,TB+1.5,XE+3.3);
+    const kits=[0,1,2,3].map(trackKit),stones=[0,1].map(ballastKit);
+    lay(kits,stones,XW-3.3,TA-1.5);
+    lay(kits,stones,TB+1.5,XE+3.3);
     tunnel(XE,1);
     tunnel(XW,-1);
     trestle();
@@ -4052,7 +4278,7 @@ const farRail=(()=>{
     distantSignal();
     leverFrame();
     handcar();
-    siding(kits);
+    siding(kits,stones);
     telegraph();
     fences();
     lineside();
