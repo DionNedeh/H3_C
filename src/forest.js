@@ -38,13 +38,19 @@ function land(){
   const farRow=j=>zs[j]<-9.2||zs[j]>15.7;
   const column=(i,j)=>farRow(j)?farColumn(i):westColumn(i);
   const bank=(i,j)=>abs(xs[i])>13.8?outerRow(j):abs(xs[i])>10.2?bankRow(j):j;
+  // Every other row and column is enough under the growth away from the walks, and out where
+  // the woods stand between. i and j are the even corner of a square of four points.
+  const loose=(i,j)=>{
+    const x=xs[i],z=zs[j];
+    return i+2<xs.length&&j+2<zs.length&&(x>-4.7&&x<7.7&&z>-1.7&&z<14.7?fromPath(x,z)>2.7:abs(x)>15&&(z<-11||z>17)&&hypot(x,z)>22);
+  };
   const stride=xs.length,stand=new Int32Array(stride*zs.length);
   // Keep a temporary copy of the sampled heights while dressing the trail.
   // A second ground() lookup misses the coarse triangles on the outer banks.
   const heights=new Float32Array(stand.length),points=new Array(stand.length);
   zs.forEach((z,j)=>xs.forEach((x,i)=>{
-    const k=i+stride*j;
-    stand[k]=column(i,j)+stride*bank(i,j);
+    const k=i+stride*j,a=i-i%2,b=j-j%2;
+    stand[k]=loose(a,b)?a+stride*b:column(i,j)+stride*bank(i,j);
     if(stand[k]!==k)return;
     const y=heights[k]=ground(x,z),n=norm([ground(x-.058,z)-ground(x+.058,z),.116,ground(x,z-.058)-ground(x,z+.058)]);
     const c=lerp(tint(0x665342),tint(0x424126),smooth(1.1,2.68,road(x,z)));
@@ -58,10 +64,17 @@ function land(){
     while(!points[k+b*d])b++;
     heights[k]=mix(heights[k-a*d],heights[k+b*d],(q[at]-q[at-a])/(q[at+b]-q[at-a]));
   };
-  for(let j=0;j<zs.length;j++)for(let i=0;i<stride;i++)
-    if(column(i,j)!==i||farRow(j))between(i+stride*j,1,xs,i);else between(i+stride*j,stride,zs,j);
+  for(let j=0;j<zs.length;j++)for(let i=0;i<stride;i++){
+    const k=i+stride*j,a=i%2,b=j%2;
+    // The middle of a loose square lies on its diagonal.
+    if(loose(i-a,j-b)){if(a||b)heights[k]=mix(heights[stand[k]+(b?2*stride:0)],heights[stand[k]+(a?2:0)],.5)}
+    else if(column(i,j)!==i||farRow(j))between(k,1,xs,i);else between(k,stride,zs,j);
+  }
+  // Nothing is laid under the cabin, where the footing stands on it.
+  const covered=k=>abs(points[k][0][0])<3.44&&points[k][0][2]>-5.62&&points[k][0][2]<-.06;
   const triangle=(a,b,c)=>{
-    if(a!==b&&b!==c&&c!==a)for(const k of [a,b,c]){const [p,n,col]=points[k];V(p,n,p[0],p[2],col,SOIL)}
+    if(a===b||b===c||c===a||covered(a)&&covered(b)&&covered(c))return;
+    for(const k of [a,b,c]){const [p,n,col]=points[k];V(p,n,p[0],p[2],col,SOIL)}
   };
   for(let j=1;j<zs.length;j++)for(let i=1;i<stride;i++){
     const k=i+stride*j,b=stand[k-1],c=stand[k-stride];
@@ -221,11 +234,11 @@ function brackets(x,z,centre,radius){
     const h=low+i*rnd(.17,.25),a=face0+rnd(-.62,.62),out=dir(a),side=cross(Y,out),R=rnd(.075,.155)*(1-.08*i);
     const p=at(centre(h),out,radius(h)*.93-R*.34),cap=mul(tint(pick([0x6a4a34,0x7a5a3c,0x5d4a3e])),rnd(.7,1.1)),rim=mul(tint(0xc2a681),rnd(.6,.9));
     const ring=(r,y)=>Array.from({length:8},(_,k)=>{const t=(k/7-.5)*PI*1.08;return at(at(at(p,out,r*cos(t)),side,r*1.18*sin(t)),Y,y)});
-    const over=ring(R*.72,R*.17),lip=ring(R,-.02*R),under=ring(R*.86,-.17*R),crown=at(p,Y,R*.42),heel=at(p,Y,-R*.55);
+    const over=ring(R*.84,R*.13),lip=ring(R,-.02*R),under=ring(R*.86,-.17*R),crown=at(p,Y,R*.25),heel=at(p,Y,-R*.55);
     for(let k=0;k<7;k++){
       const n=t=>{const f=((k+t)/7-.5)*PI*1.08;return add(mul(out,cos(f)),mul(side,sin(f)))};
       const top=q=>norm(at(mul(n(q),.5),Y,1)),edge=q=>norm(at(n(q),Y,.12)),low=q=>norm(at(mul(n(q),.4),Y,-1));
-      for(const [q,m,c] of [[crown,Y,cap],[over[k+1],top(1),cap],[over[k],top(0),cap],
+      for(const [q,m,c] of [[crown,Y,mul(cap,.5)],[over[k+1],top(1),cap],[over[k],top(0),cap],
         [over[k],top(0),cap],[over[k+1],top(1),cap],[lip[k+1],edge(1),rim],[over[k],top(0),cap],[lip[k+1],edge(1),rim],[lip[k],edge(0),rim],
         [lip[k],edge(0),rim],[lip[k+1],edge(1),rim],[under[k+1],low(1),rim],[lip[k],edge(0),rim],[under[k+1],low(1),rim],[under[k],low(0),rim],
         [under[k],low(0),mul(rim,.8)],[under[k+1],low(1),mul(rim,.8)],[heel,[0,-1,0],mul(rim,.5)]])V(q,m,q[0],q[2],c,CLOTH);
@@ -645,6 +658,7 @@ function trailLitter(surface){
 // A curled beech leaf. Its stem and two tips tuck into the rendered soil,
 // while the crease catches a fine glint of light on the way up the trail.
 function fallenLeaf(x,z,r,d,surface,light=1){
+  r=min(r,.022+.42*r);
   const col=mul(pick([tint(0x885528),tint(0x8b642e),tint(0x4b301d),tint(0x5d472c)]),rnd(.62,1.114)*light);
   const side=cross(Y,d);
   function contact(u,v,h){
@@ -697,32 +711,16 @@ function trailRemains(surface){
     }
   }
   // Fronds grow into the light from the foot of the steps and fence.
+  batch=plants;
   for(const [x,z,size] of [[-1.49,2.87,.62],[1.86,2.6,.57],[-1.73,4.18,.57],[2.09,4.81,.48],
     [-.82,7.65,.76],[3.65,8.31,.58],[4.86,10.91,.7],[1.32,10.4,.64],[5.15,-.95,.44],[4.12,-3.95,.53]]){
     const root=[x,surface(x,z)-.036,z],spin=rnd(0,TAU);
     for(let j=0;j<6;j++){
-      const a=spin+j*2.4,u=dir(a),v=dir(a+PI/2),length=size*rnd(.62,1.11);
-      const lift=rnd(.8,1.55),col=mul(tint(0x647045),rnd(.58,1));
-      const p=t=>at(at(root,u,length*t),Y,length*t*(lift-.72*t));
-      for(let i=0;i<9;i++){
-        const t=(i+1)/9,c=p(t),width=length*(1.03-t)*.018+.001;
-        const b=p(i/9);
-        face(at(b,v,-width),at(b,v,width),at(c,v,width),at(c,v,-width),Y,col,LEAF);
-        if(!i)continue;
-        for(const s of [-1,1]){
-          const span=length*(.035+.14*sin(PI*t)),angle=.55+t*.75;
-          const tip=at(at(at(c,v,s*span),u,span*angle),Y,span*(.54-t*.42));
-          const mid=at(lerp(c,tip,.54),Y,.016);
-          for(const d of [-1,1]){
-            const e=at(at(mid,u,length*.037*d),Y,-.011);
-            const n=norm(cross(sub(e,c),sub(tip,c)));
-            const nn=n[1]<0?mul(n,-1):n;
-            for(const pt of [c,e,mid,mid,e,tip])V(pt,nn,0,pt===mid?.9:.2,pt===c?mul(col,.6):col,LEAF);
-          }
-        }
-      }
+      const L=size*rnd(.62,1.11),rise=rnd(.8,1.55),col=mul(tint(0x6b7746),rnd(.8,1.35));
+      aside(floor(L*1e6),()=>frond(root,spin+j*2.4,L,rise,.72,col,15,true));
     }
   }
+  batch=solid;
 }
 // A few colonies of small ochre mushrooms emerging through leaf litter.
 // Their rims overhang the stalks, with the gills paler than the wet caps.
@@ -737,8 +735,13 @@ function trailVerge(surface){
       if(root[1]<-.006)continue;
       const r=rnd(.043,.076)*(1-.082*j),p=at(at(root,Y,r*rnd(1.69,2.28)),off,.32*r);
       tube(root,p,.236*r,.135*r,stem,CLOTH,5);
-      lathe(p,[[.108*r,-.141*r],[.536*r,-.062*r],[.98*r,-.15*r]],7,mul(gills,.72),CLOTH);
-      lathe(p,[[.98*r,-.15*r],[r,0],[.628*r,.49*r],[0,.653*r]],7,mul(cap,rnd(.69,1.3)),CLOTH);
+      // Wet and dark at the crown, paler where the rim has dried, and seldom quite level.
+      const skin=mul(cap,rnd(.62,1.1)),tilt=dir(rnd(0,TAU),0),lean=rnd(.05,.3),wave=rnd(0,TAU);
+      turned(p,[[.1*r,-.12*r,mul(gills,.3)],[.55*r,-.07*r,mul(gills,.5)],[.95*r,-.17*r,mul(gills,.72)],[1.01*r,-.09*r,mul(skin,1.45)],
+        [.93*r,.13*r,skin],[.68*r,.37*r,mul(skin,.8)],[.34*r,.55*r,mul(skin,.6)],[0,.6*r,mul(skin,.52)]],11,skin,CLOTH,(q,j,a)=>{
+        const out=1+(j>1&&j<5?.05*sin(3*a+wave)+.03*sin(5*a):0),x=(q[0]-p[0])*out,z=(q[2]-p[2])*out;
+        return [p[0]+x,q[1]+(x*tilt[0]+z*tilt[2])*lean,p[2]+z];
+      });
     }
   }
   // The same dark-red petals as the roses on the porch, carried a short
@@ -796,21 +799,44 @@ function fieldstone(x,y,z,r,h){
   skip(1+9*4); // the lump it replaces
   aside(floor(r*1e6),()=>boulder([x,y,z],[r*1.05,h*1.08,width*1.05],col,MOSS,...(r>.34&&near<6?[15,8]:[11,6])));
 }
-// A fern beside the trail, every pinna its own blade. They meet along the rib, longest a
-// third of the way up, and the frond arches over under their weight.
-function fernTuft(base,size,col){
-  const turn=rnd(0,TAU),count=5+floor(rnd(0,3)),steps=7+floor(size*12);
-  for(let j=0;j<count;j++){
-    const a=turn+(j+rnd(-.3,.3))*TAU/count,L=size*rnd(1.05,1.75),rise=rnd(.7,1.5),u=dir(a),side=dir(a+PI/2,rnd(-.25,.25));
-    const c=mul(col,rnd(.75,1.25)),rib=t=>at(at(base,u,L*t*(.55+.45*t)),Y,L*rise*(t-.62*t*t));
-    for(let i=0;i<steps;i++){
-      const t=.14+.86*i/steps,p=rib(t),q=rib(t+.9/steps),reach=L*.36*pow(sin(PI*pow(t*.93+.05,.62)),1.1);
-      for(const s of [-1,1]){
-        const tip=at(at(at(lerp(p,q,.5),side,s*reach),u,reach*.42),Y,-reach*rnd(.05,.34));
-        const n=norm(at(at(Y,side,s*.4),u,-.2));
-        V(p,n,0,t*.7,mul(c,.3+.35*t),GRASS);V(q,n,1,t*.7,mul(c,.36+.4*t),GRASS);V(tip,n,.5,t,mul(c,.8+.5*t),GRASS);
+// One fern frond. The rib arches over under its own weight, and the leaflets down both sides
+// of it are narrow blades that lean toward the tip and hang a little, longest a third of the
+// way up and close enough to overlap. By the walks each one is folded along its middle.
+function frond(root,a,L,rise,fall,col,pairs,folded){
+  const u=dir(a),v=dir(a+PI/2),rib=t=>at(at(root,u,L*t*(.6+.4*t)),Y,L*t*(rise-fall*t));
+  const put=(p,n,t,k)=>V(p,n,.5,t*.7,mul(col,k),GRASS);
+  for(let i=0;i<4;i++){
+    const t=i/4,q=t+.25,p=rib(t),e=rib(q),w=L*.0085*(1.1-t),z=L*.0085*(1.1-q),k=.34+.3*t;
+    put(at(p,v,-w),Y,t,k);put(at(e,v,-z),Y,q,k);put(at(e,v,z),Y,q,k);
+    put(at(p,v,-w),Y,t,k);put(at(e,v,z),Y,q,k);put(at(p,v,w),Y,t,k);
+  }
+  for(let i=0;i<pairs;i++){
+    const x=(i+.4)/pairs,t=.13+.87*x,p=rib(t),r=norm(sub(rib(t+.02),p));
+    const span=L*.31*pow(sin(PI*pow(x*.95+.03,.58)),.85),w=L*.43/pairs*(1.15-.6*x);
+    for(const s of [-1,1]){
+      const reach=span*rnd(.86,1.1),d=norm(at(mul(v,s),r,.3+.55*x)),hang=rnd(.08,.36);
+      const tip=at(at(at(p,d,reach),Y,-reach*hang),r,reach*.12);
+      const lit=.94+.62*t,n=norm(at(Y,v,s*.42));
+      if(!folded){
+        const lo=at(p,r,-w*.75),hi=at(p,r,w*.75);
+        put(s<0?lo:hi,n,t,.4+.3*t);put(s<0?hi:lo,n,t,.36+.3*t);put(tip,n,t,lit);
+        continue;
+      }
+      const e=at(at(p,d,reach*.4),Y,-reach*hang*.3-w*.3),lo=at(e,r,-w*.8),hi=at(e,r,w*1.15);
+      const back=norm(at(n,r,-.55)),fore=norm(at(n,r,.42));
+      for(const [q,m,k] of [[lo,back,.72],[hi,fore,1]]){
+        const turn=(q===lo)===(s<0);
+        put(p,m,t,k*(.36+.3*t));put(turn?tip:q,m,t,k*(turn?lit*1.12:lit*.86));put(turn?q:tip,m,t,k*(turn?lit*.86:lit*1.12));
       }
     }
+  }
+}
+// A fern beside a walk, one frond in five already turned by the cold.
+function fernTuft(base,size,col,folded){
+  const turn=rnd(0,TAU),count=5+floor(rnd(0,2.4)),pairs=floor(9.5+size*13);
+  for(let j=0;j<count;j++){
+    const c=mul(rnd()<.2?lerp(col,tint(0x8a5a2c),.62):col,rnd(.72,1.2)),rise=rnd(.75,1.5);
+    frond(base,turn+(j+rnd(-.3,.3))*TAU/count,size*rnd(1.05,1.75),rise,.62*rise,c,pairs,folded);
   }
 }
 function brush(surface){
@@ -848,7 +874,10 @@ function brush(surface){
     let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*growth(x,z);
     if(z<-4.36)size*=frameClearance(x,z);
     let base=[x,surface(x,z)-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
-    if(i%7===0&&size>.13&&fromPath(x,z)<3.6)aside(i,()=>fernTuft(base,size,col));
+    // Behind the cabin nothing is grown, for no walk leads there; the numbers still move on.
+    const away=fromPath(x,z),behind=x>-6&&x<4&&z<-1.8;
+    if(i%7===0&&behind)continue;
+    if(i%7===0&&size>.16&&away<3.2)aside(i,()=>fernTuft(base,size,col,away<2.2));
     else if(i%7===0){
       for(let j=0;j<4;j++){
         let a=j*1.578+x,top=at(base,dir(a,1.43),size);
@@ -858,7 +887,16 @@ function brush(surface){
       let a=rnd(0,TAU),p=at(base,dir(a),rnd(0,.165));
       p[1]=surface(p[0],p[2])-.018;
       let L=size*rnd(.421,1.231),u=dir(a+1.571),v=norm(dir(a,1.226)),q=at(p,dir(a,rnd(.784,2.317)),L*.604),w=rnd(.004,.024);
-      if(L<.07)continue;
+      if(L<.07||behind)continue;
+      if(away<2.2){
+        // Along the walks a blade is slimmer, and bends over toward its tip.
+        const k=w*.68,mid=at(lerp(p,q,.54),Y,L*.075),tip=at(at(q,dir(a),L*.13),Y,-L*.06),c=mul(col,.64);
+        const l=at(p,u,-k),g=at(p,u,k),h=at(mid,u,-k*.78),j=at(mid,u,k*.78),low=mul(col,.24);
+        V(l,v,0,0,low,GRASS);V(g,v,1,0,low,GRASS);V(j,v,1,.55,c,GRASS);
+        V(l,v,0,0,low,GRASS);V(j,v,1,.55,c,GRASS);V(h,v,0,.55,c,GRASS);
+        V(h,v,0,.55,c,GRASS);V(j,v,1,.55,c,GRASS);V(tip,Y,.5,1,col,GRASS);
+        continue;
+      }
       V(at(p,u,-w),v,0,0,mul(col,.221),GRASS);V(at(p,u,w),v,1,0,mul(col,.26),GRASS);V(q,Y,.5,1,col,GRASS);
     }
   }
@@ -978,8 +1016,13 @@ function driveLamp(o,scale,lit){
   for(let i=0;i<8;i++){
     const a=i*PI/4,b=a+PI/4,n=dir(a+PI/8,-.17);
     const A=p(.125,.108,a),B=p(.125,.108,b),C=p(.445,.166,b),D=p(.445,.166,a);
-    const glass=lit?mul([1.16,.43,.114],rnd(.55,.94)):tint(0x435050);
-    face(A,B,C,D,norm(n),glass,lit?GLOW:GLASS,.13,.32);
+    if(lit){
+      // The flame behind each pane: hot in the middle, amber at the leads, soot at the top.
+      const glass=mul([1.16,.43,.114],rnd(.55,.94)),mid=at(p(.255,.128,a+PI/8),norm(n),.001),m=norm(n);
+      const soot=mul([glass[0],glass[1]*.72,glass[2]*.4],.3),low=mul([glass[0],glass[1]*.8,glass[2]*.55],.62);
+      const rim=[[A,low],[B,low],[C,soot],[D,soot]];
+      for(let j=0;j<4;j++)for(const [q,c] of [rim[j],rim[(j+1)%4],[mid,mul(glass,1.75)]])V(q,m,q[0]+q[2],q[1],c,GLOW);
+    }else face(A,B,C,D,norm(n),tint(0x435050),GLASS,.13,.32);
     tube(A,D,.009*scale,.012*scale,metal,IRON,4);
     const v=p(.369,.146,a+PI/8);
     wire([p(.446,.17,a),v,p(.446,.17,b)],.006*scale,metal,IRON,3);
@@ -1233,7 +1276,7 @@ function orchardLamps(){
     beam(B(.224,-.368),B(.224,.116),.106,.087,cold,IRON,Z);
     beam(B(.24,-.269),B(.331,h-.193),.037,.044,steel,IRON);
     beam(B(.327,h-.202),B(.604,h),.042,.039,steel,IRON);
-    beam(B(.59,h),B(d<0?1.057:.816,h),.038,.044,steel,IRON);
+    tube(B(.59,h),B(d<0?1.057:.816,h),.021,.019,steel,IRON,8,true);
     bracket(.255,-.22,.038);bracket(.328,h-.187,.042);
     const arc=[];
     for(let j=0;j<17;j++){
@@ -1297,12 +1340,14 @@ function winterRose(p,az,size,ivory){
   const sepal=(a,w,h)=>at(at(at(head,d,cos(a)*w*size),v,sin(a)*w*size),n,size*h);
   for(let j=0;j<5;j++){
     const a=j*TAU/5;
-    const col=mul(tint(ivory?0xe4cca6:0xa34551),rnd(.74,1.15));
-    const rim=sepal(a,.117,.086),middle=sepal(a,.076,.019);
+    // Five rounded sepals, each lapping the next, cupped, and green at the throat.
+    const col=mul(tint(ivory?0xd2bd9a:0xa34551),rnd(.6,.95)),throat=mul(lerp(col,tint(0x56612f),.6),.55);
+    const rim=sepal(a,.122,.066+.012*(j%2)),middle=sepal(a,.07,.017),lift=.006*(j%3);
     for(const s of [-1,1]){
-      const edge=sepal(a+s*.69,.092,.071);
-      const normal=norm(sub(n,mul(sub(edge,head),8/size)));
-      for(const q of [head,edge,middle,middle,edge,rim])V(q,normal,0,q===rim?1:.45,q===head?rust:col,LEAF);
+      const edge=sepal(a+s*.74,.072,.05+(s>0?lift:0)),fold=sepal(a+s*.42,.117,.071+(s>0?lift:0));
+      const normal=norm(at(n,norm(sub(edge,head)),-.55)),k=s<0?.8:1;
+      for(const q of [head,edge,middle,middle,edge,fold,middle,fold,rim])
+        V(q,q===middle?n:normal,0,q===rim||q===fold?1:.45,q===head?throat:mul(col,q===middle?.74*k:k),LEAF);
     }
   }
   tube(head,at(head,n,.064*size),.021*size,.034*size,tint(0xf9be56),LEAF,6,true);
@@ -1454,7 +1499,7 @@ function passingBell(surface){
   const front=norm([1,0,.338]),right=cross(Y,front);
   const base=[-2.147,surface(-2.147,10.874)+.061,10.874];
   const p=(u,h,w=0)=>at(at(at(base,right,u),Y,h),front,w);
-  const stone=tint(0x9b8d76),shade=tint(0x5d5447),copper=tint(0x88633a),green=tint(0x375447);
+  const stone=tint(0x9b8d76),shade=tint(0x5d5447),copper=tint(0x88633a),green=tint(0x36483d,.75);
   const blockAt=(u,h,w,width,height,depth,c,m=MOSS)=>{
     block(p(u,h,w),mul(right,width),mul(Y,height),mul(front,depth),c,m);
   };
@@ -1608,8 +1653,8 @@ function gardenSphere(surface){
   turnedStone(base,[[.556,-.198],[.556,.3],[.538,.327],[.492,.341],[.492,.392],[.44,.412],[.372,.425],
     [.336,.47],[.321,.541],[.27,.552],[.225,.66],[.184,.83],[.158,1.061],[.196,1.1],[.281,1.135],[.298,1.19],[.36,1.2],[.372,1.214],
     [.361,1.276],[.248,1.287],[.18,1.312],[0,1.313]],20,stone,MOSS);
-  for(const [y,r] of [[.54,.325],[1.134,.29],[1.27,.37]])
-    tube(point(y-.014),point(y+.015),r,r,green,IRON,10,true);
+  for(const [y,r] of [[.54,.331],[1.134,.295],[1.27,.377]])
+    tube(point(y-.014),point(y+.015),r,r,green,IRON,20,true);
   for(let i=0;i<10;i++){
     const a=i*PI/5+.1*PI,n=dir(a);
     const p=(y,r)=>at(point(y),n,r);
@@ -1629,7 +1674,10 @@ function gardenSphere(surface){
       for(const s of [-1,1]){
         const h=s*depth,d=r+s*width;
         face(p(a,r-width,h),p(a,r+width,h),p(b,r+width,h),p(b,r-width,h),mul(normal,s),c,m);
-        face(p(a,d,depth),p(a,d,-depth),p(b,d,-depth),p(b,d,depth),mul(rad((a+b)*.5),s),c,m);
+        // Shaded round the curve, or one flat facet flares up white under the moon.
+        const quad=[[a,depth],[a,-depth],[b,-depth],[a,depth],[b,-depth],[b,depth]];
+        if(s<0)quad.reverse();
+        for(const [t,k] of quad)V(p(t,d,k),mul(rad(t),s),r*t,k,c,m);
       }
       if(marks){
         const inner=r-width*(i%marks?.211:.86),rim=r+width*.92;
@@ -1842,8 +1890,54 @@ function funeralCart(surface){
   carvedLeaf(petal(0,-.471),petal(0,-.221),turn(mul(axle,.068)),.04,inside,claret,GARNET);
 }
 
+// How many solid triangles stand before the outdoors begins, and the sheet of the ground.
+let indoorsEnd=0,soil=null;
+// Whether a triangle of timber, bark or stone has its back to every place it can be looked at
+// from: the walks, the room, and the same places mirrored in the puddles and the looking glass.
+// What it belongs to is solid, so its own near side hides it.
+function facesAway(){
+  const eyes=[];
+  for(const y of [-2.6,3])for(const [x,z] of [[-3.4,-10.9],[3.4,-10.9],[6.8,-4.8],[6.8,3.9],[-3.4,1.7],
+    ...[4,7,10,13,15.4].flatMap(z=>[[trail(z)-2,z],[trail(z)+2,z]])])eyes.push(x,y,z);
+  return (a,b)=>{
+    const m=a[b+11];
+    if(m!==WOOD&&m!==BARK&&m!==ROCK&&m!==MOSS&&m!==SHINGLE&&m!==SOIL&&m!==END_GRAIN)return false;
+    const x=a[b],y=a[b+1],z=a[b+2],ex=a[b+12]-x,ey=a[b+13]-y,ez=a[b+14]-z,fx=a[b+24]-x,fy=a[b+25]-y,fz=a[b+26]-z;
+    let nx=ey*fz-ez*fy,ny=ez*fx-ex*fz,nz=ex*fy-ey*fx;
+    if(nx*(a[b+3]+a[b+15]+a[b+27])+ny*(a[b+4]+a[b+16]+a[b+28])+nz*(a[b+5]+a[b+17]+a[b+29])<0){nx=-nx;ny=-ny;nz=-nz}
+    const d=nx*x+ny*y+nz*z;
+    for(let i=0;i<eyes.length;i+=3)if(nx*eyes[i]+ny*eyes[i+1]+nz*eyes[i+2]>d)return false;
+    return true;
+  };
+}
+// The undergrowth is scattered in no order, so that a view of any corner used to draw nearly
+// all of it. Lay the triangles from the given vertex on down again square by square, and leave
+// out what lies wholly in the ground: the undersides of the stones, the feet of posts and roots.
+function layBySquares(stream,size,head,from=0){
+  const all=stream.merged(),rest=all.slice(from*12),squares=new Map(),faces=facesAway();
+  for(let b=0;b<rest.length;b+=36){
+    if(faces(rest,b))continue;
+    let v=b;
+    while(stream===solid&&v<b+36&&rest[v+1]<soil(rest[v],rest[v+2])-.015)v+=12;
+    if(v===b+36)continue;
+    // What is above the head lies apart from the rest, for the views that look up or down.
+    const high=rest[b+1]+rest[b+13]+rest[b+25]>3*head?2**22:0;
+    const k=high+zOrder(floor((rest[b]+rest[b+12]+rest[b+24])/(3*size))+512,floor((rest[b+2]+rest[b+14]+rest[b+26])/(3*size))+512);
+    const square=squares.get(k);
+    if(square)square.push(b);else squares.set(k,[b]);
+  }
+  let o=from*12;
+  for(const [,square] of [...squares].sort((a,b)=>a[0]-b[0]))
+    for(const b of square)for(let j=0;j<36;j++)all[o++]=rest[b+j];
+  stream.parts=[all.subarray(0,o)];stream.count=o/12;
+}
+function layOutdoors(){
+  layBySquares(terrain,4,99);layBySquares(solid,3,4.5,indoorsEnd);layBySquares(plants,4,2.2);layBySquares(woods,8,3);
+}
+
 function forest(){
-  const surface=land();
+  indoorsEnd=solid.count;
+  const surface=soil=land();
   treeLine();splitRail();brush(surface);
   aside(seed,()=>{rearForest();rearFence();rearBrush(surface)});
   aside(91643,()=>trailRemains(surface));
