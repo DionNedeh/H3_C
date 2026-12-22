@@ -640,12 +640,13 @@ const farRail=(()=>{
       bedded(c,[.2,0,0],[0,.052,0],[0,0,.026],oak);
     }
   }
-  // The same chair from a few steps off: its two jaws and the end of the key.
+  // The same chair from a few steps off: its two jaws, each with one rib to give it a side from
+  // either way along the line, and the end of the key.
   function farChair(x,z,side,sole,iron){
     for(const s of [-1,1]){
       const p=(dx,h,d)=>[x+dx,h,z+s*d],lit=mul(iron,1.15),dim=mul(iron,.75);
       face(p(-.07,.16,.03),p(.07,.16,.03),p(.09,sole,.19),p(-.09,sole,.19),norm([0,1.1,s]),lit,IRON,.2,.2,x,z);
-      for(const d of [-1,1])face(p(d*.07,.16,.012),p(d*.07,.16,.03),p(d*.09,sole,.19),p(d*.09,sole,.012),[d,0,0],dim,IRON,.1,.2,x,z);
+      face(p(0,.16,.012),p(0,.16,.03),p(0,sole,.19),p(0,sole,.012),norm([.4,.3,s]),dim,IRON,.1,.2,x,z);
     }
     face([x-.1,.118,z+side*.05],[x+.1,.118,z+side*.05],[x+.1,.16,z+side*.044],[x-.1,.16,z+side*.044],[0,0,side],T(0x5f4630),WOOD,.2,.05,x,z);
   }
@@ -713,23 +714,36 @@ const farRail=(()=>{
         const a=rnd(0,TAU),l=rnd(.14,.34);
         tube([x,0,z],[x+cos(a)*l*.4,l,z+sin(a)*l*.4],.006,0,T(0x7d7359),GRASS,3);
       }
+      // The nearest lengths have the ballast's own skin, or its stones, over all of them.
+      if(lod)ballastBed(6,5,.006,variant*23);
     });
-    return {kit:farKit([[build,12],[build,48],[build,Infinity]]),sleepers:shape.sleepers};
+    return {kit:farKit([[build,12],[build,36],[build,Infinity]]),sleepers:shape.sleepers};
   }
-  // The ballast underfoot: broken stone packed between the sleepers and heaped over their
-  // ends, in patches of three metres that fit the gaps from either end. Each stone is the
-  // worn corner that shows, one broad broken face and two steep ones, dark where it goes down
-  // among its neighbours. Fine snow has sifted in. Near by only, and coarser past the first
-  // few steps.
+  // What shows of the ballast between its larger stones and beyond the last of them: a skin over
+  // the formation in their color, from -half to half along the line, y above it.
+  function ballastBed(half,cols,y,off){
+    const ash=T(0x5a5650,.62),rows=[[-2.12,-.17],[-1.85,y],[1.85,y],[2.12,-.17]];
+    const pt=(i,j)=>[mix(-half,half,i/cols),rows[j][1],rows[j][0]+(i%cols&&j%3===0?(farHash(i*7+off,j*13)-.5)*.22:0)];
+    for(let i=0;i<cols;i++)for(let j=0;j<3;j++){
+      const [a,b,c,d]=[pt(i,j),pt(i,j+1),pt(i+1,j+1),pt(i+1,j)];
+      face(a,b,c,d,norm([0,1,j-1]),mul(ash,.85+.3*farHash(i*3+off,j*5+1)),ROCK,b[2]-a[2],d[0]-a[0],a[2],a[0]+off);
+    }
+  }
+  // The ballast: broken stone packed between the sleepers and heaped over their ends, in
+  // patches of three metres that fit the gaps from either end. Each stone is the worn corner
+  // that shows, one broad broken face and two steep ones, dark where it goes down among its
+  // neighbours. Fine snow has sifted in. Past the first few steps the stones are fewer and
+  // larger, though no taller. Past the last of them the track's own bed goes on alone.
   const PATCH=3;
-  function ballastKit(variant){
-    const stone=T(0x7a766e),ash=T(0x403b37),off=variant*23;
-    const chip=(x,z,r,lift)=>{
+  function ballastKit(){
+    const stone=T(0x7a766e),ash=T(0x403b37),half=PATCH/2;
+    const chip=(x,z,r,high,lift)=>{
       const a=rnd(0,TAU),out=max(0,abs(z)-1.86)*.64,u=rnd(0,9),v=rnd(0,9);
-      // Every patch has the same snow at its ends, so that none shows where it meets the next.
-      const drifted=mix(farFbm(x*.62+off,z*.9,3),farFbm(3.3,abs(z)*1.7,2)*1.1,smooth(.5,1.4,abs(x)));
+      // The snow is the same at both ends, so that none shows where one patch meets the next.
+      const drifted=mix(farFbm(x*.62,z*.9,3),farFbm(3.3,abs(z)*1.7,2)*1.1,smooth(.5,1.4,abs(x)));
       const snow=smooth(.46,.66,drifted+(abs(z)>1.5?.05:0));
-      const base=mul(lerp(stone,ash,rnd()*rnd()),rnd(.6,1.45)),high=r*rnd(.45,.95);
+      const base=mul(lerp(stone,ash,rnd()*rnd()),rnd(.6,1.45));
+      high*=rnd(.45,.95);
       const tip=rnd(0,TAU),far=r*rnd(.2,.75),top=[x+far*cos(tip),lift-out+high*.52,z+far*sin(tip)],ring=[];
       for(let i=0;i<3;i++){
         const f=a+(i+rnd(-.28,.28))*TAU/3,w=r*rnd(.95,1.45);
@@ -741,30 +755,32 @@ const farRail=(()=>{
         for(const [o,k] of [[top,1],[p,.36],[q,.36]])V(o,n,u+(o[0]-x)*1.5,v+(o[2]-z)*1.5,mul(c,k),ROCK);
       }
     };
-    const build=coarse=>aside(farSeed('rail/ballast/'+variant),()=>{
-      const wide=coarse?1.42:1;
+    // wide spreads the heap over fewer stones, size times as large.
+    const build=(wide,size)=>aside(farSeed('rail/ballast/0'),()=>{
       const patch=(x0,x1,z0,z1,pitch,lift)=>{
         const nx=max(1,Math.round((x1-x0)/pitch/wide)),nz=max(1,Math.round((z1-z0)/pitch/wide));
-        for(let i=0;i<nx;i++)for(let j=0;j<nz;j++)
-          chip(mix(x0,x1,(i+.5+rnd(-.3,.3))/nx),mix(z0,z1,(j+.5+rnd(-.3,.3))/nz),pitch*wide*rnd(.6,.85),lift+rnd(-.012,.016));
+        for(let i=0;i<nx;i++)for(let j=0;j<nz;j++){
+          const x=mix(x0,x1,(i+.5+rnd(-.3,.3))/nx),z=mix(z0,z1,(j+.5+rnd(-.3,.3))/nz),r=pitch*rnd(.6,.85);
+          chip(x,z,r*size,r*min(size,1.42),lift+rnd(-.012,.016));
+        }
       };
-      const half=PATCH/2;
       for(let k=-3;k<3;k++)patch(max(-half,k*.6+.12),min(half,k*.6+.48),-1.36,1.36,.12,.02);
       for(const s of [-1,1]){
         patch(-half,half,min(s*1.36,s*1.86),max(s*1.36,s*1.86),.133,.024);
         patch(-half,half,min(s*1.86,s*2.36),max(s*1.86,s*2.36),.166,.018);
       }
       // Loose stones, thrown up on the sleepers and rolled down the shoulder.
-      if(!coarse)for(let i=0;i<10;i++){
+      if(wide<1.5)for(let i=0;i<10;i++){
         const z=i<4?rnd(-1.2,1.2):(rnd()<.5?-1:1)*rnd(1.35,2.3),r=rnd(.026,.06);
         lump([rnd(-half,half),.045-max(0,abs(z)-1.86)*.64,z],[r*rnd(.8,1.3),r*.7,r],vary(stone,.6,1.35),ROCK,5,2,.24);
       }
+      if(wide>2)ballastBed(half,2,.011,0);
     });
-    return farKit([[()=>build(false),7],[()=>build(true),15]],{shadow:false});
+    return farKit([[()=>build(1.17,1.08),6],[()=>build(1.7,1.55),9],[()=>build(5.1,2.5),34]],{shadow:false});
   }
   // Lays track along the main line from x0 to x1, in lengths as near twelve metres as fit,
   // and four patches of ballast to each, turned end for end as it comes.
-  function lay(kits,stones,x0,x1,zAt=lineZ){
+  function lay(kits,ballast,x0,x1,zAt=lineZ){
     const count=max(1,Math.round((x1-x0)/12)),L=(x1-x0)/count;
     for(let k=0;k<count;k++){
       const xa=x0+k*L,xb=xa+L,za=zAt(xa),zb=zAt(xb),ya=bed(xa),yb=bed(xb);
@@ -772,8 +788,8 @@ const farRail=(()=>{
       const {kit}=kits[((floor(xa*7.31+1000)%kits.length)+kits.length)%kits.length];
       farPlace(kit,(xa+xb)/2,(za+zb)/2,{y:(ya+yb)/2,turn,lean:[slope,0],scale});
       for(let i=0;i<12/PATCH;i++){
-        const t=(i+.5)*PATCH/12,r=farHash(floor(xa*3.7),i),back=r*2%1<.5;
-        farPlace(stones[floor(r*stones.length)],mix(xa,xb,t),mix(za,zb,t),
+        const t=(i+.5)*PATCH/12,back=farHash(floor(xa*3.7),i)<.5;
+        farPlace(ballast,mix(xa,xb,t),mix(za,zb,t),
           {y:mix(ya,yb,t),turn:turn+(back?PI:0),lean:[back?-slope:slope,0],scale});
       }
     }
@@ -866,14 +882,12 @@ const farRail=(()=>{
         return [x,lift(x,z)+.3*sin(PI*min(1,u*1.5+.12))*(.55+.9*farNoise(u*3+off,v*2.2))*(1-.25*v*v)-(i%9&&j%8?0:.05),z];
       },(i,j)=>i%9&&j%8?min(1,.5+(1-i/9)*1.4)*smooth(.1,.45,farNoise(i*.6+off,j*.8)+.2):0,{ground:1});
     });
-    // Icicles from the arch and frozen seeps down the face.
+    // Icicles from the arch.
     for(let i=0;i<14;i++){
       const z=rnd(-R+.3,R-.3),top=spring+sqrt(max(0,R*R-z*z));
       icicle([deep(-.05),cess+top+.012,lz+z],rnd(.15,.7),rnd(.012,.03));
     }
-    for(let i=0;i<5;i++){
-      pick([-1,1]);skip(7);
-    }
+    skip(5*7); // Five frozen seeps that used to run down the face here.
     aside(farSeed('rail/seeps'),()=>{
       // Water weeping through the masonry has frozen in fluted sheets down the face, and
       // hangs in a fringe from the string course and the parapet.
@@ -1013,8 +1027,25 @@ const farRail=(()=>{
         }
       }
     };
+    // Nobody climbs the rock or steps off its brow, where the slope alone leaves a few ways
+    // in: a wall along the foot, another along the top, and one across the low end.
+    const bounds=(mouth,end,side)=>{
+      const from=Math.sign(end-mouth),spot=(x,d)=>[x,lineZ(x)+side*d],rise=(x,d)=>farGround(...spot(x,d));
+      let last=null;
+      for(let x=mouth;(end-x)*from>0;x+=2*from){
+        let top=4.2;
+        for(let d=top;d<12;d+=.1)if(rise(x,d+.35)-rise(x,d-.35)>.58)top=d;
+        const here=rise(x,top)-bed(x)+.35>1?[spot(x,3.93),spot(x,top)]:null;
+        if(here){
+          if(last)for(const k of [0,1])farWall(...last[k],...here[k],.1);
+          else farWall(...here[0],...here[1],.1);
+        }
+        last=here;
+      }
+    };
     for(const [x0,x1] of [[-183.6,-139],[147,182]])for(const side of [-1,1]){
       crag(x0,x1,side);
+      if(x0<0)bounds(x1,-179,side);else bounds(x0,179,side);
       // Broken stone in the ditch below, the larger pieces under the breaks.
       for(let x=x0;x<x1;x+=rnd(.45,1.7)){
         const r=rnd(.07,.27)*rnd(.6,1.2),z=lineZ(x)+side*rnd(3.2,4.1),big=r>.14;
@@ -1209,8 +1240,8 @@ const farRail=(()=>{
       x+=l;
     }
     for(let x=x0+.2;x<x1;x+=.84)for(const side of [-1,1]){
+      aside(seed,()=>chair(x,lineZ(x)+side*RAIL_Z,side,.06,iron,.5-farHash(floor(x*31),side),bed(x)));
       skip(2);
-      chair(x,lineZ(x)+side*RAIL_Z,side,.06,iron,.5-farHash(floor(x*31),side),bed(x));
     }
     // The walkway: three planks on the long ties, and a handrail on posts.
     for(const z of [1.68,1.9,2.12])for(let x=x0;x<x1-.1;){
@@ -3776,7 +3807,7 @@ const farRail=(()=>{
         const pa=a.ups[k],pb=b.ups[k];
         if(pa&&pb){
           if(rnd()<.06)continue;
-          span(pa,pb,rnd(.45,.75)+(i===4?.4:0),.006,wireCol,10);
+          span(pa,pb,rnd(.45,.75)+(i===4?.4:0),.006,wireCol,10);skip(4);
         } else if(pa||pb){
           // A wire down: from the standing pole it droops to the ground and lies there.
           const from=pa||pb,to=pa?b:a,mz=mix(from[2],to.z,.55)+rnd(-.5,.5),mx=mix(from[0],to.x,.55);
@@ -3818,7 +3849,8 @@ const farRail=(()=>{
     const x=86.2,lz=lineZ(x),y=bed(x)+RAIL_TOP,wood=T(0x4a3b2d),iron=T(0x222120);
     for(const dx of [-.55,.55])for(const sd of [-1,1]){
       const c=[x+dx,y+.29,lz+sd*RAIL_Z];
-      skip(56);tyre(c,.29,sd,T(0x393431),16);
+      skip(28); // The draws of the plain hoop it had.
+      tyre(c,.29,sd,T(0x393431),16);
       for(let k=0;k<6;k++){const a=k/6*TAU;tube(c,add(c,[cos(a)*.25,sin(a)*.25,0]),.015,.015,iron,IRON,4)}
       disc(add(c,[0,0,-sd*.02]),[0,0,-sd],.05,iron,IRON,8);
     }
@@ -4053,6 +4085,8 @@ const farRail=(()=>{
       const h=i>2?.21:.055,e=mul([cos(yaw),0,sin(yaw)],l/2),a=sub([u,0,v],e),b=add([u,0,v],e);
       a[1]=farGround(a[0],a[2])+h;b[1]=farGround(b[0],b[2])+h;
       beam(a,b,.13,.25,vary(T(0x43382e),.6,1.15),WOOD);
+      const p=lerp(a,b,.05),q=lerp(b,a,.05);
+      farWall(p[0],p[2],q[0],q[2],.25,min(a[1],b[1])-.07,max(a[1],b[1])+.07);
       if(i<4)snowcap((t,s)=>add(lerp(a,b,t/l),[0,.065,s]),l,.2,.035,{pitch:.4,bare:.38});
     }
   }
@@ -4126,9 +4160,9 @@ const farRail=(()=>{
 
   // ---- The siding: points off the main line, a straight to the buffer stop, and a goods
   // van that has stood there a long time with its door half open.
-  function siding(kits,stones){
+  function siding(kits,ballast){
     const iron=T(0x24211e),rail=T(0x4e3326),head=T(0x5c4436);
-    lay(kits,stones,SB,SC-.2,()=>SZ);
+    lay(kits,ballast,SB,SC-.2,()=>SZ);
     aside(farSeed('rail/turnout'),()=>turnout(kits,iron,rail,head));
     skip(2*16*3*2+Math.round((SB-SA)/.6)*4+4); // Old turnout's UV and colour draws.
     // The point lever.
@@ -4153,7 +4187,8 @@ const farRail=(()=>{
       const c=[vx+dx,vy+.46,SZ+sd*RAIL_Z];
       // Open spoked wheels, with the tread on the rail head. Connect
       // the axle box to the solebar with a pair of leaf springs.
-      skip(64);tyre(c,.46,sd,T(0x393431));
+      skip(32); // As on the handcar.
+      tyre(c,.46,sd,T(0x393431));
       for(let k=0;k<8;k++){const a=k/8*TAU;tube(c,add(c,[cos(a)*.422,sin(a)*.422,0]),.024,.021,iron,IRON,3)}
       const bearing=at(c,Z,sd*.204);
       box(...bearing,.213,.197,.169,iron,IRON);
@@ -4262,9 +4297,9 @@ const farRail=(()=>{
 
   // ---- Everything, in order.
   function build(){
-    const kits=[0,1,2,3].map(trackKit),stones=[0,1].map(ballastKit);
-    lay(kits,stones,XW-3.3,TA-1.5);
-    lay(kits,stones,TB+1.5,XE+3.3);
+    const kits=[0,1,2,3].map(trackKit),ballast=ballastKit();
+    lay(kits,ballast,XW-3.3,TA-1.5);
+    lay(kits,ballast,TB+1.5,XE+3.3);
     tunnel(XE,1);
     tunnel(XW,-1);
     trestle();
@@ -4278,7 +4313,7 @@ const farRail=(()=>{
     distantSignal();
     leverFrame();
     handcar();
-    siding(kits,stones);
+    siding(kits,ballast);
     telegraph();
     fences();
     lineside();
