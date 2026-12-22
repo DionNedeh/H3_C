@@ -708,7 +708,7 @@ function spireButtress(deg,F){
 function spireDressings(F,G,ops){
   const T=spireTone,trim=tint(0x7d766a);
   for(let k=0;k<8;k++){
-    const deg=k*45+22.5,vd=dir(deg*PI/180);
+    const deg=k*45+22.5;
     for(const [a,y0,y1] of [[2.26,F+8.72,F+15.24],[2.16,F+15.5,F+21.8]]){
       const r=a/cos(PI/8)+.035,p=y=>spirePolar(r,deg,y),n=2;
       for(let i=0;i<n;i++)tube(p(mix(y0,y1,i/n)),p(mix(y0,y1,(i+1)/n)),.078,.078,mul(T.stone,rnd(.85,1.2)),SLATE,6);
@@ -716,7 +716,7 @@ function spireDressings(F,G,ops){
     }
     // The arch tables. A bay gives way where a slit's lintel needs the room.
     for(const [a,y] of [[2.36,F+8.4],[2.26,F+15.2]]){
-      const L=a*SPIRE_T-.1,count=4,step=2*L/count,n=spireN(k),u=spireU(k);
+      const L=a*SPIRE_T-.1,count=4,step=2*L/count,n=spireN(k);
       const P=(x,h,d=.05)=>spireFace(k,a+d,x,y+h),clear=x=>!ops.some(o=>o.k===k&&!o.niche&&abs(x-o.s)<.34&&o.top+.24>y-.42&&o.y0<y);
       for(let i=0;i<=count;i++){
         const x=-L+i*step;
@@ -794,13 +794,14 @@ function spireCrocket(p,out,s,col){
   const q=at(at(p,out,s),Y,s*.12);
   tube(at(p,out,-s*.3),q,s*.26,s*.36,col,SLATE,4);tube(q,at(at(q,out,s*.12),Y,s*.72),s*.36,0,col,SLATE,3);
 }
-// A blind lancet: a dark field between slender shafts, with a pointed head.
+// A blind lancet: a dark field between slender shafts, with a pointed head. The field stands
+// clear of the proudest stones of the wall behind it.
 function spireBlind(o,u,n,w,y0,ys,col,{r=.045,caps=true}={}){
-  const P=(x,y,d=0)=>at(at(at(o,u,x),Y,y),n,d),h=w*.95,dark=mul(spireTone.core,.62),q=w/2;
-  face(P(q,y0,.004),P(-q,y0,.004),P(-q,ys,.004),P(q,ys,.004),n,dark,SLATE,w,ys-y0);
-  spireFacet(P(-q,ys,.004),P(-q*.62,ys+h*.62,.004),P(q*.62,ys+h*.62,.004),n,dark);
-  spireFacet(P(-q,ys,.004),P(q*.62,ys+h*.62,.004),P(q,ys,.004),n,dark);
-  spireFacet(P(-q*.62,ys+h*.62,.004),P(0,ys+h,.004),P(q*.62,ys+h*.62,.004),n,dark);
+  const P=(x,y,d=0)=>at(at(at(o,u,x),Y,y),n,d),F=(x,y)=>P(x,y,.012),h=w*.95,dark=mul(spireTone.core,.62),q=w/2;
+  face(F(q,y0),F(-q,y0),F(-q,ys),F(q,ys),n,dark,SLATE,w,ys-y0);
+  spireFacet(F(-q,ys),F(-q*.62,ys+h*.62),F(q*.62,ys+h*.62),n,dark);
+  spireFacet(F(-q,ys),F(q*.62,ys+h*.62),F(q,ys),n,dark);
+  spireFacet(F(-q*.62,ys+h*.62),F(0,ys+h),F(q*.62,ys+h*.62),n,dark);
   for(const s of [-1,1]){
     wire([P(s*q,y0,.01),P(s*q,ys,.01),P(s*q*.62,ys+h*.62,.012),P(-s*r*.3,ys+h+r*.4,.012)],r,col,SLATE,caps?5:4);
     if(caps)for(const [y,k] of [[ys,1.55],[y0+r*1.2,1.75]])tube(P(s*q,y-r*1.1,.01),P(s*q,y+r*1.1,.01),r*k*.8,r*k,col,SLATE,5,true);
@@ -1345,8 +1346,7 @@ function spireGallery(F,G){
     block(at(pc,Y,.136),mul(vdir,.3),mul(Y,.332),mul(vt,.3),mul(T.stone,.9),SLATE);
     lathe(pc,[[.122,-.263],[.181,-.205],[.209,-.147],[.209,-.044],[.233,-.014],[.233,.03],[.131,.071]],8,T.stone,SLATE);
     if(stub){
-      // Keep the old rubble's draws so the icicles below stay put.
-      skip(13);
+      skip(13); // Sets where the icicles below hang.
       aside(farSeed('spire/pin'+k),()=>spirePinSocket(pc,vdir,vt));
       continue;
     }
@@ -2008,7 +2008,7 @@ function spireLampBody(p,size){
 
 function spireLamps(F,G,ops){
   const T=spireTone,lantern=(p,size)=>{
-    skip(14); // Old square lantern.
+    skip(14); // Sets the turn and the grain of the ironwork that follows.
     aside(farSeed('spire/lantern'),()=>spireLampBody(p,size));
   };
   // The gallery lantern: an iron post on the coping, an arm out, a short chain.
