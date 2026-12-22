@@ -275,7 +275,7 @@ function cabinTokens(){
     // The ones under the eaves still burn. Wax has run over the rail.
     for(const [i,h] of [.095,.19,.133,.072,.149].entries()){
       const x=d*(1.52+i*.104),z=1.84+rnd(-.025,.025);
-      taper(x,1.705,z,h,i===1||i===2||i===4?[4.4,.78,.16]:null);
+      taper(x,1.705,z,h,i===1||i===2||i===4?[4,1.02,.23]:null);
       // Wax from the foot has crept to the edge of the rail and hangs there.
       const end=rnd(1.48,1.68),run=mul(tint(0xa8926c),.8),wide=.005+.0022*(i%3),y=mix(1.665,1.6,(1.68-end)*5);
       aside(seed,()=>{
@@ -287,7 +287,7 @@ function cabinTokens(){
     }
     aside(seed,()=>newelLantern(d*1.044,3.28));
     skip(14);
-    taper(d*1.044,1.108,3.28,.128,[6.6,1.56,.33]);
+    taper(d*1.044,1.108,3.28,.128,[5.6,1.6,.38]);
     const strand=[];
     for(let j=0;j<=18;j++){
       const f=j/18,h=sin(f*PI);
@@ -313,7 +313,7 @@ function cabinTokens(){
 function taper(x,y,z,h,flame){
   aside(seed,()=>{
     // On the front the unpatterned plaster surface has just enough shine for wax.
-    const m=batch===solid?PLASTER:CLOTH,tallow=flame&&m===PLASTER?tint(0xa8926c,.76):tint(0xc9ad84,.8);
+    const m=batch===solid?PLASTER:CLOTH,tallow=m===PLASTER&&z>0?tint(0xa89678,flame?.5:.42):tint(0xc9ad84,.8);
     const low=rnd(0,TAU),swell=rnd(0,TAU),foot=rnd(1.18,1.36),r=.0335,k=m===CLOTH?8:11,lit=flame?1:.62;
     const lip=a=>-.0085*pow(max(0,cos(a-low)),3);
     const rows=[[r*foot,-.002,.8],[r*foot*.97,.004,.9],[r*1.2,.0095,.92],[r*1.04,.019,.86],[r*.99,h*.45,.86+.2*lit],

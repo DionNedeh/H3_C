@@ -399,7 +399,7 @@ function porchScreen(){
       // The line continues below the handrail in a recessed panel.
       if(k<2){
         box(x,1.236,1.929,.101,.572,.022,tar);
-        carvedLeaf(p(0,1.015,1.938),p(0,1.504,1.938),[.048,0,0],.022,Z,brass);
+        carvedLeaf(p(0,1.015,1.938),p(0,1.504,1.938),[.036,0,0],.026,Z,mul(brass,.42));
       }
       // On the side facing the door, stop the moulding where the rail
       // socket and the return of the support both meet the post.
@@ -588,6 +588,15 @@ function entranceCarving(){
   }
   carvedLeaf(p(.554,.286,.033),p(.554,.91,.033),mul(u,.13),.017,n,burl,WOOD);
   carvedLeaf(p(.554,.394,.047),p(.554,.791,.047),mul(u,.058),.018,n,leaf);
+  // The lantern hangs outside the sill and its light ends there, so what the porch boards
+  // throw back up onto the leaf is painted on: most on the free edge, less by the hinge.
+  const a=batch.merged();
+  for(let i=0;i<a.length;i+=12){
+    if(a[i+3]*n[0]+a[i+5]*n[2]<.2)continue;
+    const w=(a[i]-hinge[0])*u[0]+(a[i+2]-hinge[2])*u[2],k=1.25+smooth(.08,.55,w)*(a[i+11]===WOOD?1.4:1.25);
+    for(let j=8;j<11;j++)a[i+j]*=k;
+  }
+  batch.parts=[a];
   batch=solid;
 }
 

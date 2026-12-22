@@ -49,24 +49,36 @@ function creepers(){
     }
     for(let i=0;i<5;i++)trailing([x,1.714,1.919],rnd(.514,1.486),[-Math.sign(x),-.057,.016]);
   }
-  // Rusted downspout with an offset elbow and brackets.
-  wire([[3.71,3.262,2.202],[3.71,3.015,2.202],[3.688,2.827,1.871],[3.692,.414,1.871],[3.727,.26,2.124]],.057,steel,IRON,12);
-  for(let y of [.881,2.467])tube([3.69,y,1.871],[3.69,y+.058,1.871],.067,.067,rust,IRON,12);
-  aside(21330,()=>{
-    // Clamps tie back to the corner post. Cast sockets cover the mitres,
-    // with a rolled lip and dark bore at the foot of the pipe.
+  // The downspout, in the same green copper as the gutter.
+  skip(12);
+  aside(21331,()=>{
+    const patina=tint(0x5c8a7a,.95),copper=tint(0x9a6547,1),pipe=mul(lerp(copper,patina,.35),.8);
+    const top=[3.71,3.262,2.202],bend=[3.71,3.015,2.202],head=[3.69,2.827,1.871],foot=[3.69,.414,1.871],lip=[3.727,.26,2.124];
+    tube(top,bend,.053,.053,pipe,IRON,10);tube(bend,head,.053,.053,mul(pipe,.9),IRON,10);tube(foot,lip,.053,.053,mul(pipe,.85),IRON,10);
+    // The long drop is three lengths, each stood in the flared mouth of the one below. Lime
+    // and verdigris have run down from every mouth and from the clamps.
+    const wept=mul(lerp(copper,patina,.72),.85),bare=mul(copper,.7),rows=[[.053,.4,mul(pipe,.7)],[.053,.62,pipe]];
+    for(const [y,mouth] of [[.91,0],[1.29,1],[2.13,1],[2.496,0]]){
+      rows.push([.053,y-.2,pipe],[.053,y-.034,wept]);
+      if(mouth)rows.push([.0625,y-.02,wept],[.064,y+.035,bare],[.0535,y+.037,mul(pipe,.35)],[.053,y+.1,mul(pipe,.9)]);
+      else rows.push([.063,y-.03,bare],[.065,y-.02,bare],[.062,y,mul(copper,.55)],[.065,y+.02,bare],[.063,y+.03,bare],[.053,y+.034,mul(pipe,.6)]);
+    }
+    rows.push([.053,2.84,pipe]);
+    turned([3.69,0,1.871],rows,10,patina,IRON);
+    for(const joint of [bend,head,foot])lump(joint,[.061,.061,.061],mul(lerp(patina,copper,.5),.75),IRON,10,6,0);
+    // Clamps tie back to the corner post.
     for(const y of [.91,2.496]){
-      box(3.58,y,1.871,.167,.041,.029,rust,IRON);
+      box(3.58,y,1.871,.167,.041,.029,steel,IRON);
       box(3.54,y,1.871,.022,.143,.076,steel,IRON);
     }
-    for(const p of [[3.71,3.015,2.202],[3.688,2.827,1.871],[3.692,.414,1.871]])
-      lump(p,[.064,.069,.068],rust,IRON,10,5,.007);
-    lathe([3.71,3.113,2.202],[[.06,0],[.07,.013],[.071,.063],[.122,.139],[.128,.163]],10,steel);
-    const lip=[3.727,.26,2.124],axis=norm([.035,-.154,.253]),end=t=>at(lip,axis,t);
-    tube(end(-.053),end(.009),.062,.067,rust,IRON,12);
-    tube(end(.009),end(.018),.067,.054,steel,IRON,12);
-    tube(end(.018),end(-.028),.054,.052,tar,IRON,12);
-    tube(end(-.031),end(-.028),.053,.053,tint(0x0b0b0a),IRON,12,true);
+    lathe([3.71,3.113,2.202],[[.058,0],[.068,.013],[.069,.063],[.122,.139],[.128,.163]],10,mul(patina,.7));
+    const axis=norm(sub(lip,foot)),end=t=>at(lip,axis,t);
+    tube(end(-.03),end(.009),.056,.063,mul(wept,.7),IRON,10);
+    tube(end(.009),end(.014),.063,.051,bare,IRON,10);
+    tube(end(.014),end(-.028),.051,.05,tar,IRON,10);
+    tube(end(-.031),end(-.028),.0505,.0505,tint(0x0b0b0a),IRON,10,true);
+  });
+  aside(21330,()=>{
     // Rain has shaken petals loose from the canes around the posts.
     // Folded edges catch the lantern light against the porch boards.
     for(const side of [-1,1])for(let i=0;i<13;i++){
@@ -108,15 +120,18 @@ function understory(){
     tube(mid,at(mid,dir(a-1.131,.468),l*.673),l*.022,.001,dark,BARK,4);
   }
   // Dead saplings between the high canopy and the low brush.
-  function twig(p,angle,L,r,depth){
+  // None grows across a walk at the height of the face: such a branch is broken off at the fork.
+  const inWay=q=>q[1]-ground(q[0],q[2])<2.2&&walkZones.some(inside=>inside(q[0],q[2]));
+  function twig(p,angle,L,r,depth,gone=false){
     let phi=angle+rnd(-.41,.41);
     let b=at(p,dir(phi,rnd(.34,1.957)),L);
+    gone||=inWay(b);
     // The terminal sprays taper right to a point. Each tip needs only
     // four triangles and keeps the branch seeds in exactly the same order.
-    tube(p,b,r,depth?r*.516:0,dark,BARK,depth>2?4:3);
+    if(gone)skip(2);else tube(p,b,r,depth?r*.516:0,dark,BARK,depth>2?4:3);
     if(depth>0){
-      twig(b,phi,L*rnd(.563,.84),r*.56,depth-1);
-      for(let d of [-1,1])twig(lerp(p,b,rnd(.467,.941)),phi+d*rnd(.53,1.766),L*rnd(.378,.853),r*.43,depth-1);
+      twig(b,phi,L*rnd(.563,.84),r*.56,depth-1,gone);
+      for(let d of [-1,1])twig(lerp(p,b,rnd(.467,.941)),phi+d*rnd(.53,1.766),L*rnd(.378,.853),r*.43,depth-1,gone);
     }
   }
   for(let i=0;i<45;i++){
@@ -130,6 +145,8 @@ function understory(){
     for(let k=0;k<4;k++)twig([x,ground(x,z),z],rnd(0,TAU),cut*rnd(.257,.959),
       rnd(.02,.043)*sqrt(cut),3);
   }
+  // The last of the outdoors to be built.
+  layOutdoors();
 }
 
 // Phase 4: the things that keep watch outside.

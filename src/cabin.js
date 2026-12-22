@@ -158,8 +158,9 @@ function cabin(){
   }
   for(const x of [-3.39,-1.2,1.2,3.39]){
     for(const z of [.18,1.78]){
-      box(x,.25,z,.39,.51,.41,dark,ROCK);
-      box(x,.52,z,.44,.13,.45,tint(0x635e56),ROCK);
+      // The cap stops under the beam. Any higher and its face shows through the front joist.
+      box(x,.165,z,.39,.34,.41,dark,ROCK);
+      box(x,.4,z,.44,.13,.45,tint(0x635e56,.7),ROCK);
     }
     beam([x,.56,-.12],[x,.56,2.03],.19,.15,dark);
   }
@@ -888,7 +889,8 @@ function roof(){
         let size=min(t+.011,step*1.39)+rnd(-.025,.026);
         let p=at(at(at(peak,u,off+b*.5),down,t-size*.5),n,.093+rnd(-.007,.007));
         let col=mul(pick([tint(0x4a4138),tint(0x4f493e),tint(0x463e38),tint(0x514136)]),rnd(.56,1.18));
-        shake(p,at(mul(down,size),n,.047),mul(u,b-.005),mul(n,.042),col);
+        // No walk is high enough to see over the eaves of the two long slopes.
+        if(u===Z&&k>1)skip(2);else shake(p,at(mul(down,size),n,.047),mul(u,b-.005),mul(n,.042),col);
         off+=b;
       }
     }
