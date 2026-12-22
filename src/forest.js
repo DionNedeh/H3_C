@@ -183,15 +183,15 @@ function boulder(p,[rx,ry,rz],col,mat=MOSS,k=14,bands=7){
 // One root of a tree at x, z whose foot is r thick: it leaves the trunk as a buttress,
 // settles onto the ground, wanders off along angle a and dives under. reach is in metres.
 function root(x,z,r,a,reach,thick,col,forked){
-  const points=[],radii=[],climb=r*rnd(1.3,2.9),bend=rnd(-.5,.5),wave=rnd(0,TAU);
-  for(let j=0;j<=7;j++){
-    const t=j/7,d=r*.18+reach*t*(.7+.3*t),b=a+bend*t+.16*sin(wave+t*7)*t;
-    const u=x+d*cos(b),v=z+d*sin(b),R=j===7?0:j?thick*(1.08-.94*pow(t,.7)):thick*.45;
+  const points=[],radii=[],climb=r*rnd(1.3,2.9),bend=rnd(-.5,.5),wave=rnd(0,TAU),N=forked?7:5;
+  for(let j=0;j<=N;j++){
+    const t=j/N,d=r*.18+reach*t*(.7+.3*t),b=a+bend*t+.16*sin(wave+t*7)*t;
+    const u=x+d*cos(b),v=z+d*sin(b),R=j===N?0:j?thick*(1.08-.94*pow(t,.7)):thick*.45;
     // Half sunk where it lies, proud of the trunk's own flare where it starts.
     const h=ground(u,v)+R*(.25-1.5*t*t)+climb*pow(max(0,1-t*2.5),1.7);
     points.push([u,h,v]);radii.push(R);
   }
-  sweep(points,radii,6,col);
+  sweep(points,radii,forked?6:5,col);
   if(forked)aside(floor(reach*1e6),()=>{
     const p=points[3],side=pick([-1,1]),b=a+bend*.5+side*rnd(.5,.9),L=reach*rnd(.35,.55),q=[],R=radii[3]*.72;
     for(let j=0;j<=4;j++){
@@ -295,7 +295,7 @@ function pine(x,z,H,r,lod=0){
   }else tube(pos,axis(.52),r*1.13,r*.62,c,BARK,6);
   if(lod)tube(axis(.52),axis(1),r*.62,.015,c,BARK,6);else skip(2);
   let base=rnd(.16,.47),count=lod?73:108,angle=rnd(0,TAU);
-  const far=lod&&fromPath(x,z)>15;
+  const away=lod?fromPath(x,z):0;
   for(let i=0;i<count;i++){
     let t=i/count,f=.104+t*.897;
     let a=angle+i*2.405+rnd(-.23,.23),d=dir(a);
@@ -319,7 +319,7 @@ function pine(x,z,H,r,lod=0){
     }
     const color=mul(green,rnd(.66,1.13));
     skip(1); // the roll of the old second card
-    aside(i*7919+floor(abs(x*517+z*911)),()=>bough(root,mid,tip,a,width,color,lod?(far?1:f<.45?3:f<.75?2:1):f<.62?9:5));
+    aside(i*7919+floor(abs(x*517+z*911)),()=>bough(root,mid,tip,a,width,color,lod?(away>15?1:away>10?(f<.45?2:1):f<.45?3:f<.75?2:1):f<.62?9:5));
     if(!lod)batch=solid;
   }
 }
@@ -559,14 +559,16 @@ function steppingStones(surface){
     left-=L;
   }
 }
-// Beard lichen on the bare limbs near the trail, never across the moon.
+// Beard lichen on the bare limbs over the verges. None hangs over the trail itself or
+// across the moon, where it would cut the view of the cabin.
 function hangLichen(){
   batch=plants;
   for(const log of Object.values(perches))for(const [a,b,r] of log){
     const roll=rnd(),d=sub(b,a),L=hypot(...d);
     if(roll>.13||r>.085||L<.1||abs(d[1])>L*.72||a[1]<2.4||a[1]>9.5)continue;
-    const p=at(lerp(a,b,rnd(.2,.8)),Y,-r*.4),drop=rnd(.3,.72),turn=rnd(0,TAU),c=mul(tint(0x6c7466),rnd(.4,.75));
-    if(moonlit(p)||fromPath(p[0],p[2])>6.5)continue;
+    const p=at(lerp(a,b,rnd(.2,.8)),Y,-r*.4),drop=rnd(.3,.72),turn=rnd(0,TAU),c=mul(tint(0x6c7466),rnd(.34,.6));
+    const path=fromPath(p[0],p[2]);
+    if(moonlit(p)||path<1.7||path>6.5)continue;
     for(let i=0;i<(drop>.36?2:1);i++){
       const u=dir(turn+i*1.4);
       card(p,at(at(p,Y,-drop*(1-.3*i)),u,rnd(-.05,.05)),mul(u,drop*rnd(.24,.36)),c,FIR,norm(at(dir(turn+i*1.4+PI/2),Y,.5)),.8);
@@ -1360,6 +1362,12 @@ function coldFrame(surface){
         const n=norm(add(glassNormal,[rnd(-.05,.05),0,rnd(-.05,.05)])),k=rnd(.5,.9);
         const shade=[mul(c,.26*k),mul(c,.34*k),mul(c,.95*k),mul(c,.72*k)],pts=[panel(a,t),panel(b,t),panel(b,t+.5),panel(a,t+.5)];
         for(const q of [0,2,1,0,3,2])V(pts[q],n,q===1||q===2?.35:0,q>1?.49:0,shade[q],GLASS);
+        // Algae creeps in from the corners of each pane.
+        for(const [e,h,s,q] of [[a,t,1,1],[b,t,-1,1],[a,t+.47,1,-1],[b,t+.47,-1,-1]]){
+          const reach=(b-a)*rnd(.08,.34),climb=rnd(.05,.2)*q,film=mul(tint(0x39422a),rnd(.35,.7));
+          const pts=[panel(e,h,.002),panel(e+s*reach,h,.002),panel(e+s*reach*.42,h+climb*.4,.002),panel(e,h+climb,.002)];
+          for(const j of s*q>0?[0,2,1,0,3,2]:[0,1,2,0,2,3])V(pts[j],glassNormal,pts[j][0],pts[j][2],film,MOSS);
+        }
         const silt=rnd(.03,.065);
         face(panel(a,t+.47-silt,.003),panel(b,t+.47-silt*rnd(.4,1),.003),panel(b,t+.475,.003),panel(a,t+.475,.003),glassNormal,mul(tint(0x4a4230),rnd(.5,.8)),MOSS,.35,.05);
       });
@@ -1411,8 +1419,8 @@ function coldFrame(surface){
   // A nested pair of clay pots beside the frame.
   const foot=[x-.61,surface(x-.61,z+.83)-.054,z+.83];
   for(let j=0;j<2;j++)
-    lathe(at(foot,Y,j*.148),[[.112,0],[.171,.247],[.188,.254],[.189,.313],[.156,.312],
-      [.147,.246],[.093,.041],[0,.038]],11,mul(brick,1.36-j*.36),ROCK);
+    turnedStone(at(foot,Y,j*.148),[[.112,0],[.144,.13],[.171,.247],[.188,.254],[.192,.284],[.186,.31],[.17,.316],[.156,.309],
+      [.147,.246],[.093,.041],[0,.038]],16,mul(brick,1.36-j*.36),ROCK);
   winterRose(at(foot,Y,.174),.86,.59,true);
 }
 
