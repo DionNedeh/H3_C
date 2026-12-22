@@ -113,7 +113,7 @@ function understory(){
     let b=at(p,dir(phi,rnd(.34,1.957)),L);
     // The terminal sprays taper right to a point. Each tip needs only
     // four triangles and keeps the branch seeds in exactly the same order.
-    tube(p,b,r,depth?r*.516:0,dark,BARK,depth>1?4:3);
+    tube(p,b,r,depth?r*.516:0,dark,BARK,depth>2?4:3);
     if(depth>0){
       twig(b,phi,L*rnd(.563,.84),r*.56,depth-1);
       for(let d of [-1,1])twig(lerp(p,b,rnd(.467,.941)),phi+d*rnd(.53,1.766),L*rnd(.378,.853),r*.43,depth-1);
