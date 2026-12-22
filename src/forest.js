@@ -26,23 +26,41 @@ function land(){
   let xs=[],zs=[];
   for(let x=-63;x<=63;) {xs.push(x);x+=abs(x)<8?.094:abs(x)<14?.26:1.25}
   for(let z=-66;z<=46;) {zs.push(z);z+=(z>-2&&z<15)?.097:z>-9?.34:1.21}
+  // The trail needs every row and column, the far banks do not. Out there one point stands
+  // in for its neighbours: columns before and behind the clearing, rows out to the sides.
+  // Triangles between points that share a stand-in vanish and the sheet stays whole.
+  const span=(list,a,b)=>[list.findIndex(q=>q>a),list.findLastIndex(q=>q<b)];
+  const thin=([a,b],step)=>i=>i<a||i>b?i:min(b,a+step*Math.round((i-a)/step));
+  const column=thin(span(xs,-8,8),6),bankRow=thin(span(zs,-2,15),8);
+  const farRow=j=>zs[j]<-9.2||zs[j]>15.7,outer=i=>abs(xs[i])>13.8;
+  const stride=xs.length,stand=new Int32Array(stride*zs.length);
   // Keep a temporary copy of the sampled heights while dressing the trail.
   // A second ground() lookup misses the coarse triangles on the outer banks.
-  const heights=new Float32Array(xs.length*zs.length);
-  let row,index=0;
-  for(let z of zs){
-    let line=[];
-    for(let x of xs){
-      let y=ground(x,z),n=norm([ground(x-.058,z)-ground(x+.058,z),.116,ground(x,z-.058)-ground(x,z+.058)]);
-      heights[index++]=y;
-      let k=smooth(1.1,2.68,road(x,z));
-      let c=lerp(tint(0x665342),tint(0x424126),k);
-      line.push([[x,y,z],n,mul(c,(.89+.22*noise(x*2,z*2))*mix(.46,1,smooth(-.015,.113,y)))]);
-    }
-    if(row)for(let i=1;i<line.length;i++){
-      for(let [p,n,c] of [row[i-1],line[i-1],row[i],row[i],line[i-1],line[i]]) V(p,n,p[0],p[2],c,SOIL);
-    }
-    row=line;
+  const heights=new Float32Array(stand.length),points=new Array(stand.length);
+  zs.forEach((z,j)=>xs.forEach((x,i)=>{
+    const k=i+stride*j;
+    stand[k]=(farRow(j)?column(i):i)+stride*(outer(i)?bankRow(j):j);
+    if(stand[k]!==k)return;
+    const y=heights[k]=ground(x,z),n=norm([ground(x-.058,z)-ground(x+.058,z),.116,ground(x,z-.058)-ground(x,z+.058)]);
+    const c=lerp(tint(0x665342),tint(0x424126),smooth(1.1,2.68,road(x,z)));
+    points[k]=[[x,y,z],n,mul(c,(.89+.22*noise(x*2,z*2))*mix(.46,1,smooth(-.015,.113,y)))];
+  }));
+  // The points left out lie on the line between the two kept on either side of them.
+  const between=(k,d,q,at)=>{
+    if(points[k])return;
+    let a=1,b=1;
+    while(!points[k-a*d])a++;
+    while(!points[k+b*d])b++;
+    heights[k]=mix(heights[k-a*d],heights[k+b*d],(q[at]-q[at-a])/(q[at+b]-q[at-a]));
+  };
+  for(let j=0;j<zs.length;j++)for(let i=0;i<stride;i++)
+    if(farRow(j))between(i+stride*j,1,xs,i);else between(i+stride*j,stride,zs,j);
+  const triangle=(a,b,c)=>{
+    if(a!==b&&b!==c&&c!==a)for(const k of [a,b,c]){const [p,n,col]=points[k];V(p,n,p[0],p[2],col,SOIL)}
+  };
+  for(let j=1;j<zs.length;j++)for(let i=1;i<stride;i++){
+    const k=i+stride*j,b=stand[k-1],c=stand[k-stride];
+    triangle(stand[k-stride-1],b,c);triangle(c,b,stand[k]);
   }
   batch=pond;
   face([-12,0,-5],[-12,0,19],[13,0,19],[13,0,-5],Y,tint(0x21201a),WATER);
@@ -55,7 +73,7 @@ function land(){
     return lo;
   }
   return (x,z)=>{
-    const i=cell(xs,x),j=cell(zs,z),stride=xs.length,k=i+stride*j;
+    const i=cell(xs,x),j=cell(zs,z),k=i+stride*j;
     const u=(x-xs[i])/(xs[i+1]-xs[i]),v=(z-zs[j])/(zs[j+1]-zs[j]);
     const a=heights[k+1],b=heights[k+stride];
     return u+v<=1 ? heights[k]*(1-u-v)+a*u+b*v
@@ -99,6 +117,35 @@ function barkColumn(points,radii,sides,col){
     }
   }
 }
+// Where the moon must show through: on the trail as pools of light, [x, z, radius], and
+// down the lane from the trail head to the moon itself.
+const moonPools=[[.74,6.35,.62],[1.05,7.5,.5],[1.72,8.75,.55],[2.25,10.1,.6],[3.6,12.35,.95]];
+function moonlit(p){
+  const t=p[1]/.313,x=p[0]+.618*t,z=p[2]+.807*t;
+  if(moonPools.some(([a,b,r])=>hypot(x-a,z-b)<r))return true;
+  const w=sub(p,[5.247,1.306,13.862]),s=dot(w,[-.618,.313,-.807]);
+  return s>0&&hypot(...at(w,[-.618,.313,-.807],-s))<.066*s+.12;
+}
+// How far a tree stands from where the viewer can walk.
+function fromPath(x,z){
+  const a=clamp(z,3,15),b=clamp(z,-4.6,3.7);
+  return min(hypot(x-trail(a),z-a),hypot(x-4.8,z-b));
+}
+// A conifer's bough. Flat sprays leave the limb on both sides, longest where the limb is
+// oldest, and hang a little from it, with one along the tip. The gaps between them are
+// real, so the outline stays feathery at any distance.
+function bough(root,mid,tip,a,width,col,count){
+  const u=dir(a),side=dir(a+PI/2),along=t=>t<.5?lerp(root,mid,2*t):lerp(mid,tip,2*t-1);
+  for(let i=0;i<count;i++){
+    const t=.1+.8*(i+rnd(.1,.9))/count,s=i%2?1:-1;
+    const d=norm(add(at(mul(u,.4+1.1*t),side,s*(1.08-.5*t)),[0,rnd(-.5,-.02),0]));
+    const L=width*(.57-.31*t)*rnd(.78,1.24),p=along(t);
+    if(moonlit(at(p,d,L*.6)))continue;
+    card(p,at(p,d,L),mul(norm(at(cross(d,Y),Y,rnd(-.8,.8))),L*.86),mul(col,rnd(.7,1.22)),FIR,norm(at(at(Y,side,s*.42),u,.3)),.8);
+  }
+  const p=along(.5);
+  card(p,at(tip,sub(tip,p),.12),mul(norm(at(side,Y,rnd(-.5,.5))),width*.46),col,FIR,norm(at(Y,u,.48)),.75);
+}
 function pine(x,z,H,r,lod=0){
   if(lod&&x<-4&&abs(x-5.247-(z-13.708)*.771)<(13.708-z)*.107)return;
   let bottom=ground(x,z)-.14;
@@ -108,6 +155,9 @@ function pine(x,z,H,r,lod=0){
   if(lod===2){
     batch=woods;
     let w=H*rnd(.224,.325);
+    // A pair of crossed cards holds up only in the mist. The nearest are grown in full,
+    // and farther out behind the gate, where the drive leaves the view open.
+    if(fromPath(x,z)<(z>15?23:17))return aside(floor(abs(x*517+z*911)),()=>pine(x,z,H,r,1));
     for(let i of [0,1])card(pos,axis(1),mul(dir(i*1.57+.23),w),mul(green,.57),DISTANT,Y);
     return;
   }
@@ -146,17 +196,10 @@ function pine(x,z,H,r,lod=0){
       tube(mid,tip,.021,0,c,BARK,3);
       batch=plants;
     }
-    let j=dir(a+1.571);
-    let scale=width*(lod?.732:.592),color=mul(green,rnd(.66,1.13));
-    card(lerp(root,tip,-.07),tip,mul(j,scale),color,FIR,norm(at(Y,d,.48)),.77);
-    card(root,tip,mul(norm(at(Y,j,rnd(-.6,.6))),scale*.845),mul(color,.92),FIR,norm(at(j,Y,.62)),.733);
-    if(!lod){
-      for(let s of [-1,1]){
-        let v=at(lerp(root,tip,.876),dir(a+1.57*s,-.42),width*.251);
-        card(lerp(root,mid,.34),v,mul(norm(at(j,Y,-s*.65)),width*.51),color,FIR,norm(at(Y,j,s*.44)),.81);
-      }
-      batch=solid;
-    }
+    const color=mul(green,rnd(.66,1.13));
+    skip(1); // the roll of the old second card
+    aside(i*7919+floor(abs(x*517+z*911)),()=>bough(root,mid,tip,a,width,color,lod?(f<.45?3:f<.75?2:1):f<.62?9:6));
+    if(!lod)batch=solid;
   }
 }
 // Recursive bare hardwoods. Asymmetric forks keep the trees open to the mist.
