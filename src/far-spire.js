@@ -1537,7 +1537,7 @@ function spireCrown(F,G){
   for(let c=0;c<courses;c++){
     const h0=y0+(y1-y0)*c/courses,h1=y0+(y1-y0)*(c+1)/courses,last=c>=courses-2;
     for(let k=0;k<8;k++){
-      const n=norm(add(spireN(k),mul(Y,slope))),u=spireU(k);
+      const n=norm(add(spireN(k),mul(Y,slope)));
       let top=h1;
       if(c===courses-1)top=h0+(h1-h0)*rnd(.15,1);
       const a0=ap(h0),a1=ap(top),L0=a0*SPIRE_T,L1=a1*SPIRE_T;
@@ -1884,7 +1884,7 @@ function spireSeals(world,N,axis){
 // coping stones below the broken parapet, a fallen pinnacle, a piece of the crown sunk in
 // the ground, and the door, fallen out on the podium.
 function spireFallen(F,G){
-  const S=farSpire,T=spireTone,P=spirePolar;
+  const T=spireTone,P=spirePolar;
   const chunk=(p,size,col)=>{
     const u=dir(rnd(0,TAU),rnd(-.25,.25)),v=norm(cross(u,[rnd(-.2,.2),1,rnd(-.2,.2)])),w=cross(v,u);
     block(p,mul(u,size[0]),mul(w,size[1]),mul(v,size[2]),col,SLATE);

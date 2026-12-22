@@ -202,11 +202,18 @@ function farBend({p,r}){
 }
 // A twig too fine for a tube: one sliver, w across where it leaves a and nothing at b. It
 // stands on edge, which is how it shows from the ground. rime is how far its light side
-// turns up to where the frost settles.
-function farTwig(a,b,w,col,rime=.2){
+// turns up to where the frost settles. A long one can bend at knee, where it is still over
+// half as wide.
+function farTwig(a,b,w,col,rime=.2,knee=null){
   const d=sub(b,a),up=[rnd(-.7,.7),1,rnd(-.7,.7)],n=norm(cross(d,up)),s=mul(norm(cross(n,d)),w*.5);
   const lit=norm(add(n[2]>0?mul(n,-1):n,[0,rime,0]));
-  for(const [p,u,v] of [[sub(a,s),0,0],[add(a,s),0,w],[b,1,0]])V(p,lit,u,v,col,BARK);
+  let l=[sub(a,s),0,0],r=[add(a,s),0,w];
+  const put=(...q)=>{for(const [p,u,v] of q)V(p,lit,u,v,col,BARK)};
+  if(knee){
+    const L=[at(knee,s,-.6),.5,.2*w],R=[at(knee,s,.6),.5,.8*w];
+    put(l,r,R,l,R,L);l=L;r=R;
+  }
+  put(l,r,[b,1,0]);
 }
 // The girth of an upright trunk at t pieces up it, on the side a: ribbed, and spread at the
 // foot into a buttress over every root.
@@ -314,13 +321,21 @@ function farSpray(limbs,lod,col,spar,boughs){
       const side=norm(cross(run,Y)),seat=t=>add(lerp(p[0],tip,t),[0,L*(.1*t-.2*t*(1-t)),0]);
       if(boughs){
         // Ragged, frost-bitten foliage: flat sprays along the bough and a fringe below it. Level
-        // 1 keeps four of the seven, two a side, and 2 one broad one the length of most boughs.
-        const most=k++%4,broad=[.075,.13,.7][lod];
+        // 1 keeps four of the seven, two a side. Level 2 has a blade from the trunk to the tip
+        // that sags to the middle of one spray, and on a long bough the end of another as a
+        // tooth below it, so the sky still shows between the boughs.
+        const long=L>1.6,blade=(a,b,c,rime)=>{
+          const n=norm(cross(sub(c,a),Y)),lit=norm(add(n[2]>0?mul(n,-1):n,[0,rime,0]));
+          for(const q of [a,b,c])V(q,lit,q[0]+q[2],q[1],rime<.5?needle:dark,BARK);
+        };
         for(let j=0;j<7;j++){
           const t=.12+.8*(j+rnd(0,.8))/7,s=j%2?1:-1,f=(1.15-t)*L*rnd(.36,.62),low=-f*rnd(.1,.75);
-          if(lod>1?j||!most:lod&&[1,4,6].includes(j)){skip(2);continue}
-          const a=seat(lod>1?.03:t),b=lod>1?at(seat(1),Y,-L*.12):at(at(at(a,run,f*.75),side,s*f*.62),Y,low);
-          farTwig(a,b,broad*(.5+.5*min(1.6,L)),j%3?needle:dark,j%3?.15:.8);
+          const a=seat(t),b=at(at(at(a,run,f*.75),side,s*f*.62),Y,low);
+          if(!lod||lod===1&&![1,4,6].includes(j)){farTwig(a,b,(lod?.13:.075)*(.5+.5*min(1.6,L)),j%3?needle:dark,j%3?.15:.8);continue}
+          skip(2);
+          if(lod===1)continue;
+          if(j===(long?3:0))blade(seat(long?.25:0),seat(1),lerp(a,b,.6),k++%2?.15:.8);
+          else if(j===2&&long)blade(seat(0),seat(.33),b,.15);
         }
         continue;
       }
@@ -423,7 +438,8 @@ function farTreeKit(kind,tone,boughs=false){
     if(kind==='snag'&&lod<2)farSnap(top,Y,col,lod?.3:.5);
     if(!lod&&kind!=='whip')aside(farSeed('scars/'+kind)+floor(col[0]*1000),()=>splitBark(segs,kind,col));
   };
-  return farKit([[build,13],[build,49],[build,Infinity]]);
+  // The sprays of a living conifer show against the sky from farther off than bare twigs.
+  return farKit([[build,13],[build,boughs?60:49],[build,Infinity]]);
 }
 
 // ---- Smaller kits.
@@ -534,8 +550,7 @@ function farBrushKit(tone){
       const v=k/stems*TAU+rnd(-.4,.4),L=rnd(.55,1.35),p=[cos(v)*rnd(.02,.12),-.05,sin(v)*rnd(.02,.12)];
       const bend=grassBend(p,v,L,rnd(.08,.5),rnd(.45,1.25)),r=rnd(.006,.011),c=mul(tone,rnd(.7,1.2));
       if(!lod)farSweep([bend(0),bend(.3),bend(.65),bend(1)],[r,r*.8,r*.5,0],3,c);
-      else if(k%3)farTwig(p,bend(1),r*4,c);
-      else skip(2);
+      else farTwig(p,bend(1),r*3,c,.2,bend(.5)); // Bent, so that its shoots meet it.
       const shoots=8;
       for(let j=0;j<shoots;j++){
         const t=.28+.68*(j+rnd(0,.7))/shoots,o=bend(t),run=norm(sub(bend(min(1,t+.05)),bend(t-.05))),s=j%2?1:-1;
@@ -554,6 +569,15 @@ function farBrushKit(tone){
     }
   };
   return farKit([[build,13],[build,62]],{shadow:false});
+}
+// The height at [x, , z] of the highest of some triangles.
+function farTop(tris,[x,,z]){
+  let top=-Infinity;
+  for(const [a,b,c] of tris){
+    const e=(p,q)=>(q[0]-p[0])*(z-p[2])-(q[2]-p[2])*(x-p[0]),u=e(b,c),v=e(c,a),w=e(a,b),all=u+v+w;
+    if(abs(all)>1e-9&&min(u/all,v/all,w/all)>-1e-6)top=max(top,(u*a[1]+v*b[1]+w*c[1])/all);
+  }
+  return top;
 }
 // A stone split along its planes: a block bounded by a tilted top, a ring of steep faces and
 // broken shoulders between. Every corner is dressed back and takes its light from all the
@@ -579,7 +603,9 @@ function farRockKit(shape,tone,until=Infinity,ledges=[]){
       }
       return c;
     };
-    const faces=[];
+    // Far off the corners on top sink out of the way of the snow, which is laid in longer
+    // straights there.
+    const faces=[],low=q=>at(q.p,Y,-.12*shape[1]*smooth(.74,.92,q.n[1]));
     for(const [n,d] of planes.slice(1)){
       const u=norm(cross(n,abs(n[1])<.9?Y:X)),v=cross(n,u),o=mul(n,d);
       let poly=[[-3,-3],[3,-3],[3,3],[-3,3]].map(([a,b])=>at(at(o,u,a),v,b));
@@ -594,9 +620,19 @@ function farRockKit(shape,tone,until=Infinity,ledges=[]){
         poly=next;
       }
       poly=poly.map(corner).filter((c,k,all)=>c!==all[(k+1)%all.length]);
-      if(poly.length>2)faces.push({poly,n:norm(n.map((c,k)=>c/shape[k]))});
+      if(poly.length<3)continue;
+      const m=norm(n.map((c,k)=>c/shape[k])),mid=mul(poly.reduce((s,q)=>add(s,q.p),[0,0,0]),1/poly.length);
+      // The face itself lies inside a worn border.
+      faces.push({poly,n:m,mid,inner:poly.map(q=>at(lerp(q.p,mid,.2),m,.02*shape[1]))});
     }
-    // The snow: a single drift over everything that faces up, out to where the stone turns
+    // What faces up of the finished stone, as either level draws it.
+    const near=[],far=[];
+    for(const {poly,inner,n} of faces)if(n[1]>.05)poly.forEach((a,i)=>{
+      const j=(i+1)%poly.length,b=poly[j];
+      near.push([a.p,b.p,inner[j]],[a.p,inner[j],inner[i]]);
+      if(i&&j){near.push([inner[0],inner[i],inner[j]]);far.push([low(poly[0]),low(a),low(b)])}
+    });
+    // The snow: a single drift over everything that faces up, out to where the stone ends or turns
     // too steep to hold it. over gives the height of the stone at (x, z) and its slope.
     const over=(x,z)=>{
       let y=9,up=1;
@@ -606,7 +642,8 @@ function farRockKit(shape,tone,until=Infinity,ledges=[]){
     const count=15,wander=rnd(0,TAU),reach=Array.from({length:count},(_,j)=>{
       const a=j*TAU/count;
       let r=0;
-      while(r<1&&over(cos(a)*(r+.04),sin(a)*(r+.04))[1]>.69)r+=.04;
+      const holds=(x,z)=>over(x,z)[1]>.69&&farTop(near,[from[0]+x*shape[0],0,from[2]+z*shape[2]])>-Infinity;
+      while(r<1&&holds(cos(a)*(r+.04),sin(a)*(r+.04)))r+=.04;
       return max(.04,r*(.84+.14*sin(a*3+wander)+rnd(-.09,.04)));
     });
     // No tongue runs far ahead of its neighbours, or the stone would cut through between them.
@@ -616,11 +653,27 @@ function farRockKit(shape,tone,until=Infinity,ledges=[]){
       return [from[0]+x*shape[0],from[1]+over(x,z)[0]*.965*shape[1]+(k<4?.02*shape[1]:0)+[.052,.05,.038,.014,-.012][k],from[2]+z*shape[2]];
     }));
     // Each corner of it as [point, normal, depth]. It lies thinner where the stone is steep.
-    const crust=sheet.map((row,j)=>row.map((p,k)=>{
-      const next=sheet[(j+1)%count],last=sheet.at(j-1),n=norm(k?cross(sub(next[k],last[k]),sub(row[min(4,k+1)],row[k-1])):sheet.reduce((s,q,i)=>add(s,cross(sub(sheet[(i+1)%count][1],p),sub(q[1],p))),[0,0,0]));
+    const crust=sheet.map((row,j)=>row.map(([x,y,z],k)=>{
+      const p=[x,y,z],next=sheet[(j+1)%count],last=sheet.at(j-1),n=norm(k?cross(sub(next[k],last[k]),sub(row[min(4,k+1)],row[k-1])):sheet.reduce((s,q,i)=>add(s,cross(sub(sheet[(i+1)%count][1],p),sub(q[1],p))),[0,0,0]));
       return [p,n,[1,1,.7,.3,0][k]*(.2+.8*smooth(.7,.92,n[1]))];
     }));
-    return {faces,crust,from,shape,bed:planes[1][0]};
+    // Laid on the finished stone, and let into it wherever too little lies to cover it. The rim
+    // goes under the stone of either level.
+    for(const row of crust){
+      row[0]=crust[0][0];
+      for(const [p,,u] of row)p[1]=farTop(near,p)+mix(-.02,.05,smooth(0,.5,u));
+      const [[x,,z],n]=row[4];
+      row.push([[x,farTop(far,row[4][0])-.02,z],n,0]);
+    }
+    // It lies thicker over an edge of the stone that would come through the middle of it.
+    crust.forEach((row,j)=>{
+      const [,b,c]=crust[(j+1)%count];
+      for(const [p,q] of [[row[0],row[1]],[row[1],row[2]],[row[1],b],[row[1],c],[row[2],c]])for(const f of [.25,.5,.75]){
+        const o=lerp(p[0],q[0],f),rise=farTop(near,o)+.01-o[1];
+        if(rise>0&&min(p[2],q[2])>.3){p[0][1]+=rise;q[0][1]+=rise}
+      }
+    });
+    return {faces,crust,from,shape,low,bed:planes[1][0]};
   };
   const build=lod=>{
     if(!blocks){
@@ -630,18 +683,16 @@ function farRockKit(shape,tone,until=Infinity,ledges=[]){
     }
     const under=mul(lerp(colour,tint(0xb9c2cc),.12),.9);
     closedDepth++;
-    for(const {faces,crust,from,shape} of blocks){
+    for(const {faces,crust,from,shape,low} of blocks){
       for(const f of faces){
-        const {poly,n}=f,steep=n[1]<.62,mid=mul(poly.reduce((s,q)=>add(s,q.p),[0,0,0]),1/poly.length);
+        const {poly,n,mid,inner}=f,steep=n[1]<.62;
         const uv=abs(n[1])>.68?[0,2]:abs(n[0])>abs(n[2])?[2,1]:[0,1];
         const tone2=p=>mul(colour,.42+.62*smooth(-.7*shape[1],.8*shape[1],p[1]-from[1]));
         const put=(p,m,c,mat=ROCK)=>V(p,m,p[uv[0]],p[uv[1]],c,mat);
         // A steep face is broken into flakes about a boss, the same one at either level.
         const boss=steep&&(f.boss??=at(lerp(mid,poly[0].p,.3),n,rnd(.07,.15)*shape[1]));
         if(lod){
-          // Far off a face has no worn border, but still turns a little toward its corners. Those
-          // on top sink out of the way of the snow, which is laid in longer straights there.
-          const low=q=>at(q.p,Y,-.12*shape[1]*smooth(.74,.92,q.n[1]));
+          // Far off a face has no worn border, but still turns a little toward its corners.
           const corner=(q,m)=>put(low(q),norm(lerp(m,q.n,.4)),tone2(q.p));
           for(let i=steep?0:1;i<poly.length-(steep?0:1);i++){
             const a=poly[i],b=poly[(i+1)%poly.length],m=steep?norm(cross(sub(low(a),boss),sub(low(b),boss))):n;
@@ -650,8 +701,6 @@ function farRockKit(shape,tone,until=Infinity,ledges=[]){
           }
           continue;
         }
-        // The face itself inside a worn border.
-        const inner=poly.map(q=>at(lerp(q.p,mid,.2),n,.02*shape[1]));
         for(let i=0;i<poly.length;i++){
           const j=(i+1)%poly.length,a=poly[i],b=poly[j],A=inner[i],B=inner[j],ca=tone2(a.p),cb=tone2(b.p);
           put(a.p,a.n,ca);put(b.p,b.n,cb);put(B,n,cb);
@@ -660,9 +709,8 @@ function farRockKit(shape,tone,until=Infinity,ledges=[]){
           else if(i>0&&i<poly.length-1)for(const q of [inner[0],A,B])put(q,n,tone2(q));
         }
       }
-      // The same drift at either level: far off it keeps every other ring, and its rim goes
-      // down to a face that has no worn border to rise in the middle.
-      const spokes=lod?crust.map(([a,,b,,[p,n,u]])=>[a,b,[at(p,Y,-.02*shape[1]),n,u]]):crust;
+      // The same drift at either level. Far off it keeps every other ring and its own rim.
+      const spokes=crust.map(([a,b,c,d,e,rim])=>lod?[a,c,rim]:[a,b,c,d,e]);
       spokes.forEach((row,j)=>{
         const next=spokes[(j+1)%spokes.length];
         for(let k=1;k<row.length;k++)for(const [p,n,u] of k>1?[row[k-1],next[k],row[k],row[k-1],next[k-1],next[k]]:[row[0],next[1],row[1]])V(p,n,u,0,under,SNOW);
@@ -1683,8 +1731,8 @@ function ruin(){
   // The floor: charred planks, burned through in three places and sagging into the holes.
   const holes=[[.7,-2.9,1.7,1.3],[-1.9,-1.3,1,.8],[1.9,-4.9,.7,.6]];
   const hole=(x,z)=>holes.reduce((m,[hx,hz,rx,rz])=>min(m,hypot((x-hx)/rx,(z-hz)/rz)),9);
-  // Register each splice over a joist while retaining the original
-  // random board lengths for the burn pattern and subsequent scenery.
+  // Each splice sits over a joist. The random lengths are drawn first,
+  // so the burn pattern and what is built after it stay where they are.
   const pw=6.56/33,spacing=5.26/10;
   const bearing=z=>-5.57+Math.round((z+5.57)/spacing)*spacing;
   for(let i=0;i<33;i++){
