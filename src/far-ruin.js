@@ -217,7 +217,7 @@ function farTreeEmit(segs,lod,col,boughs=false){
   let top=null;
   if(standing){
     // One fluted trunk. Soot climbs it from where the ground fire passed.
-    const sides=[14,8,4][lod],R=segs[0][2];
+    const sides=[14,8,3][lod],R=segs[0][2];
     let prev;
     for(const k of farTrunkRings[lod]){
       const t=k*trunk/8,i=min(trunk-1,floor(t)),o=lerp(segs[i][0],segs[i][1],t-i),ring=[];
@@ -250,8 +250,8 @@ function farTreeEmit(segs,lod,col,boughs=false){
     nth++;
     if(spar&&last===1){
       // A dead bough sags along its length and lifts a little at the end.
-      const L=hypot(...sub(tip,p[0])),mid=at(lerp(p[0],tip,.55),Y,-L*.05),end=at(tip,Y,L*.1);
-      if(lod<2&&order<3)farSweep(lod?[p[0],end]:[p[0],mid,end],lod?[r[0]*1.15+widen,0]:[r[0]*1.25,r[0]*.6,0],3,col);
+      const L=hypot(...sub(tip,p[0])),end=at(tip,Y,L*.1),bow=t=>at(lerp(p[0],tip,t),Y,L*(.1*t-.2*t*(1-t)));
+      if(lod<2&&order<3)farSweep(lod?[p[0],end]:[p[0],bow(.26),bow(.52),bow(.77),end],lod?[r[0]*1.15+widen,0]:[r[0]*1.3,r[0]*.95,r[0]*.7,r[0]*.42,0],lod||order===2?3:4,col);
       else if(lod<2)farTwig(p[0],tip,r[0]*2+widen,col);
       else if(!boughs&&nth%3)farTwig(p[0],end,r[0]*2+widen*2,col);
       continue;
@@ -296,7 +296,7 @@ function farSpray(limbs,lod,col,spar,boughs){
       const side=norm(cross(run,Y)),seat=t=>add(lerp(p[0],tip,t),[0,L*(.1*t-.2*t*(1-t)),0]);
       if(boughs){
         // Ragged, frost-bitten foliage: flat sprays along the bough and a fringe below it.
-        const n=[7,3,1][lod],broad=[.075,.2,.6][lod];
+        const n=[7,3,k++%4?1:0][lod],broad=[.075,.2,.72][lod];
         for(let j=0;j<n;j++){
           const t=lod>1?.03:.12+.8*(j+rnd(0,.8))/n,s=j%2?1:-1,f=(1.15-t)*L*rnd(.36,.62),a=seat(t);
           const b=lod>1?at(seat(1),Y,-L*.12):at(at(at(a,run,f*.75),side,s*f*.62),Y,-f*rnd(.1,.75));
@@ -364,8 +364,8 @@ function splitBark(segs,kind,col){
       if(i){
         const n=dir(b),base=kind==='snag'?scorch:col;
         for(let k=0;k<=1;k++){
-          face(prev[k],prev[k+1],next[k+1],next[k],n,scorch,BARK,.039,.24);
-          face(prev[k+3],prev[k+4],next[k+4],next[k+3],n,k===0?sap:base,BARK,.032,.24);
+          face(prev[k],next[k],next[k+1],prev[k+1],n,scorch,BARK,.24,.06,i*.24,k*.06);
+          face(prev[k+3],next[k+3],next[k+4],prev[k+4],n,k===0?sap:base,BARK,.24,.06,i*.24+2,k*.06);
         }
       }
       prev=next;
@@ -454,16 +454,21 @@ function farTuftKit(form,tone){
       }
     }else if(form==='mat'){
       let j=0;
-      for(let k=0;k<17;k++){
-        const a=k*2.4,r=.8*sqrt((k+.3)/17),x=cos(a)*r+rnd(-.1,.1),z=sin(a)*r+rnd(-.1,.1),n=floor(rnd(6,10));
+      for(let k=0;k<30;k++){
+        const a=k*2.4,r=.84*sqrt((k+.3)/30),x=cos(a)*r+rnd(-.09,.09),z=sin(a)*r+rnd(-.09,.09),n=floor(rnd(5,9)),tall=rnd(.7,1.25);
         for(let i=0;i<n;i++){
-          const v=i/n*TAU+rnd(-.6,.6),up=rnd()<.45;
-          blade(j++,3,[x+cos(v)*.03,-.018,z+sin(v)*.03],v,rnd(.09,.24),up?rnd(.1,.55):rnd(.75,1.1),rnd(.3,.62),rnd(.008,.013),straw(.55,1.2),1);
+          const v=i/n*TAU+rnd(-.6,.6),up=rnd()<.5;
+          blade(j++,4,[x+cos(v)*.022,-.016,z+sin(v)*.022],v,rnd(.07,.17)*tall,up?rnd(.1,.7):rnd(.8,1.15),rnd(.3,.62),rnd(.007,.012),straw(.6,1.3),1);
         }
       }
+      // Old thatch lying every way between them.
+      for(let i=0;i<46;i++){
+        const a=rnd(0,TAU),r=.8*sqrt(rnd());
+        blade(i,4,[cos(a)*r,rnd(0,.02),sin(a)*r],rnd(0,TAU),rnd(.14,.34),rnd(1.25,1.45),rnd(.12,.3),rnd(.006,.009),straw(.4,.95),1);
+      }
       const leaf=[tint(0x5a3a26),tint(0x6d5238),tint(0x4b3a30)];
-      for(let i=0;i<9;i++){
-        const a=rnd(0,TAU),r=.7*sqrt(rnd()),o=[cos(a)*r,.012,sin(a)*r],v=rnd(0,TAU),s=rnd(.028,.055),curl=rnd(.2,.75),c=mul(pick(leaf),rnd(.6,1.2));
+      for(let i=0;i<12;i++){
+        const a=rnd(0,TAU),r=.8*sqrt(rnd()),o=[cos(a)*r,.012,sin(a)*r],v=rnd(0,TAU),s=rnd(.028,.055),curl=rnd(.2,.75),c=mul(pick(leaf),rnd(.6,1.2));
         if(lod)continue;
         const u=mul(dir(v),s),w=mul(dir(v+PI*.5),s*.55),A=sub(o,u),B=at(add(o,u),Y,s*curl);
         for(const e of [-1,1]){
@@ -476,25 +481,25 @@ function farTuftKit(form,tone){
         const v=j*2.4+rnd(-.5,.5),r=rnd(0,.07);
         blade(j,2,[cos(v)*r,-.02,sin(v)*r],v,rnd(.2,.46),rnd(.25,.8),rnd(.6,1.3),rnd(.006,.009),straw(.55,1.1),2);
       }
-      const husk=mul(lerp(tone,tint(0xa08c68),.6),1.15);
+      const husk=mul(lerp(tone,tint(0x9a8662),.7),.95);
       for(let j=0;j<6;j++){
         const v=rnd(0,TAU),r=rnd(.01,.08),p=[cos(v)*r,-.02,sin(v)*r],L=rnd(.52,.92),lean=rnd(.02,.2),fall=rnd(.25,.75),c=straw(.7,1.1);
-        const seeds=Array.from({length:8},()=>[rnd(-1,1),rnd(.03,.062),rnd(.2,.9)]);
+        const seeds=Array.from({length:14},()=>[rnd(-1,1),rnd(.016,.034),rnd(.2,.9)]);
         if(lod>1&&j%2)continue;
         grassBlade(p,v,L,lean,fall,[.005,.009,.024][lod],c,[3,2,1][lod]);
         const bend=grassBend(p,v,L,lean,fall);
         if(lod===2)continue;
         // The head: husks set alternately up the last of the stem, nodding with it.
         seeds.forEach(([a,l,h],i)=>{
-          if(lod&&i%2)return;
-          const t=.66+.34*i/8,o=bend(t),d=norm(sub(bend(min(1,t+.05)),bend(t-.05))),s=dir(v+PI*.5+a),e=i%2?1:-1,q=at(at(o,d,l*h),s,e*l*.42);
-          const w=mul(norm(cross(d,s)),l*(lod?.3:.17)),n=norm([-d[2]*e,.35,d[0]*e]);
+          if(lod&&i%3)return;
+          const t=.64+.36*i/14,o=bend(t),d=norm(sub(bend(min(1,t+.05)),bend(t-.05))),s=dir(v+PI*.5+a),e=i%2?1:-1,q=at(at(o,d,l*h),s,e*l*.42);
+          const w=mul(norm(cross(d,s)),l*(lod?.7:.2)),n=norm([-d[2]*e,.35,d[0]*e]);
           V(sub(o,w),n,0,.8,husk,GRASS);V(add(o,w),n,1,.8,husk,GRASS);V(q,n,.5,1,husk,GRASS);
         });
       }
     }
   };
-  return farKit(form==='mat'?[[build,13],[build,27],[build,44]]:[[build,14],[build,30],[build,64]],{shadow:false});
+  return farKit(form==='mat'?[[build,8],[build,24],[build,44]]:[[build,10],[build,28],[build,64]],{shadow:false});
 }
 // Dead brush: a crown of thin stems that arch out and over, with side shoots along them. A
 // few dark red hips have come through the frost.
@@ -528,7 +533,7 @@ function farBrushKit(tone){
 // A stone split along its planes: a block bounded by a tilted top, a ring of steep faces and
 // broken shoulders between. Every corner is dressed back and takes its light from all the
 // faces that meet there, so the edges read as worn. Snow lies thick on what faces the sky.
-function farRockKit(shape,tone){
+function farRockKit(shape,tone,until=Infinity){
   let faces=null,colour,crust;
   const build=lod=>{
     if(!faces){
@@ -617,7 +622,7 @@ function farRockKit(shape,tone){
     });
     closedDepth--;
   };
-  return farKit([[build,24],[build,Infinity]]);
+  return farKit([[build,16],[build,until]]);
 }
 // The torn end of a trunk or a limb: splinters standing round the rim of ring, along d, and
 // the pale heart inside them.
@@ -1646,42 +1651,32 @@ function farLie(x,z,turn){
   return [-Math.asin(clamp(c*n[0]+s*n[2],-1,1)),atan2(c*n[2]-s*n[0],n[1])];
 }
 
-// Pale stems and spent seed cups mark the edge of the long paths.
-// They use the nearby chunk's mesh, with no extra kit or draw call.
-// Each stem starts below the sampled triangle, even on sloping ground.
-function frostPods(x,z,scale){
-  const base=[x,farGround(x,z)-.042,z];
-  const leaf=tint(0x958067),bone=tint(0xc4bca3),stem=tint(0x63584e);
-  const spin=rnd(0,TAU),height=rnd(.425,.646)*scale;
-  for(let k=0;k<3;k++){
-    const a=spin+k*TAU/3,u=dir(a),d=dir(a+PI*.5);
-    const b=at(base,u,.09*scale);
-    b[1]=farGround(b[0],b[2])-.033;
-    const h=height*(1.-k*.167),end=at(at(b,Y,h),u,rnd(.046,.218));
-    const mid=at(lerp(b,end,.69),u,-.041);
-    tube(b,mid,.008,.006,stem,BARK,3);
-    tube(mid,end,.006,.003,stem,BARK,3);
-    for(const s of [-1,1]){
-      const foot=lerp(b,mid,s<0?.47:.69);
-      const rib=at(at(foot,d,s*.086*scale),Y,.082*scale);
-      const tip=at(at(foot,d,s*.152*scale),Y,.027*scale);
-      const n=norm(at(Y,u,.65));
-      for(const j of [-1,1]){
-        const v=at(at(rib,u,.028*j*scale),Y,-.017*scale);
-        for(const q of [foot,rib,v,v,rib,tip])
-          V(q,n,0,q===tip?1:.43,j>0?leaf:stem,GRASS);
-      }
+// Dead umbels stand along the edge of the long paths: a dry ribbed stem, a fork or two, and
+// at the head of each a wheel of rays that still hold their seed. They go into the nearby
+// chunk's mesh, with no extra kit or draw call.
+function deadUmbel(x,z,scale){
+  const stem=mul(tint(0x6b5c4b),rnd(.7,1.15)),seed=tint(0xa3917a),v=rnd(0,TAU);
+  const bend=grassBend([x,farGround(x,z)-.05,z],v,rnd(.62,1.02)*scale,rnd(.02,.16),rnd(.12,.5));
+  const wheel=(o,d,r)=>{
+    const u=norm(cross(d,abs(d[1])<.9?Y:X)),w=cross(u,d),rays=r>.07?14:9;
+    for(let i=0;i<rays;i++){
+      const a=i*TAU/rays+rnd(-.25,.25),out=add(mul(u,cos(a)),mul(w,sin(a))),e=at(at(o,out,r*rnd(.75,1.05)),d,r*rnd(.45,.8)),side=mul(norm(cross(out,d)),.003);
+      for(const q of [sub(o,side),add(o,side),e])V(q,out,0,.6,stem,GRASS);
+      // A pinch of seed at the end of the ray: two flakes set across each other.
+      const s=r*rnd(.09,.15),c=mul(seed,rnd(.4,.9));
+      for(const f of [out,norm(cross(out,d))])
+        for(const q of [at(e,f,-s),at(e,f,s),at(at(e,d,s*1.2),f,rnd(-.3,.3)*s)])V(q,norm(add(mul(d,.3),out)),0,1,c,GRASS);
     }
-    const foot=at(end,Y,-.018),tip=at(end,Y,.064*scale);
-    for(let j=0;j<5;j++){
-      const angle=a+j*TAU/5;
-      const rim=(ang,h)=>at(at(end,dir(ang),.035*scale),Y,h*scale);
-      const root=at(foot,dir(angle),.012);
-      const high=rim(angle,.034),low=rim(angle+1.14,.014);
-      const n=dir(angle+.626,.14);
-      for(const q of [root,high,low,low,tip,high])
-        V(q,norm(n),0,q===root?.25:1,q===root?leaf:bone,GRASS);
-    }
+  };
+  farSweep([bend(0),bend(.5),bend(1)],[.0075,.006,.0035],3,stem);
+  wheel(bend(1),norm(sub(bend(1),bend(.9))),.1*scale);
+  for(let i=0;i<2;i++){
+    const o=bend(.45+.22*i),a=v+(i?2.3:-1.1)+rnd(-.4,.4),d=norm(dir(a,rnd(1.3,2.2))),tip=at(o,d,rnd(.16,.3)*scale);
+    farSweep([o,tip],[.0045,.0025],3,stem);
+    wheel(tip,d,.062*scale);
+    // The dry sheath of a leaf, curled back where the fork leaves the stem.
+    const l=at(at(o,dir(a+.6),.07*scale),Y,-.05*scale),f=mul(dir(a+PI*.5),.012);
+    for(const q of [sub(o,f),add(o,f),l])V(q,dir(a,.5),0,.7,mul(stem,1.3),GRASS);
   }
 }
 
@@ -1698,7 +1693,7 @@ function roadsideDrifts(clear,reserve){
       reserve(cx,cz,.47);
       for(let k=0;k<3;k++){
         const pt=at(at(center,u,(k-1)*.327),d,rnd(-.124,.124));
-        frostPods(pt[0],pt[2],rnd(.53,1.28));
+        deadUmbel(pt[0],pt[2],rnd(.55,1.2));
       }
       // A small fan of loose shale just downhill from each clump.
       for(let j=0;j<7;j++){
@@ -1719,6 +1714,73 @@ function roadsideDrifts(clear,reserve){
           const faceNormal=n[1]<0?mul(n,-1):n;
           for(const p of [a,b,peak])V(p,faceNormal,p[0],p[2],p===peak?c:mul(c,.51),ROCK);
         }
+      }
+    }
+  }
+}
+
+// What years of carts have left on the roads: two ruts between crusts of frozen mud, ice
+// standing in them, and here and there a puddle frozen right across.
+function trackWear(){
+  const mud=tint(0x39312a),ice=tint(0x2c343d),rime=tint(0x6f7986);
+  for(const [name,path] of Object.entries(farTracks)){
+    if(name==='ravine')continue;
+    const lengths=[0];
+    for(let k=1;k<path.length;k++)lengths.push(lengths[k-1]+hypot(path[k][0]-path[k-1][0],path[k][1]-path[k-1][1]));
+    const total=lengths[lengths.length-1];
+    // The point s metres along the road and w to one side of its middle, h over the ground.
+    const on=(s,w,h)=>{
+      let k=1;while(k<path.length-1&&lengths[k]<s)k++;
+      const f=clamp((s-lengths[k-1])/(lengths[k]-lengths[k-1])),way=i=>{const a=path[max(0,i-1)],b=path[min(path.length-1,i+1)];return norm([b[0]-a[0],0,b[1]-a[1]])};
+      const u=norm(lerp(way(k-1),way(k),f)),x=mix(path[k-1][0],path[k][0],f)-u[2]*w,z=mix(path[k-1][1],path[k][1],f)+u[0]*w;
+      return [x,farGround(x,z)+h,z];
+    };
+    const sheet=(rows,n,col,mat)=>{
+      for(let i=1;i<rows.length;i++)for(let j=1;j<rows[0].length;j++){
+        const a=rows[i-1][j-1],b=rows[i-1][j],c=rows[i][j],d=rows[i][j-1];
+        for(const q of [a,b,c,a,c,d])V(q,typeof n==='function'?n(j-(q===a||q===d?1:0)):n,q[0],q[2],col,mat);
+      }
+    };
+    const kept=s=>s<total-1&&farOpen(...[0,2].map(i=>on(s,0,0)[i]))<.7;
+    for(const side of [-1,1]){
+      let s=rnd(.8,2.5);
+      while(s<total-2){
+        const l=min(rnd(2.4,7.5),total-1-s),n=Math.ceil(l/.5),gauge=side*rnd(.42,.5),phase=rnd(0,9);
+        if(kept(s)&&kept(s+l)){
+          // The crusts thrown up on either side of the wheel, broken and uneven.
+          for(const e of [-1,1]){
+            const rows=[];
+            for(let i=0;i<=n;i++){
+              const t=i/n,q=s+l*t,fade=min(1,5*t*(1-t)+.02),lump=farNoise(q*3.1+phase,e*3),h=(.004+.026*lump*lump)*fade,w=gauge+e*(.14+.05*(farNoise(q*1.9,phase+e)-.5)),b=.05+.04*lump;
+              rows.push([on(q,w-b,-.007),on(q,w-e*.02,h),on(q,w+b,-.007)]);
+            }
+            const across=k=>{const a=on(s,0,0),b=on(s,.5,0);return norm(add(Y,mul(norm([b[0]-a[0],0,b[2]-a[2]]),(k-1)*.45)))};
+            sheet(rows,across,mul(mud,rnd(.8,1.2)),SOIL);
+          }
+          let p=s+rnd(.1,.8);
+          while(p<s+l-.5){
+            const m=min(rnd(.5,2.4),s+l-p),r=rnd(.05,.085),k=max(6,Math.ceil(m/.2)),rows=[];
+            for(let i=0;i<=k;i++){
+              const t=i/k,q=p+m*t,w=r*max(.05,sqrt(1-(2*t-1)**4)),e=(farNoise(q*2.1,phase)-.5)*.05;
+              rows.push([on(q,gauge+e-w*(.75+.5*farNoise(q*2.6+9,phase)),.007),on(q,gauge+e+w*(.75+.5*farNoise(q*2.6,phase+4)),.007)]);
+            }
+            sheet(rows,Y,mul(ice,rnd(.7,1.1)),ICE);
+            p+=m+rnd(.25,1.6);
+          }
+        }
+        s+=l+rnd(.6,4);
+      }
+    }
+    for(let s=rnd(6,11);s<total-4;s+=rnd(9,19)){
+      const a0=on(s-.7,0,0)[1],a1=on(s+.7,0,0)[1];
+      if(!kept(s)||abs(a0-a1)>.09)continue;
+      const long=rnd(.45,.95),wide=rnd(.24,.42),off=rnd(-.3,.3),wave=rnd(0,TAU),count=19;
+      const rim=(j,f,h)=>{const a=j*TAU/count,r=f*(1+.2*sin(a*2+wave)+.11*sin(a*3-wave*2)+.04*sin(a*7+wave));return on(s+cos(a)*long*r,off+sin(a)*wide*r,h)};
+      const heart=on(s,off,.012),mid=mul(ice,rnd(.6,.9));
+      for(let j=0;j<count;j++){
+        for(const q of [heart,rim(j+1,.9,.012),rim(j,.9,.012)])V(q,Y,q[0],q[2],mid,ICE);
+        const n=norm(add(Y,mul(norm(sub(rim(j+.5,1,0),heart)),.3)));
+        face(rim(j,.9,.012),rim(j+1,.9,.012),rim(j+1,1.06,-.004),rim(j,1.06,-.004),n,rime,PLASTER,.1,.08,j*.1,0);
       }
     }
   }
@@ -2592,7 +2654,7 @@ function country(){
   // Stones: boulders on the hills and in the woods, smaller ones everywhere.
   const rocks=[
     farRockKit([1.3,.9,1.1],tint(0x5a5752)),farRockKit([.7,.5,.9],tint(0x625e57)),
-    farRockKit([.35,.25,.4],tint(0x5d5953)),farRockKit([2.6,1.6,2],tint(0x55524d)),
+    farRockKit([.35,.25,.4],tint(0x5d5953),70),farRockKit([2.6,1.6,2],tint(0x55524d)),
     farRockKit([.9,.35,1.4],tint(0x4f4c48))
   ];
   for(let i=0;i<2600;i++){
@@ -2646,6 +2708,20 @@ function country(){
   }
   const tufts=[farTuftKit('tussock',tint(0xa0967e)),farTuftKit('mat',tint(0x8e846c)),farTuftKit('seed',tint(0xa69c86))];
   aside(43423,()=>roadsideDrifts(clear,reserve));
+  aside(farSeed('country/wear'),trackWear);
+  // Cobbles heaved up along the verges in broken runs, and turf creeping in over the edge.
+  aside(farSeed('country/verge'),()=>{
+    for(const path of Object.values(farTracks))for(let j=1;j<path.length;j++){
+      const [a,b]=path[j-1],[c,d]=path[j],L=hypot(c-a,d-b);
+      for(const side of [-1,1])for(let k=0;k<6;k++){
+        const t=(k+rnd(0,1))/6,w=side*rnd(1.02,1.42)/L,x=mix(a,c,t)-(d-b)*w,z=mix(b,d,t)+(c-a)*w,turn=rnd(0,TAU),size=rnd(.2,.52)**1.3,turf=rnd();
+        if(k%3===0&&turf<.8&&farOpen(x,z)<.75)farPlace(tufts[1],x+side*rnd(-.1,.2),z,{turn,scale:rnd(.7,1.1),lean:farLie(x,z,turn)});
+        if(farNoise(x*.21+side*9,z*.21)<.52||farOpen(x,z)>.6||!clear(x,z,.1)||farTrackDistance(x,z)<.95)continue;
+        reserve(x,z,.12);
+        farPlace(rocks[2],x,z,{y:farGround(x,z)-.07*size,turn,scale:k%2?size:[size*1.3,size*.8,size]});
+      }
+    }
+  });
   // Gravel and curled leaves in short drifts along the path shoulders.
   // Sample each point against the ground so the edges follow its slope.
   // The tiny pieces share the surrounding cell's static mesh.
