@@ -369,7 +369,7 @@ function birchSpray(p,size,col,trunk,lod){
     V(a,o,0,0,shade,GRASS);V(c,o,1,.4,shade,GRASS);V(d,o,0,.4,shade,GRASS);
     V(d,o,0,.4,shade,GRASS);V(c,o,1,.4,shade,GRASS);V(e,Y,.5,1,tip,GRASS);
     // Finer twigs leave the whip on either side and hang beside it.
-    for(let k=lod||high?1:0;k<2;k++){
+    for(let k=lod||high?lod===1&&rnd()<.5?2:1:0;k<2;k++){
       const q=lerp(m,e,k?rnd(.05,.4):rnd(0,.12)),f=at(at(at(q,axis,(k?-1:1)*rnd(.08,.24)*L),o,rnd(-.03,.1)*L),Y,-L*rnd(.24,.46));
       V(at(q,o,-w*.6),axis,0,0,shade,GRASS);V(at(q,o,w*.6),axis,1,0,shade,GRASS);V(f,Y,.5,1,tip,GRASS);
     }
@@ -525,7 +525,7 @@ function pwFrond(pts,wide,pairs,col,stalk,k){
   }
   for(let j=0;j<pairs;j++){
     const t=.24+.74*j/pairs,p=P(t),u=norm(sub(P(min(1,t+.06)),p)),w=norm(cross(u,Y)),n2=norm(cross(w,u)),up=n2[1]<0?mul(n2,-1):n2;
-    const L=wide*(1-((t-.24)/.8)**1.6)*(.72+.28*sin(j*2.3)),b=.36*wide/pairs*2.1;
+    const L=wide*(1-((t-.24)/.8)**1.6)*(.82+.24*sin(j*2.3)),b=(pairs>6?.024:.05)*(wide/.26)*(1-.45*t);
     for(const s of [-1,1]){
       const tip=at(at(at(p,w,s*L),u,L*rnd(.1,.42)),Y,-L*rnd(.05,.4));
       V(at(p,u,-b),up,0,0,col,GRASS);V(at(p,u,b),up,1,0,col,GRASS);V(tip,up,.5,1,rim,GRASS);
@@ -536,29 +536,29 @@ function pwFrond(pts,wide,pairs,col,stalk,k){
 function brackenKit(){
   let fronds=null;
   const build=lod=>aside(farSeed('pale-wood:bracken'),()=>{
-    fronds??=Array.from({length:8},(_,j)=>{
+    fronds??=Array.from({length:7},(_,j)=>{
       const a=j*2.4+rnd(-.4,.4),down=rnd()<.45,h=down?rnd(.1,.24):rnd(.32,.66),L=rnd(.55,1),d=a+rnd(-.4,.4);
       const o=[cos(a)*rnd(0,.16),-.05,sin(a)*rnd(0,.16)],top=add(o,[cos(a)*.24*L,h,sin(a)*.24*L]);
       const pts=[o,top];
       for(let k=1;k<=3;k++)pts.push([top[0]+cos(d)*L*.3*k,max(.03+.015*k,top[1]+h*(.18*k-.24*k*k*(down?.8:.5))),top[2]+sin(d)*L*.3*k]);
-      return {pts,wide:rnd(.2,.32),col:mul(tint(0x8c6440),rnd(.45,.95))};
+      return {pts,wide:rnd(.2,.32),col:mul(tint(0x80623f),rnd(.4,.9))};
     });
     fronds.forEach((f,j)=>{
-      if(lod&&j>3)return;
-      pwFrond(lod?[f.pts[1],f.pts[3],f.pts[4]]:f.pts,f.wide*(lod?1.2:1),lod?4:9,f.col,mul(f.col,.5),lod?.011:.006);
+      if(lod&&j>2)return;
+      pwFrond(lod?[f.pts[1],f.pts[3],f.pts[4]]:f.pts,f.wide*(lod?1.2:1),lod?4:11,f.col,mul(f.col,.5),lod?.011:.005);
     });
   });
-  return farKit([[build,15],[build,46]],{shadow:false});
+  return farKit([[build,9],[build,34]],{shadow:false});
 }
 // What lies between the trees: birch leaves yellow, brown and grey, a few twigs come down
 // with them, scattered over a couple of metres.
 function litterKit(){
   let parts=null;
   const build=lod=>aside(farSeed('pale-wood:litter'),()=>{
-    parts??={leaves:Array.from({length:44},()=>{
+    parts??={leaves:Array.from({length:28},()=>{
       const a=rnd(0,TAU),r=1.15*rnd()**.6,tone=pick([0xa88c50,0x85683c,0x695034,0x857a63,0x93764a]);
-      return {p:[cos(a)*r,rnd(.006,.028),sin(a)*r],u:norm([rnd(-1,1),rnd(-.25,.25),rnd(-1,1)]),k:rnd(.017,.029),curl:rnd(.1,.55),col:tint(tone,rnd(.45,1))};
-    }),twigs:Array.from({length:4},()=>{
+      return {p:[cos(a)*r,rnd(.006,.028),sin(a)*r],u:norm([rnd(-1,1),rnd(-.25,.25),rnd(-1,1)]),k:rnd(.015,.026),curl:rnd(.1,.55),col:tint(tone,rnd(.65,1.35))};
+    }),twigs:Array.from({length:3},()=>{
       const a=rnd(0,TAU),r=rnd(.1,.9),d=rnd(0,TAU),L=rnd(.25,.7);
       const o=[cos(a)*r,.018,sin(a)*r],m=add(o,[cos(d)*L*.5,rnd(.01,.05),sin(d)*L*.5]),e=add(m,[cos(d+.4)*L*.5,rnd(-.03,.01),sin(d+.4)*L*.5]);
       return [o,m,e,rnd(.006,.013),rnd(-1,1)<0?-1:1];
@@ -572,27 +572,27 @@ function litterKit(){
       V(a,norm(at(up,v,-.35)),0,0,col,GRASS);V(r,norm(at(up,v,-.35)),.5,1,mul(col,.8),GRASS);V(b,norm(at(up,v,-.35)),1,0,pale,GRASS);
     });
     parts.twigs.forEach(([o,m,e,r,s],j)=>{
-      if(lod&&j>1)return;
+      if(lod&&j)return;
       const col=mul(pwTwig,1.1);
       tube(o,m,r,r*.7,j===1?pwBark(.8):col,j===1?BIRCH:BARK,3);tube(m,e,r*.7,.002,col,BARK,3);
       if(!lod)tube(m,add(m,[(e[2]-m[2])*s*.7,.02,-(e[0]-m[0])*s*.7]),r*.5,.002,col,BARK,3);
     });
   });
-  return farKit([[build,9],[build,20]],{shadow:false});
+  return farKit([[build,7],[build,14]],{shadow:false});
 }
 // Moss cushions rimmed with frost, and small hard ferns rooted in among them.
 function mossKit(){
   let parts=null;
   const build=lod=>aside(farSeed('pale-wood:moss'),()=>{
-    parts??={cushions:Array.from({length:5},(_,j)=>{const a=j*2.4,r=j?rnd(.14,.42):0,k=rnd(.09,.2);return {p:[cos(a)*r,-k*.12,sin(a)*r],r:[k*1.25,k*rnd(.45,.7),k*rnd(.9,1.3)],col:tint(0x5f6a36,rnd(.5,1)),s:rnd(0,1e6)>>>0}}),
-      fronds:Array.from({length:6},(_,j)=>{
-        const a=j*1.05+rnd(-.3,.3),L=rnd(.16,.3),h=rnd(.08,.17),o=[.2,0,.1];
+    parts??={cushions:Array.from({length:5},(_,j)=>{const a=j*2.4,r=j?rnd(.14,.42):0,k=rnd(.06,.15);return {p:[cos(a)*r,-k*.05,sin(a)*r],r:[k*1.25,k*rnd(.6,.85),k*rnd(.9,1.3)],col:tint(0x5d613a,rnd(.45,1.05)),s:rnd(0,1e6)>>>0}}),
+      fronds:Array.from({length:5},(_,j)=>{
+        const a=j*1.26+rnd(-.3,.3),L=rnd(.16,.3),h=rnd(.08,.17),o=[.2,0,.1];
         return {pts:[o,add(o,[cos(a)*L*.4,h,sin(a)*L*.4]),add(o,[cos(a)*L*.8,h*.9,sin(a)*L*.8]),add(o,[cos(a)*L*1.15,h*.35,sin(a)*L*1.15])],wide:L*.26,col:tint(0x59683f,rnd(.55,1))};
       })};
-    parts.cushions.forEach(({p,r,col,s},j)=>{if(!lod||j<3)aside(s,()=>lump(p,r,col,MOSS,lod?5:7,3,.12))});
-    parts.fronds.forEach((f,j)=>{if(!lod||j%2)pwFrond(lod?[f.pts[0],f.pts[1],f.pts[3]]:f.pts,f.wide*(lod?1.3:1),lod?3:8,f.col,mul(f.col,.6),lod?.006:.003)});
+    parts.cushions.forEach(({p,r,col,s},j)=>{if(!lod||j<2)aside(s,()=>lump(p,r,col,MOSS,lod?5:7,3,.16))});
+    parts.fronds.forEach((f,j)=>{if(!lod||j%2)pwFrond(lod?[f.pts[0],f.pts[1],f.pts[3]]:f.pts,f.wide*(lod?1.3:1),lod?2:6,f.col,mul(f.col,.6),lod?.006:.003)});
   });
-  return farKit([[build,11],[build,26]],{shadow:false});
+  return farKit([[build,8],[build,17]],{shadow:false});
 }
 // A flat thing laid on the ground at x, z with the slope there.
 function pwLay(kit,x,z,turn,scale,sink=0){
@@ -603,17 +603,34 @@ function pwLay(kit,x,z,turn,scale,sink=0){
 // the feet of trunks, stumps and stones.
 function pwFloor(keep,feet){
   const litter=litterKit(),moss=mossKit();
+  Object.assign(PW.plants,{litter,moss});
   for(let i=0;i<5200;i++){
     const x=rnd(-60,32),z=rnd(-216,-142),turn=rnd(0,TAU),size=rnd(.7,1.35),luck=rnd(),t=keep(x,z);
-    const want=(.16+.62*(1-smooth(1.5,5.5,t)))*smooth(.05,.35,pwDensity(x,z))*smooth(.3,.55,farFbm(x*.16+4,z*.16,2));
+    const want=(.12+.62*(1-smooth(1.5,5.5,t)))*smooth(.05,.35,pwDensity(x,z))*smooth(.3,.55,farFbm(x*.16+4,z*.16,2));
     if(luck>want||t<.45||!pwClear(x,z,-.6))continue;
     pwLay(litter,x,z,turn,size);
   }
   for(const [x,z] of feet){
-    if(rnd()<.5||keep(x,z)>9)continue;
+    if(rnd()<.58||keep(x,z)>7)continue;
     const a=rnd(0,TAU),r=rnd(.42,.72),px=x+cos(a)*r,pz=z+sin(a)*r;
     if(keep(px,pz)<.8||!pwClear(px,pz,-.6))continue;
     pwLay(moss,px,pz,rnd(0,TAU),rnd(.7,1.35),.015);
+  }
+}
+// One blade of grass: an arc from its root o over the point c to its tip e, dark at the foot,
+// k half as wide as it is there. n pieces.
+function pwBlade(o,c,e,a,k,col,n){
+  const w=dir(a+PI/2),up=norm(dir(a,1.3)),P=t=>lerp(lerp(o,c,t),lerp(c,e,t),t),tone=t=>mul(col,min(1.12,.35+1.1*t));
+  let p=o,t=0;
+  for(let i=1;i<=n;i++){
+    const u=i===n?1:i/n*1.06,q=P(u),r=k*(1-.5*t),s=k*(1-.5*u);
+    V(at(p,w,r),up,0,t,tone(t),GRASS);V(at(p,w,-r),up,1,t,tone(t),GRASS);
+    if(i===n)V(q,Y,.5,1,tone(1),GRASS);
+    else{
+      V(at(q,w,-s),up,1,u,tone(u),GRASS);
+      V(at(p,w,r),up,0,t,tone(t),GRASS);V(at(q,w,-s),up,1,u,tone(u),GRASS);V(at(q,w,s),up,0,u,tone(u),GRASS);
+    }
+    p=q;t=u;
   }
 }
 // Tussocks of pale frost grass, blades arching out from a dense heart.
@@ -622,22 +639,15 @@ function tussockKit(name,tone){
   const build=lod=>aside(farSeed('pale-wood:'+name),()=>{
     if(!blades){
       blades=[];
-      for(let j=0;j<30;j++){
+      for(let j=0;j<27;j++){
         const a=j*2.39+rnd(-.3,.3),o=[cos(a)*rnd(0,.1),-.04,sin(a)*rnd(0,.1)],up=rnd(.22,.55),out=rnd(.08,.32);
-        const m=add(o,[cos(a)*out,up,sin(a)*out]),e=add(m,[cos(a)*rnd(.12,.3),-rnd(.04,.3),sin(a)*rnd(.12,.3)]);
-        blades.push([o,m,e,a,mul(tone,rnd(.65,1.2))]);
+        const far=out+rnd(.1,.26),b=a+rnd(-.2,.2);
+        blades.push([o,add(o,[cos(a)*out*.55,up*1.25,sin(a)*out*.55]),[o[0]+cos(b)*far,up*rnd(.3,.95),o[2]+sin(b)*far],a,mul(tone,rnd(.65,1.2))]);
       }
     }
-    blades.forEach(([o,m,e,a,col],j)=>{
-      if(lod&&j%3)return;
-      const w=dir(a+1.57),n=norm(dir(a,1.3)),base=mul(col,.35),k=lod?.012:.007;
-      const o1=at(o,w,k),o2=at(o,w,-k),m1=at(m,w,k*.8),m2=at(m,w,-k*.8);
-      V(o1,n,0,0,base,GRASS);V(o2,n,1,0,base,GRASS);V(m2,n,1,.6,col,GRASS);
-      V(o1,n,0,0,base,GRASS);V(m2,n,1,.6,col,GRASS);V(m1,n,0,.6,col,GRASS);
-      V(m1,n,0,.6,col,GRASS);V(m2,n,1,.6,col,GRASS);V(e,Y,.5,1,mul(col,1.1),GRASS);
-    });
+    blades.forEach(([o,c,e,a,col],j)=>{if(!lod||j%3===0)pwBlade(o,c,e,a,lod?.014:.0072,col,lod?2:3)});
   });
-  return farKit([[build,18],[build,46]],{shadow:false});
+  return farKit([[build,15],[build,46]],{shadow:false});
 }
 // A fallen birch along its local x axis, L long: the bark holds its shape long after
 // the wood inside has rotted, so the ends show a pale ring round dark crumbled wood.
@@ -830,7 +840,7 @@ function woodBuild(){
   const mid=[birchKit('mid-a',{H:13,R:.15,crown:.42}),birchKit('mid-b',{H:11.5,R:.13,crown:.38,lean:.09})];
   const pole=birchKit('pole',{H:8.5,R:.075,crown:.4,u0:.9}),clump=birchKit('clump',{H:13,R:.12,stems:4,crown:.45});
   const snag=birchKit('snag',{H:15,R:.2,dead:1,broken:1,crown:.45});
-  const saplings=[birchKit('sapling-a',{H:3.6,R:.03,sapling:true,crown:.3,u0:.6},[9,30],false),birchKit('sapling-b',{H:2.5,R:.022,sapling:true,crown:.25,u0:.6},[9,30],false)];
+  const saplings=[birchKit('sapling-a',{H:3.6,R:.03,sapling:true,crown:.3,u0:.6},[7,30],false),birchKit('sapling-b',{H:2.5,R:.022,sapling:true,crown:.25,u0:.6},[7,30],false)];
   const veteran=birchKit('veteran',{H:21,R:.46,crown:.5,u0:-1.4,veteran:true},[14,50,Infinity]);
   const vet=[-19.5,-183.6];
   farPlace(veteran,vet[0],vet[1],{y:farGround(...vet)-.05,turn:rnd(0,TAU)});
@@ -864,6 +874,7 @@ function woodBuild(){
   }
   // The floor: dead bracken in drifts, frost grass in the glades and along the paths.
   const bracken=brackenKit(),tussocks=[tussockKit('tussock-a',tint(0xbcae8a)),tussockKit('tussock-b',tint(0xa49a7e))];
+  PW.plants={keep,bracken,tussocks,saplings};
   for(let i=0;i<4200;i++){
     const x=rnd(-62,34),z=rnd(-214,-142),turn=rnd(0,TAU),size=rnd(.7,1.3),keepIt=rnd();
     const want=(pwDensity(x,z)*.85+.1)*smooth(.4,.58,farFbm(x*.07+9,z*.07+1,2));
@@ -2261,7 +2272,7 @@ const pwRock=k=>tint(0x57534d,k);
 // south. Joints break every bed into blocks that stand out by different amounts: the thick
 // beds jut, the thin ones are eaten back under them, and snow lies on the ledges between.
 // The rock is closest-grained where the paths run, from RV_NEAR[0] to RV_NEAR[1].
-const RV_NEAR=[-78,60];
+const RV_NEAR=[-68,54];
 const rvNear=x=>x>RV_NEAR[0]&&x<RV_NEAR[1];
 const rvSample=(k,x)=>{const f=clamp((x-RV.x0)/RV.step,0,RV.n-1.001),i=floor(f);return mix(RV[k][i],RV[k][i+1],f-i)};
 // A point of the ravine: x along it, on its north (side 1) or south (-1) side, q metres out
@@ -2310,13 +2321,15 @@ function rvSheet(rows,out,col,m){
     const n=norm(cross(sub(rows[min(R,r+1)][c],rows[max(0,r-1)][c]),sub(row[min(C,c+1)],row[max(0,c-1)])));
     return dot(n,out)<0?mul(n,-1):n;
   }));
+  // Lay the grain so that it runs on up a slope: height and depth must add, not cancel.
+  const deep=N.reduce((t,row)=>t+row.reduce((q,n)=>q+n[2],0),0)>0?-.8:.8;
   for(let r=1;r<=R;r++)for(let c=1;c<=C;c++)for(const tri of [[[r-1,c-1],[r-1,c],[r,c]],[[r-1,c-1],[r,c],[r,c-1]]]){
     const [a,b,d]=tri.map(([i,j])=>rows[i][j]),n=cross(sub(b,a),sub(d,a));
     if(hypot(...n)<1e-5)continue;
     const [i,j]=tri[0];
     for(const [i2,j2] of dot(n,N[i][j])<0?[tri[0],tri[2],tri[1]]:tri){
       const q=rows[i2][j2];
-      V(q,N[i2][j2],m===ICE?j2*.2:q[0]*.8+q[2]*.6,m===ICE?i2*.3:q[1]+q[2]*.8,col(i2,j2),m);
+      V(q,N[i2][j2],m===ICE?j2*.2:q[0]*.8+q[2]*.6,m===ICE?i2*.3:q[1]+q[2]*deep,col(i2,j2),m);
     }
   }
 }
@@ -2419,14 +2432,14 @@ function rvBlock(b,ql,qr){
 // fallen away, with snow curling over it here and there, roots hanging down the rock and
 // dead grass over the edge.
 function ravineLip(){
-  const turf=tint(0x4a4030),mat=tint(0x33281e),reach=(x,side)=>rvSample('w',x)-.08-(.02+.6*farFbm(x*.42+side*9,3.7,3))*rvOpen(x,side);
+  const turf=tint(0x4a4030),mat=tint(0x33281e),reach=(x,side)=>rvSample('w',x)-.08-(.02+.6*farFbm(x*.42+side*9,3.7,3)+.2*(farNoise(x*1.7,side*5+2)-.5))*rvOpen(x,side);
   for(const side of [1,-1]){
     let rows=[],tones=[];
     const flush=x=>{
       if(rows.length>1)rvSheet(rows,add(rvOut(x,side),mul(Y,1.2)),(r,c)=>tones[r][c],MOSS);
       rows=[];tones=[];
     };
-    for(let x=RV.x0-RV_HEAD;x<200;x+=rvNear(x)?rnd(.35,.75):rnd(1.3,2.2)){
+    for(let x=RV.x0-RV_HEAD;x<200;x+=rvNear(x)?rnd(.3,.6):rnd(1.3,2.2)){
       if(rvOpen(x,side)<.05){flush(x);continue}
       const w=rvSample('w',x),q=reach(x,side),g=rvGround(x,side,w+.2),deep=rnd(.1,.36),k=rnd(.7,1.25);
       rows.push([rvAt(x,side,w+rnd(.25,.5),g-.05),rvAt(x,side,w+.02,g+.02),rvAt(x,side,q+.03,g-.03-.06*farNoise(x*1.3,side*4)),rvAt(x,side,q,g-.09-deep*.4),
@@ -2435,36 +2448,47 @@ function ravineLip(){
       if(rows.length>9){const keep=[rows.at(-1),tones.at(-1)];flush(x);rows=[keep[0]];tones=[keep[1]]}
     }
     flush(200);
+    // What hangs from its edge: dead grass and the ends of fine roots, thick here and bare there.
+    for(let x=RV_NEAR[0];x<RV_NEAR[1];x+=rnd(.05,.22)){
+      if(rvOpen(x,side)<.3||farNoise(x*.9,side*7+1)<.36)continue;
+      const out=rvOut(x,side),along=[-out[2],0,out[0]],k=rnd(.006,.02),L=rnd(.12,.5)*(.5+farNoise(x*.6,side*3+5));
+      const o=rvAt(x,side,reach(x,side)-.015,rvGround(x,side,rvSample('w',x)+.2)-rnd(.05,.16)),e=at(at(at(o,Y,-L),out,rnd(-.01,.07)),along,rnd(-.12,.12)),col=mul(pick([turf,mat,tint(0x6b5b40)]),rnd(.7,1.2));
+      V(at(o,along,-k),out,0,0,col,GRASS);V(at(o,along,k),out,1,0,col,GRASS);V(e,out,.5,1,mul(col,.8),GRASS);
+    }
     // Snow curling over the edge in drifts, thinning out behind into what lies on the ground.
-    for(let x=RV_NEAR[0];x<RV_NEAR[1];x+=rnd(2.5,9)){
-      const L=rnd(1.2,5),n=Math.ceil(L/.4),rows=[];
+    for(let x=RV_NEAR[0];x<RV_NEAR[1];x+=rnd(1.6,7)){
+      const L=rnd(.7,3.4),n=Math.ceil(L/.3),rows=[],s=rnd(0,99);
       if(rvOpen(x,side)*rvOpen(x+L/2,side)*rvOpen(x+L,side)<.9)continue;
       for(let k=0;k<=n;k++){
-        const t=k/n,u=x+L*t,f=sin(PI*mix(.03,.97,t))**.7*(.5+.8*farNoise(u*1.9,side*3)),w=rvSample('w',u),q=reach(u,side),g=rvGround(u,side,w+.2),o=w+.08+.3*f;
-        rows.push([rvAt(u,side,o,rvGround(u,side,o)-.03),rvAt(u,side,mix(o,q,.45),g+.03+.07*f),rvAt(u,side,q+.04,g+.05*f),
-          rvAt(u,side,q-.07*f,g-.03),rvAt(u,side,q-.03*f,g-.06-.12*f),rvAt(u,side,q+.08,g-.07-.13*f)]);
+        const t=k/n,u=x+L*t,lump=farNoise(u*2.6,side*3+s),f=sin(PI*mix(.03,.97,t))**.7*(.35+lump),w=rvSample('w',u),q=reach(u,side),g=rvGround(u,side,w+.2),o=mix(q+.05,w+.05+.45*f*farNoise(u*1.3,s+8),min(1,f*2.2));
+        rows.push([rvAt(u,side,o,rvGround(u,side,o)-.03),rvAt(u,side,mix(o,q,.5),g+.02+.09*f),rvAt(u,side,q+.05,g+.06*f*(.6+.8*lump)),
+          rvAt(u,side,q-.08*f,g-.02),rvAt(u,side,q-.03*f,g-.05-.14*f),rvAt(u,side,q+.08,g-.06-.15*f)]);
       }
-      rvSheet(rows,add(rvOut(x,side),mul(Y,1.4)),(r,c)=>mul(rvSnow,[.35,1,1,1,.8,.5][c]),ROCK);
+      rvSheet(rows,add(rvOut(x,side),mul(Y,1.4)),(r,c)=>mul(rvSnow,[.22,.85,1,1,.75,.45][c]*min(1,.35+1.5*min(r,rows.length-1-r)/rows.length*2)),ROCK);
     }
-    // Roots, out from under the turf and down the face of the rock.
+    // Roots, out from under the turf and down the face of the rock, hanging clear of the ledges.
     for(let x=-70;x<44;x+=rnd(1.4,4)){
       if(rvOpen(x,side)<.9)continue;
-      const len=rnd(1.2,3.8),r=rnd(.022,.05),col=tint(0x4a3a2e,rnd(.75,1.1)),drift=rnd(-.45,.45),ph=rnd(0,TAU);
-      const w=rvSample('w',x),g=rvGround(x,side,w+.35),n=Math.ceil(len/.5);
-      const at0=t=>{
-        const u=x+drift*t*len+.12*sin(ph+t*7),y=g-.2-t*len;
-        return rvAt(u,side,min(reach(u,side)+.06*sin(ph+t*5),rvFront(u,side,y)-.05),y);
-      };
+      const len=rnd(1,3.2),r=rnd(.012,.034),col=tint(0x4a3a2e,rnd(.75,1.1)),drift=rnd(-.35,.35),ph=rnd(0,TAU);
+      const w=rvSample('w',x),g=rvGround(x,side,w+.35),n=Math.ceil(len/.34),out=rvOut(x,side),along=[-out[2],0,out[0]];
+      const line=Array.from({length:n+1},(_,k)=>{
+        const h=k/n*len,u=x+drift*h+.09*sin(ph+h*3.1)+.04*sin(ph*2+h*8),y=g-.2-h;
+        // It swings out over a ledge only gradually, and goes down behind one that stands
+        // farther out than that.
+        const lip=reach(u,side);
+        return {u,y,q:clamp(rvFront(u,side,y)-.04,lip-.03-.24*h,lip+.05*sin(ph+h*3))};
+      });
+      for(let k=1;k<=n;k++)line[k].q=min(line[k].q,line[k-1].q+.07);
       let p=rvAt(x,side,w+.1,g-.16);
-      for(let k=0;k<=n;k++){
-        const q=at0(k/n);
-        tube(p,q,r*(1-.85*k/(n+1)),k===n?0:r*(1-.85*(k+1)/(n+1)),col,BARK,3);
-        if(k>0&&k<n&&rnd()<.55){
-          const e=add(q,add(mul(rvOut(x,side),rnd(-.02,.16)),[rnd(-.4,.4),-rnd(.2,.7),0]));
-          tube(q,e,r*.4,0,col,BARK,3);
+      line.forEach(({u,y,q},k)=>{
+        const e=rvAt(u,side,q,y);
+        tube(p,e,r*(1-.85*k/(n+1)),k===n?0:r*(1-.85*(k+1)/(n+1)),col,BARK,3);
+        if(k>0&&k<n&&rnd()<.6){
+          const d=rnd(-.3,.3),m=add(e,add(mul(out,rnd(.01,.08)),add(mul(along,d),[0,-rnd(.08,.2),0]))),L=rnd(.15,.5);
+          tube(e,m,r*.4,r*.28,col,BARK,3);tube(m,add(m,add(mul(along,d*rnd(-.1,.5)),[0,-L,0])),r*.28,0,col,BARK,3);
         }
-        p=q;
-      }
+        p=e;
+      });
     }
   }
   const grass=rimGrassKit();
@@ -2479,18 +2503,10 @@ function rimGrassKit(){
   let blades=null;
   const build=lod=>aside(farSeed('pale-wood:rim-grass'),()=>{
     blades??=Array.from({length:30},()=>{
-      const a=rnd(-1,1),o=[rnd(-.14,.1),-.03,rnd(-.38,.38)],out=rnd(.07,.24),up=rnd(-.03,.09);
-      const m=add(o,[cos(a)*out,up,sin(a)*out*.8]),e=add(m,[cos(a)*rnd(.04,.13),-rnd(.1,.4),sin(a)*rnd(.04,.13)]);
-      return [o,m,e,a,tint(0xb3a37e,rnd(.5,1.1))];
+      const a=rnd(-1,1),out=rnd(.08,.26),o=[rnd(-.14,.1),-.03,rnd(-.38,.38)];
+      return [o,add(o,[cos(a)*out*.8,rnd(.08,.24),sin(a)*out*.6]),add(o,[cos(a)*(out+rnd(.03,.14)),-rnd(.02,.34),sin(a)*out*.9]),a,tint(0xb3a37e,rnd(.5,1.1))];
     });
-    blades.forEach(([o,m,e,a,col],j)=>{
-      if(lod&&j%2)return;
-      const w=dir(a+PI/2),n=norm(dir(a,1.2)),k=lod?.009:.005,base=mul(col,.4);
-      const o1=at(o,w,k),o2=at(o,w,-k),m1=at(m,w,k),m2=at(m,w,-k);
-      V(o1,n,0,0,base,GRASS);V(o2,n,1,0,base,GRASS);V(m2,n,1,.6,col,GRASS);
-      V(o1,n,0,0,base,GRASS);V(m2,n,1,.6,col,GRASS);V(m1,n,0,.6,col,GRASS);
-      V(m1,n,0,.6,col,GRASS);V(m2,n,1,.6,col,GRASS);V(e,Y,.5,1,col,GRASS);
-    });
+    blades.forEach(([o,c,e,a,col],j)=>{if(!lod||j%2)pwBlade(o,c,e,a,lod?.011:.0055,col,lod?2:3)});
   });
   return farKit([[build,16],[build,34]],{shadow:false});
 }
@@ -2517,10 +2533,14 @@ function pwIceCrack(o,u,w){
 // the water and fading into the sheet round it. o is its middle, at the height of the ice.
 function pwIceHole(o,u,L,r,K=16){
   const v=[-u[2],0,u[0]],ph=rnd(0,TAU),black=tint(0x060c10);
-  const pt=(k,e,h)=>{const a=k/K*TAU,wob=1+.26*sin(a*3+ph)+.13*sin(a*5+ph*2);return at(at(at(o,u,cos(a)*L*wob*e),v,(sin(a)*r+.3*r*sin(cos(a)*3+ph))*wob*e),Y,h)};
+  const pt=(k,e,h)=>{const a=k/K*TAU,wob=1+.12*sin(a*3+ph)+.07*sin(a*5+ph*2);return at(at(at(o,u,cos(a)*L*wob*e),v,(sin(a)*r+.2*r*sin(cos(a)*2+ph))*wob*e),Y,h)};
   const ring=[[.95,.012],[1,.03],[1.16,.026],[1.7,-.004]].map(([e,h])=>Array.from({length:K+1},(_,k)=>pt(k,e,h)));
-  for(let k=0;k<K;k++){V(at(o,Y,.014),Y,0,0,black,WATER);V(pt(k+1,1,.014),Y,1,1,black,WATER);V(pt(k,1,.014),Y,1,0,black,WATER)}
-  rvSheet(ring,Y,r=>[mul(pwClearIce,.7),pwMilkIce,mul(pwMilkIce,.8),mul(pwIce,.55)][r],ICE);
+  for(let k=0;k<K/2;k++){
+    const a=pt(k,1.02,.014),b=pt(k+1,1.02,.014),c=pt(K-k-1,1.02,.014),d=pt(K-k,1.02,.014);
+    if(k)rvFacet(a,b,d,Y,black,WATER);
+    if(k<K/2-1)rvFacet(b,c,d,Y,black,WATER);
+  }
+  rvSheet(ring,Y,r=>[mul(pwClearIce,.6),pwMilkIce,pwMix3(pwClearIce,pwMilkIce,.6),pwMix3(pwClearIce,pwMilkIce,.25)][r],ICE);
 }
 function ravineCreek(){
   const lat=[-1,-.55,-.1,.35,.75,1];
@@ -2549,11 +2569,12 @@ function ravineCreek(){
     const next=min(RV.n-1,i+2),rise=RV.bed[next]-RV.bed[i];
     if(rise>.18){
       // A frozen fall: the ice standing in lobes over the step, icicles off its lip.
-      for(let j=0;j<5;j++){
-        const o=c+mix(-.75,.75,j/4)*RV.cw[i],r=rnd(.16,.3)+rise*.15;
-        lump(P(o,mix(y,RV.bed[next],rnd(.2,.55))),[r*.8,rise*.55+.08,r],mul(pwMilkIce,rnd(.85,1.05)),ICE,7,4,.2);
+      const seen=rvNear(x),lobes=seen?5:3;
+      for(let j=0;j<lobes;j++){
+        const o=c+mix(-.75,.75,j/(lobes-1))*RV.cw[i],r=(rnd(.16,.3)+rise*.15)*(seen?1:1.4);
+        lump(P(o,mix(y,RV.bed[next],rnd(.2,.55))),[r*.8,rise*.55+.08,r],mul(pwMilkIce,rnd(.85,1.05)),ICE,seen?7:5,seen?4:3,.2);
       }
-      for(let j=0;j<8;j++)rvSpike(pwSpine(next,1,c+rnd(-1,1)*RV.cw[i],RV.bed[next]+.02),min(rise,rnd(.1,.6)),rnd(.01,.03));
+      if(seen)for(let j=0;j<8;j++)rvSpike(pwSpine(next,1,c+rnd(-1,1)*RV.cw[i],RV.bed[next]+.02),min(rise,rnd(.1,.6)),rnd(.01,.03));
     }
   }
   flush();
@@ -2623,11 +2644,11 @@ function rvCurtain(P,L,out,len){
   const n=max(2,Math.ceil(L/.4)),ph=rnd(0,TAU);
   let last=null;
   for(let k=0;k<=n;k++){
-    const p=P(k/n),row=[at(at(p,Y,rnd(.04,.12)),out,.012),at(at(p,Y,-rnd(.02,.11)),out,.03)];
+    const p=P(k/n),row=[at(at(p,Y,rnd(.03,.07)),out,.012),at(at(p,Y,-rnd(.01,.05)),out,.03)];
     if(last)rvQuad(last[0],row[0],row[1],last[1],out,mul(pwIce,rnd(.8,1.05)),ICE);
     last=row;
   }
-  for(let s=rnd(0,.1);s<L;s+=rnd(.06,.26)){
+  for(let s=rnd(0,.1);s<L;s+=rnd(.07,.31)){
     const swell=.35+.65*sin(s*2.6+ph)**2;
     rvSpike(at(at(P(s/L),out,rnd(-.03,.03)),Y,.03),len*swell*rnd(.25,1.1),rnd(.014,.036)*(.7+.5*swell));
   }
@@ -2933,6 +2954,15 @@ function pwGateRoof(F,s,top){
         tube(p,at(p,Y,-(i%2?.149:.083)),.059,0,eaves,WOOD,5);
       }
     }
+    // What is left of the last snow, slipped a little down the slates and ragged below.
+    aside(farSeed('ravine/roof-snow'+s+side),()=>{
+      const rows=[];
+      for(let i=0;i<=6;i++){
+        const z=clamp((i-1)/4)*.77-.385+(i===0?-.012:i===6?.012:0),brim=i===0||i===6,end=rnd(.42,.88);
+        rows.push([.05,.26,.62,1,1.04].map((t,k)=>at(at(lerp(A,B,t*end),u,z),up,brim||k===4?.075:.118+.035*farNoise(i*1.7+side,k*1.3)-(k===3?.012:0))));
+      }
+      rvSheet(rows,up,(r,c)=>mul(rvSnow,c===4?.6:.95),ROCK);
+    });
     const edge=at(B,up,.079);
     for(let j=0;j<5;j++){
       const p=at(edge,u,rnd(-.352,.317));
@@ -2979,6 +3009,34 @@ function pwGateRoof(F,s,top){
 
 // The footbridge: a timber deck hung from iron cables between two frames of squared
 // posts, each with a lit lantern under its head beam, anchored to stone on both banks.
+// A length of laid rope, three strands round each other, for the runs beside a walker's
+// hands; farther off it is a plain round one. Placed end to end by pwRope.
+const PW_LAY=.5;
+function pwRopeKit(r,col,m){
+  const near=()=>{
+    const n=12,ring=i=>Array.from({length:6},(_,k)=>{
+      const a=(i+k)*TAU/6,ridge=k%2,out=[0,cos(a),sin(a)];
+      return {p:[(i/n-.5)*PW_LAY,...mul(out,ridge?r:r*.7).slice(1)],n:norm(out),c:mul(col,ridge?1.25:.4)};
+    });
+    for(let i=0;i<n;i++){
+      const A=ring(i),B=ring(i+1);
+      for(let k=0;k<6;k++){
+        const j=(k+1)%6;
+        for(const t of [[A[k],A[j],B[j]],[A[k],B[j],B[k]]]){
+          const turned=dot(cross(sub(t[1].p,t[0].p),sub(t[2].p,t[0].p)),add(t[0].n,add(t[1].n,t[2].n)))<0;
+          for(const q of turned?[t[0],t[2],t[1]]:t)V(q.p,q.n,q.p[0]*4,(q.n[1]+1)*.05,q.c,m);
+        }
+      }
+    }
+  };
+  return farKit([[near,8],[()=>tube([-PW_LAY/2,0,0],[PW_LAY/2,0,0],r*.93,r*.93,mul(col,.85),m,5),Infinity]]);
+}
+function pwRope(kit,points){
+  for(let i=1;i<points.length;i++){
+    const a=points[i-1],b=points[i],d=sub(b,a),l=hypot(...d),m=lerp(a,b,.5);
+    farPlace(kit,m[0],m[2],{y:m[1],turn:atan2(d[2],d[0]),scale:[(l+.004)/PW_LAY,1,1],lean:[Math.asin(d[1]/l),0]});
+  }
+}
 function pwFootbridge(){
   const F=PW_BRIDGE,S=4.9,timber=tint(0x5b4c3e),iron=tint(0x2a2826);
   const gN=farGround(...pwAt(F,-S,0)),gS=farGround(...pwAt(F,S,0));
@@ -3083,6 +3141,7 @@ function pwFootbridge(){
     });
   }
   for(const l of lamps)l.radius=11;
+  const steel=pwRopeKit(.0245,mul(iron,1.15),IRON),hemp=pwRopeKit(.0245,tint(0x86704f),CLOTH);
   // The cables: from the anchors over the frames' heads, sagging between them, with
   // hangers down to the deck's edges; a hand rope and netting each side.
   for(const l of [-1,1]){
@@ -3120,12 +3179,14 @@ function pwFootbridge(){
         face(a,b,c,d,norm(cross(sub(b,a),sub(d,a))),tint(0x721c2b),BROCADE,1,1/6,0,i/6);
       }
     });
-    wire([pwP(F,...anchorN,ga+.4),...main,pwP(F,...anchorS,gb+.4)],.022,iron,IRON,6);
+    wire([pwP(F,...anchorN,ga+.4),main[0]],.022,iron,IRON,6);
+    wire([main.at(-1),pwP(F,...anchorS,gb+.4)],.022,iron,IRON,6);
+    pwRope(steel,main);
     for(let k=0;k<12;k++){
       const t=(k+.5)/12;
       wire([onRun(main,t),onRun(edge,t)],.009,iron,IRON,4);
     }
-    wire(rp,.022,tint(0x78624a),CLOTH,5);
+    pwRope(hemp,rp);
     aside(farSeed('ravine/edge'+l),()=>{
       for(let i=1;i<edge.length;i++)beam(edge[i-1],edge[i],.112,.067,mul(timber,.78));
       for(let k=0;k<12;k++){
@@ -3348,11 +3409,73 @@ function ravineRims(){
     farWall(A[0],A[2],B[0],B[2],.16,RV.bed[i]-3,RV.rim[i]+6);
   }
 }
+// The ground beyond the footbridge: boulders by the gate, an old pine blown down with its
+// roots still in the air, and the grass and dead fern that have grown up round them.
+function pwFarBank(){
+  const spots=[];
+  const boulder=(x,z,r,snow)=>{
+    const y=farGround(x,z),t=rnd(.8,1.2);
+    lump([x,y+r*.18,z],[r*1.15*t,r*.82,r],pwRock(rnd(.6,.95)),ROCK,9,5,.17);
+    if(snow)lump([x,y+r*.74,z],[r*.78*t,r*.31,r*.68],rvSnow,ROCK,8,3,.14);
+    farPillar(x,z,r*1.02,y-1,y+r);
+    spots.push([x,z,r]);
+  };
+  for(const b of [[-6.9,-210.4,.62,1],[-5.95,-210.75,.33,0],[-7.95,-210.1,.4,1],[.6,-215.4,.56,1],[-.35,-215,.3,0],[1.45,-215.9,.36,1],[9.4,-211.1,.52,1],[10.35,-211.5,.3,0]])boulder(...b);
+  // The pine: grey, its bark gone, the stubs of its branches left, snow along the top of it.
+  const a=[-10.6,-218],b=[-2.9,-215.6],n=6,grey=tint(0x77706a),pts=[],radius=t=>.27*(1-t)**.7+.05,wood=[];
+  for(let k=0;k<=n;k++){
+    const t=k/n,x=mix(a[0],b[0],t),z=mix(a[1],b[1],t)+.22*sin(t*4);
+    pts.push([x,farGround(x,z)+radius(t)*.8+.1*sin(t*PI),z]);
+  }
+  for(let k=0;k<n;k++){
+    tube(pts[k],pts[k+1],radius(k/n),radius((k+1)/n),mul(grey,rnd(.85,1.05)),BARK,9,k===n-1);
+    wood.push(...[0,1/3,2/3].map(t=>[lerp(pts[k],pts[k+1],t),radius((k+t)/n)]));
+  }
+  wood.push([pts[n],radius(1)]);
+  const axis=norm(sub(pts[n],pts[0])),side=norm(cross(axis,Y));
+  rvSheet(wood.slice(1).map(([p,r],k)=>{const w=r*(.35+.55*farNoise(k*.9,4.4)),h=sqrt(r*r-w*w);
+    return [at(at(p,side,-w),Y,h-.02),at(at(p,side,-w*.45),Y,r+.035),at(at(p,side,w*.45),Y,r+.04),at(at(p,side,w),Y,h-.02)]}),Y,(r,c)=>mul(rvSnow,c%3?1:.7),ROCK);
+  for(let k=0;k<9;k++){
+    const [p,r]=wood[4+floor(rnd(0,13))],t=rnd(-1.9,1.9),d=norm(add(add(mul(side,sin(t)),mul(Y,cos(t))),mul(axis,rnd(.2,.7)))),L=rnd(.12,.75);
+    const m=at(p,d,r+L*.6);
+    tube(at(p,d,r*.6),m,.034,.024,grey,BARK,5);tube(m,at(at(m,d,L*.5),Y,rnd(-.12,.2)),.024,.004,grey,BARK,4);
+  }
+  // Its root plate, with the earth it tore out still in it.
+  const heart=pts[0],soil=tint(0x4a3b2d);
+  lump(at(heart,axis,-.08),[.24,.62,.6],soil,ROCK,9,6,.24);
+  for(let k=0;k<13;k++){
+    const t=k*TAU/13+rnd(-.2,.2),d=add(mul(side,cos(t)),mul(Y,sin(t))),L=rnd(.55,1.15)*(sin(t)<-.3?.6:1);
+    const p=at(at(heart,d,.3),axis,rnd(-.12,.02)),m=at(at(p,d,L*.55),axis,rnd(-.25,.05)),e=add(at(m,d,L*.5),[rnd(-.2,.2),rnd(-.25,.12),rnd(-.2,.2)]);
+    const col=mul(soil,rnd(1,1.5));
+    tube(p,m,rnd(.05,.08),.034,col,BARK,5);tube(m,e,.034,.004,col,BARK,4);
+    if(k%2)tube(lerp(p,m,.7),add(m,[rnd(-.3,.3),rnd(-.3,.3),rnd(-.3,.3)]),.02,.003,col,BARK,3);
+  }
+  farWall(pts[0][0],pts[0][2],pts[n][0],pts[n][2],.5,min(pts[0][1],pts[n][1])-1,max(pts[0][1],pts[n][1])+.4);
+  farPillar(heart[0],heart[2],.6,heart[1]-1,heart[1]+1);
+  for(let k=1;k<n;k++)spots.push([pts[k][0],pts[k][2],.3]);
+  // Growth gathers against the stones and the trunk, with a thinner scatter between.
+  const {keep,bracken,tussocks,saplings,litter,moss}=PW.plants;
+  const free=(x,z,r)=>{const [d,w]=pwRavine(x,z);return keep(x,z)>1.3&&abs(d)>w+.5&&pwClear(x,z,-.4)&&!spots.some(([a,b,s])=>hypot(x-a,z-b)<s*r)};
+  for(const [x,z,r] of spots)for(let k=0;k<4;k++){
+    const t=rnd(0,TAU),q=r*rnd(1.1,1.7)+.1,px=x+cos(t)*q,pz=z+sin(t)*q,kind=rnd();
+    if(!free(px,pz,1.02))continue;
+    if(kind<.3)pwLay(moss,px,pz,rnd(0,TAU),rnd(.8,1.4),.015);
+    else farPlace(kind<.55?bracken:tussocks[kind<.8?0:1],px,pz,{turn:rnd(0,TAU),scale:rnd(.65,1.15)});
+  }
+  for(let k=0;k<420;k++){
+    const x=rnd(-24,17),z=rnd(-224,-208.5),kind=rnd(),turn=rnd(0,TAU),size=rnd(.7,1.3);
+    if(rnd()>smooth(.4,.62,farFbm(x*.17+3,z*.17,2))||!free(x,z,1.3))continue;
+    if(kind<.24)farPlace(bracken,x,z,{turn,scale:size});
+    else if(kind<.8)farPlace(tussocks[kind<.55?0:1],x,z,{turn,scale:size});
+    else if(kind<.96)pwLay(litter,x,z,turn,size);
+    else farPlace(saplings[1],x,z,{turn,scale:size*.8});
+  }
+}
 
 function ravineBuild(){
   // Each part draws from a seed of its own name, so changing one leaves the rest alone.
   for(const [name,build] of [['cliffs',ravineCliffs],['lip',ravineLip],['creek',ravineCreek],['ice',ravineIce],['fall',ravineFall],
-    ['talus',ravineTalus],['cave',ravineCave],['wreck',ravineWreck],['footbridge',pwFootbridge],['birch',pwFallenBirch]])
+    ['talus',ravineTalus],['cave',ravineCave],['wreck',ravineWreck],['footbridge',pwFootbridge],['birch',pwFallenBirch],['bank',pwFarBank]])
     aside(farSeed('ravine/part-'+name),build);
   ravineRims();
 }
