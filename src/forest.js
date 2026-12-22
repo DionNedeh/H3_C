@@ -295,7 +295,7 @@ function pine(x,z,H,r,lod=0){
   }else tube(pos,axis(.52),r*1.13,r*.62,c,BARK,6);
   if(lod)tube(axis(.52),axis(1),r*.62,.015,c,BARK,6);else skip(2);
   let base=rnd(.16,.47),count=lod?73:108,angle=rnd(0,TAU);
-  const away=lod?fromPath(x,z):0;
+  const away=fromPath(x,z);
   for(let i=0;i<count;i++){
     let t=i/count,f=.104+t*.897;
     let a=angle+i*2.405+rnd(-.23,.23),d=dir(a);
@@ -319,7 +319,7 @@ function pine(x,z,H,r,lod=0){
     }
     const color=mul(green,rnd(.66,1.13));
     skip(1); // the roll of the old second card
-    aside(i*7919+floor(abs(x*517+z*911)),()=>bough(root,mid,tip,a,width,color,lod?(away>15?1:away>10?(f<.45?2:1):f<.45?3:f<.75?2:1):f<.62?9:5));
+    aside(i*7919+floor(abs(x*517+z*911)),()=>bough(root,mid,tip,a,width,color,lod?(away>15?1:away>10?(f<.45?2:1):f<.45?3:f<.75?2:1):away>4?(f<.62?7:4):f<.62?9:5));
     if(!lod)batch=solid;
   }
 }
@@ -607,11 +607,21 @@ function trailLitter(surface){
     if(h<-.03||abs(x)<1.1&&z<4.2)continue;
     boulder([x,h+r*.12,z],[r*1.3,r*.8,r],mul(tint(pick([0x675c51,0x5c5a55,0x70665a])),rnd(.5,1)),ROCK,7,3);
   }
-  // Leaves come to rest where the water stands: a drift along every rim, a few afloat.
-  for(let i=0;i<2600;i++){
-    const z=rnd(3.5,15),x=trail(z)+rnd(-1.9,1.9),h=surface(x,z),r=rnd(.018,.044),d=dir(rnd(0,TAU));
-    if(abs(x)<1.05&&z<3.9)continue;
-    if(h>.002&&h<.03?i%3===0:h<-.012&&i%19===0)fallenLeaf(x,z,r,d,h<0?()=>.001:surface);
+  // Leaves come to rest where the water stands. Each drift starts at a point on a rim and
+  // strings out along it, a few of its leaves still afloat.
+  for(let i=0,drifts=0;i<1500&&drifts<34;i++){
+    const z=rnd(3.9,14.6),x=trail(z)+rnd(-1.7,1.7),h=surface(x,z);
+    if(h<.001||h>.014)continue;
+    drifts++;
+    // The rim runs across the slope of the ground.
+    const slope=atan2(surface(x,z+.06)-surface(x,z-.06),surface(x+.06,z)-surface(x-.06,z)),u=dir(slope+PI/2),w=dir(slope);
+    const L=rnd(.12,.42),count=8+floor(L*rnd(22,52));
+    for(let j=0;j<count;j++){
+      const a=rnd(-1,1),p=at(at([x,0,z],u,L*a),w,rnd(-.075,.05)*(1.25-abs(a))),y=surface(p[0],p[2]);
+      if(y<-.05||y>.045)continue;
+      const lift=rnd(.001,.009);
+      fallenLeaf(p[0],p[2],rnd(.024,.046),dir(rnd(0,TAU)),(q,o)=>max(0,surface(q,o))+lift,rnd(1.15,1.75));
+    }
   }
   // Boughs torn off by the wind, needles still on them.
   for(const [x,z,a,L] of [[-.32,6.95,.7,1.15],[3.75,8.05,2.3,.95],[1.05,10.75,-.5,1.25],[5.35,12.35,2.75,1.3],[3.15,5.35,1.95,.9],[2.35,14.05,.25,1]]){
@@ -634,8 +644,8 @@ function trailLitter(surface){
 }
 // A curled beech leaf. Its stem and two tips tuck into the rendered soil,
 // while the crease catches a fine glint of light on the way up the trail.
-function fallenLeaf(x,z,r,d,surface){
-  const col=mul(pick([tint(0x885528),tint(0x8b642e),tint(0x4b301d),tint(0x5d472c)]),rnd(.62,1.114));
+function fallenLeaf(x,z,r,d,surface,light=1){
+  const col=mul(pick([tint(0x885528),tint(0x8b642e),tint(0x4b301d),tint(0x5d472c)]),rnd(.62,1.114)*light);
   const side=cross(Y,d);
   function contact(u,v,h){
     const p=at(at([x,0,z],d,u*r),side,v*r);
