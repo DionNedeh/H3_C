@@ -276,19 +276,18 @@ function cabinTokens(){
     for(const [i,h] of [.095,.19,.133,.072,.149].entries()){
       const x=d*(1.52+i*.104),z=1.84+rnd(-.025,.025);
       taper(x,1.705,z,h,i===1||i===2||i===4?[4.4,.78,.16]:null);
-      const end=rnd(1.48,1.68);
-      tube([x,1.71,z],[x,1.71,1.92],.016,.008,tint(0xb89468),CLOTH,4);
-      tube([x,1.71,1.92],[x,end,1.92],.008,.005,tint(0xb89468),CLOTH,4);
+      // Wax from the foot has crept to the edge of the rail and hangs there.
+      const end=rnd(1.48,1.68),run=mul(tint(0xa8926c),.8),wide=.005+.0022*(i%3),y=mix(1.665,1.6,(1.68-end)*5);
+      aside(seed,()=>{
+        const path=[[x,1.7065,z+.03],[x+.004,1.7045,1.897],[x+.003,1.69,1.9125],[x+.001,1.664,1.9155],[x,y,1.9135]];
+        for(let j=1;j<5;j++)tube(path[j-1],path[j],wide,j<4?wide:wide*.55,mul(run,1.15-.1*j),PLASTER,5);
+        lump([x,y,1.9135],[wide*.8,wide*1.6,wide*.8],run,PLASTER,5,3,0);
+      });
+      skip(4);
     }
-    // An open iron cage pinned to each end of the handrail.
-    const x=d*1.044;
-    for(const y of [1.097,1.36])tube([x,y-.01,3.28],[x,y+.01,3.28],.091,.088,steel,IRON,8,true);
-    for(const a of [.6,2.17,3.74,5.31]){
-      const p=[x+.073*cos(a),1.097,3.28+.073*sin(a)];
-      tube(p,at(p,Y,.26),.006,.004,steel,IRON,4);
-    }
-    tube([x,1.37,3.28],[x,1.45,3.28],.11,.009,rust,IRON,6);
-    taper(x,1.11,3.28,.128,[6.6,1.56,.33]);
+    aside(seed,()=>newelLantern(d*1.044,3.28));
+    skip(14);
+    taper(d*1.044,1.108,3.28,.128,[6.6,1.56,.33]);
     const strand=[];
     for(let j=0;j<=18;j++){
       const f=j/18,h=sin(f*PI);
@@ -308,17 +307,64 @@ function cabinTokens(){
     taper(x,.81,rnd(-5.43,-5.26),rnd(.055,.23));
   }
 }
+// A candle of old tallow: a spilled foot, a burned-down cup with a softened lip, and runs that
+// have set down its sides. Light sinks into wax, so the cup glows and the foot stays dull. A
+// flame, if it has one, is a colour. The draws are those of the plain cylinder it replaced.
 function taper(x,y,z,h,flame){
-  const wax=tint(0xd0ad80);
-  lump([x,y,z],[.055,.012,.048],wax,CLOTH,7,3,.18);
-  tube([x,y,z],[x,y+h,z],.035,.031,wax,CLOTH,8,true);
-  tube([x,y+h,z],[x+.003,y+.019+h,z],.003,.002,tar,IRON,4);
-  for(let j=0;j<4;j++){
-    const a=j*1.57,p=[x+.031*sin(a),y+h,z+.031*cos(a)];
-    tube(p,at(p,Y,-h*rnd(.19,.96)),.007,.003,wax,CLOTH,4);
+  aside(seed,()=>{
+    // On the front the unpatterned plaster surface has just enough shine for wax.
+    const m=batch===solid?PLASTER:CLOTH,tallow=flame&&m===PLASTER?tint(0xa8926c,.76):tint(0xc9ad84,.8);
+    const low=rnd(0,TAU),swell=rnd(0,TAU),foot=rnd(1.18,1.36),r=.0335,k=m===CLOTH?8:11,lit=flame?1:.62;
+    const lip=a=>-.0085*pow(max(0,cos(a-low)),3);
+    const rows=[[r*foot,-.002,.8],[r*foot*.97,.004,.9],[r*1.2,.0095,.92],[r*1.04,.019,.86],[r*.99,h*.45,.86+.2*lit],
+      [r*.95,h-.02,.95+.55*lit],[r*.985,h-.007,.9+.85*lit],[r*.94,h,.95+1.1*lit],[r*.8,h-.0005,1+1.05*lit],
+      [r*.58,h-.0065,.75+1.5*lit],[0,h-.0085,.55+1.9*lit]];
+    turned([x,y,z],rows,k,tallow,m,(p,j,a)=>{
+      const out=j<3?1+.14*sin(a*3+swell)+.08*sin(a*5+low):j<9?1+.03*sin(a*2+swell):1;
+      return [x+(p[0]-x)*out,p[1]+(j>4&&j<9?lip(a)*(j-4)/4:0),z+(p[2]-z)*out];
+    });
+    // Runs: a thread of wax from the lip that fattens into a bead where it stopped.
+    for(let j=0;j<(m===CLOTH?2:4);j++){
+      const a=j?low+1.1+j*1.35+rnd(-.3,.3):low,l=h*(j?rnd(.2,.72):rnd(.62,.95)),d=dir(a);
+      const side=(t,off)=>[x+d[0]*(r*off),y+h-.006+lip(a)-l*t,z+d[2]*(r*off)];
+      const wide=rnd(.0042,.0062);
+      tube(side(0,.9),side(.86,.965),wide,wide*.8,mul(tallow,.86+.5*lit),m,5);
+      lump(side(.9,.985),[wide*1.12,wide*1.9,wide*1.12],mul(tallow,.8+.22*lit),m,5,3,0);
+    }
+    const tip=[x+.004,y+h+.0125,z+.002],root=[x,y+h-.01,z],knee=[x-.001,y+h+.003,z];
+    tube(root,knee,.0022,.002,tar,IRON,4);tube(knee,tip,.002,.0014,tar,IRON,4,true);
+    if(flame)candleFlame([x+.001,y+h+.0035,z+.001],rnd(.07,.084),.0145,flame,rnd(-1,1));
+  });
+  skip(flame?46:31);
+}
+// A still flame: round, widest a quarter of the way up and drawn out to a wandering tip. It is
+// dim and a little blue at the wick, white hot above that, and reddens as it thins.
+function candleFlame(p,h,r,col,lean=0,k=8){
+  const hot=[col[0],col[1]*1.55,col[2]*2.1],at2=(t,c)=>c.map(v=>v*t);
+  const rows=[[0,0,at2(.16,[col[0]*.6,col[1],col[2]*2.6])],[.62,.07,at2(.3,hot)],[1,.23,at2(.95,hot)],[.9,.4,at2(1.2,hot)],
+    [.58,.62,at2(1,hot)],[.26,.83,at2(.8,col)],[0,1,at2(.55,col)]];
+  turned(p,rows.map(([a,b,c])=>[a*r,b*h,c]),k,col,GLOW,q=>{
+    const t=(q[1]-p[1])/h;
+    return [q[0]+lean*r*.7*t*t,q[1],q[2]+r*.35*sin(t*4)*t];
+  });
+}
+// A square candle lantern pinned to the cap of each newel: a dished tray, four corner bars
+// under pointed arches, and a swept hood with a vent. Open to the weather on all sides.
+function newelLantern(x,z){
+  // The flame is a hand's breadth away and lights the metal hard, so it is painted nearly black.
+  const iron=mul(steel,.34),o=[x,0,z],hood=mul(steel,.3),half=.064;
+  moulded(o,half,half,[[-.012,1.085],[.013,1.085],[.017,1.091],[.012,1.101],[.004,1.104],[.004,1.109],[-.002,1.109],[-.004,1.102]],iron,IRON);
+  for(const a of [-1,1])for(const b of [-1,1])
+    beam([x+a*.061,1.1,z+b*.061],[x+a*.061,1.372,z+b*.061],.0085,.0085,iron,IRON);
+  for(let i=0;i<4;i++){
+    const u=dir(i*PI/2),v=dir(i*PI/2+PI/2),q=(w,y)=>at(at([x,y,z],v,.061),u,w);
+    for(const s of [-1,1]){
+      let from=q(.058*s,1.292);
+      for(const [w,y] of [[.052,1.321],[.034,1.344],[0,1.362]]){const to=q(w*s,y);beam(from,to,.007,.007,iron,IRON);from=to}
+    }
+    // A bar across the foot keeps the candle in when the post is knocked.
+    beam(q(-.058,1.14),q(.058,1.14),.006,.006,iron,IRON);
   }
-  if(flame){
-    lump([x,y+h+.031,z],[.014,.021,.014],flame,GLOW,6,3,0);
-    tube([x,y+h+.031,z],[x+.009,y+h+.084,z],.014,.001,flame,GLOW,6);
-  }
+  moulded(o,half,half,[[-.012,1.36],[.004,1.36],[.006,1.371],[.018,1.372],[.022,1.378],[.021,1.384,1.6],[-.004,1.402],[-.022,1.428],[-.036,1.456]],hood,IRON);
+  turned([x,1.452,z],[[.021,0],[.021,.018],[.031,.02],[.032,.026],[.018,.036],[.007,.041],[.006,.046],[.0115,.053],[.0115,.06],[0,.072]].map(([r,y])=>[r,y,y>.04?mul(agedGold,.5):1]),9,iron,IRON);
 }
