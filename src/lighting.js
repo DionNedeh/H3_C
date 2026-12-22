@@ -445,7 +445,10 @@ void metalFinish(inout vec3 base,inout float gloss,inout float spec,inout vec3 t
     // Fine clouding on pressed glass, interrupted by clear patches.
     float cloud=smoothstep(.46,.7,patina);
     base=mix(base,vec3(.089,.112,.119),.46*cloud);
-    gloss=mix(133.,49.,cloud);spec=1.25-.77*cloud;
+    // Panes that lie open to the weather carry silt and algae, in blotches a hand wide.
+    float silt=smoothstep(.3,.62,fb(P.xz*2.9+P.y*1.7))*smoothstep(.2,.8,abs(normalize(Nw).y));
+    base=mix(base,vec3(.031,.041,.026)*(.5+patina),.88*silt);
+    gloss=mix(133.,49.,max(cloud,silt));spec=(1.25-.77*cloud)*(1.-.7*silt);
   }
 }
 `;
@@ -782,10 +785,10 @@ void main(){
     }
     if(P.z>1.22&&P.z<4.1&&P.y<2.55){
       vec3 source=P.z<2.53?vec3(1.73,1.91,1.84):vec3(1.044,1.28,3.28);
-      vec3 delta=source-vec3(abs(P.x),P.yz);
-      float r2=dot(delta,delta);
+      vec3 delta=vec3(source.x*sign(P.x),source.yz)-P;
+      float r2=dot(delta,delta),facing=.4+.85*max(0.,dot(n,delta)/sqrt(r2+1e-4));
       float wick=1.+.12*sin(clock*9.+P.x*3.)+.08*sin(clock*23.+P.z);
-      warm+=vec3(1.,.29,.065)*(.092*wick*(1.-smoothstep(.08,.36,r2))/(.018+r2));
+      warm+=vec3(1.,.29,.065)*(.092*wick*facing*(1.-smoothstep(.08,.36,r2))/(.018+r2));
     }
     float w=(1.-smoothstep(2.98,3.63,P.y))*front;
     if(w>0.){
@@ -827,6 +830,10 @@ uniform vec4 farLightPos[12],farLightColor[12];
 uniform int farLightCount,farRoomCount;
 uniform vec3 farRoomLo[4],farRoomHi[4],farRoomPitch[4];
 uniform sampler2D farCover;
+// Frost and snow under the far sky. thick is 0 for rime and 1 for packed snow.
+vec3 snowTone(float thick,vec2 p){
+  return mix(vec3(.26,.29,.34),vec3(.4,.44,.5),thick)*(.85+.15*fb1(p*21.));
+}
 uniform vec4 farBounds;
 uniform vec4 farPrints[28],farPrintBox;
 bool farIndoors(vec3 p){
@@ -955,7 +962,7 @@ void main(){
   // The woods climb the hills beyond the walks, too far off to need meshes. Each cell of
   // the slope may hold one tree. Look back along the ray, a few cells toward the eye, for
   // one that stands in the way: that keeps every tree upright from wherever it is seen.
-  float outer=smoothstep(2.,20.,max(abs(P.x)-128.,max(P.z-24.,-288.-P.z)))*smoothstep(34.,62.,dist);
+  float outer=smoothstep(2.,20.,max(abs(P.x)-128.,max(P.z-24.,-288.-P.z)))*smoothstep(70.,125.,dist);
   if(outer>.001){
     float stand=outer*(1.-.75*stone)*smoothstep(.3,.62,fb1(P.xz*.041+7.)+.27*(1.-smoothstep(4.,46.,P.y)));
     frost=max(frost,outer*(1.-stone)*(.4+.42*drift));
@@ -1001,7 +1008,7 @@ void main(){
   frost*=1.-pressed;albedo*=1.-.3*pressed;
   if(frost>.001){
     float snow=smoothstep(.55,.95,frost);
-    albedo=mix(albedo,mix(vec3(.26,.29,.34),vec3(.4,.44,.5),snow)*(.85+.15*fb1(P.xz*21.)),clamp(frost*.6+snow*.4,0.,1.));
+    albedo=mix(albedo,snowTone(snow,P.xz),clamp(frost*.6+snow*.4,0.,1.));
     gloss=mix(gloss,77.,frost);spec=mix(spec,.24,frost*.8);
   }
   spec*=(1.-.85*k.g)*(.31+.69*dry);
@@ -1042,6 +1049,22 @@ uniform int mirrorMode;
 uniform vec2 pixel;
 uniform vec4 farDark[8],farSignal,farSignalTint;
 out vec4 color;
+// How much snow lies on a SNOW surface, for its glitter.
+float lying=0.;
+// The open ground as the terrain shader (farFieldFS) colors it from above, for the thin
+// edge of a drift to run out into. fine and drift are the snow's own noise.
+vec3 openGround(float fine,float drift){
+  vec4 k=texture(farCover,(P.xz-farBounds.xy)*farBounds.zw);
+  float grain=fb(P.xz*1.7),rough=texture(relief,vec3(P.xz*.427,3.)).r;
+  vec3 c=mix(vec3(.071,.057,.042),vec3(.194,.155,.114),smoothstep(.31,.69,grain*.45+drift*.55))*(.55+.91*fine);
+  c=mix(c,vec3(.054,.048,.046)*(.33+.81*fine+.5*drift),k.g);
+  c=mix(c,vec3(.142,.142,.15)*(.7+.6*fine),k.b);
+  c=mix(c,vec3(.083,.066,.054)*(.39+.75*fine+.49*drift),k.a)*(.39+1.28*rough);
+  float frost=max(k.r*(1.-.6*k.a)*(1.-.7*k.g),smoothstep(.43,.73,.37*fine+.29*rough+.34*drift)*(.24+.3*k.r)*(1.-.82*k.a)*(1.-k.g));
+  frost=clamp(frost*(.37+1.45*smoothstep(.31,.72,.52*drift+.31*fine+.17*rough)),0.,1.);
+  float snow=smoothstep(.55,.95,frost);
+  return mix(c,snowTone(snow,P.xz),clamp(frost*.6+snow*.4,0.,1.));
+}
 vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,vec3 specTint,bool vegetation){
   bool roomed=farIndoors(P);
   float frost=0.;
@@ -1068,12 +1091,13 @@ vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,vec3 s
     float pressed=farPrinted(P.xz);
     frost*=1.-pressed;albedo*=1.-.3*pressed;
     spec*=1.-.85*k.g;
-  }else if(!roomed&&n.y>.3){
-    frost=smoothstep(.3,.95,n.y)*(.2+.8*fb1(P.xz*3.7+P.y*2.))*(mat==26?.45:.75);
+  }else if(!roomed&&n.y>.3&&mat!=42){
+    frost=smoothstep(.3,.95,n.y)*(.2+.8*fb1(P.xz*3.7+P.y*2.))*(mat==26?.45:mat==28?.2:.75);
   }
-  if(frost>.001){
+  if(mat==42)frost=lying;
+  else if(frost>.001){
     float snow=smoothstep(.55,.95,frost);
-    albedo=mix(albedo,mix(vec3(.26,.29,.34),vec3(.4,.44,.5),snow)*(.85+.15*fb1(P.xz*21.)),clamp(frost*.6+snow*.4,0.,1.));
+    albedo=mix(albedo,snowTone(snow,P.xz),clamp(frost*.6+snow*.4,0.,1.));
     gloss=mix(gloss,70.,frost);spec=mix(spec,.3,frost*.7);
   }
   // Blue skylight and a low return off the snow keep the detail in the
@@ -1102,8 +1126,9 @@ vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,vec3 s
     }
   }
   if(mat==28){
-    float fresnel=.04+.64*pow(1.-max(dot(n,v),0.),5.);
-    lit+=farMistColor(reflect(-v,n))*fresnel;
+    // Sky on the surface, and a little of the light that has come through at the thin edges.
+    float rim=1.-max(dot(n,v),0.),fresnel=.04+.64*pow(rim,5.);
+    lit+=farMistColor(reflect(-v,n))*fresnel+vec3(.03,.048,.062)*rim*rim*(roomed?.2:1.);
   }
   lit+=albedo*farLamps(P,n,v,gloss,spec*2.,specTint);
   return lit;
@@ -1134,10 +1159,10 @@ void main(){
     float near=1.-smoothstep(9.,20.,dist);
     if(near>0.)for(int i=0;i<farLightCount;i++){
       vec3 l=farLightPos[i].xyz-P;
-      float r2=dot(l,l);
-      if(r2>.3)continue;
-      float t=dot(l,v),miss=r2-t*t;
-      glow*=mix(1.,.6+1.9*exp(-miss*150.),near);
+      if(dot(l,l)>.3)continue;
+      // How far this line of sight passes from the flame, which stands taller than it is wide.
+      l-=dot(l,v)*v;l.y*=.55;
+      glow*=mix(1.,.5+1.9*exp(-dot(l,l)*330.),near);
       break;
     }
     color=vec4(farMist(glow*(1.25+.08*sin(clock*1.9+P.x*3.1+P.z*1.7)),P,-v,dist),1.);return;
@@ -1293,7 +1318,7 @@ void main(){
     vec2 ice=textureGrad(props,.504+.492*cell,.492*dFdx(st),.492*dFdy(st)).rb;
     vec2 border=min(cell,1.-cell);
     float sheet=smoothstep(.39,.86,abs(n.y));
-    ice*=sheet*smoothstep(0.,.065,min(border.x,border.y))*(1.-smoothstep(8.,28.,dist));
+    ice*=sheet*smoothstep(0.,.065,min(border.x,border.y))*(1.-smoothstep(14.,46.,dist));
     float white=clamp(ice.x*.92+ice.y*.49,0.,1.);
     float ridges=mix(flow,grain,sheet);
     n=bump(n,ridges*.005+ice.x*.0006);
@@ -1318,6 +1343,16 @@ void main(){
     gloss=72.;spec=.26;
     float glaze=smoothstep(.17,.68,n.y)*smoothstep(.26,.75,layer);
     albedo*=1.-.23*glaze;spec+=glaze*.46;
+  }else if(mat==42){
+    // Wind has combed it in long low ripples, the same way as the frost on the ground.
+    vec2 along=mat2(.86,.51,-.51,.86)*P.xz;
+    float fine=fb(P.xz*8.3+P.y*3.1+3.),drift=fb1(along*vec2(.27,1.26)+fb(P.xz*1.7)*.59);
+    float ripple=fb1(along*vec2(1.1,4.3)+P.y*1.7),close_=1.-smoothstep(9.,30.,dist);
+    lying=smoothstep(.16,.52,uv.x*1.35+(1.-uv.x)*(.62*fine+.38*drift-.5)*1.1);
+    vec3 under=uv.y>.5&&lying<.99?openGround(fine,drift):C;
+    albedo=mix(under,snowTone(smoothstep(.1,.7,uv.x),P.xz)*(.9+.2*ripple),lying);
+    n=bump(n,(ripple*.012+fine*.0035)*lying*close_);
+    gloss=77.;spec=.2*lying;
   }
   vec3 lit=farShade(albedo,n,v,dist,gloss,spec,specTint,vegetation);
   color=vec4(farMist(lit,P,-v,dist),1.);

@@ -169,7 +169,7 @@ function ortho(x,y,n,f){return[1/x,0,0,0,0,1/y,0,0,0,0,2/(n-f),0,0,0,(n+f)/(n-f)
 function turnAbout(p,a){const c=cos(a),s=sin(a);return new Float32Array([c,0,s,0,0,1,0,0,-s,0,c,0,p[0]-c*p[0]+s*p[2],0,p[2]-s*p[0]-c*p[2],1]);}
 function aside(start,build){const saved=seed;seed=start;build();seed=saved}
 function skip(n){for(let i=0;i<n;i++)rnd()}
-const WOOD=0,BARK=1,ROCK=2,SOIL=3,IRON=4,GLOW=5,WINDOW=6,GLASS=7,WATER=8,MOSS=9,SHINGLE=10,BRASS=11,LEAF=12,FIR=13,HERB=14,SPRIG=15,DISTANT=16,GRASS=17,CLOTH=18,EMBER=19,MIRROR_SURF=20,PAPER=21,GLASS_PANE=22,SHADOW_FIG=23,SEAM_RIFT=24,VAPOR=25,CHAR=26,LAMP=27,ICE=28,PLASTER=29,SLATE=30,END_GRAIN=31,BROCADE=36,ENAMEL=37,GARNET=38,CURTAIN=39,WATCHER=40,WATCHER_FACE=41;let closedDepth=0;function rangeDrawer(gl){const multi=gl.getExtension('WEBGL_multi_draw');let counts=new Int32Array(32),offsets=new Int32Array(32);return function drawSome(stream,list){const n=list.length/2;if(!n)return;const{vao,indexType,indexBytes}=stream;gl.bindVertexArray(vao);if(!multi||n===1){for(let i=0;i<list.length;i+=2)gl.drawElements(gl.TRIANGLES,list[i+1],indexType,list[i]*indexBytes);return;}
+const WOOD=0,BARK=1,ROCK=2,SOIL=3,IRON=4,GLOW=5,WINDOW=6,GLASS=7,WATER=8,MOSS=9,SHINGLE=10,BRASS=11,LEAF=12,FIR=13,HERB=14,SPRIG=15,DISTANT=16,GRASS=17,CLOTH=18,EMBER=19,MIRROR_SURF=20,PAPER=21,GLASS_PANE=22,SHADOW_FIG=23,SEAM_RIFT=24,VAPOR=25,CHAR=26,LAMP=27,ICE=28,PLASTER=29,SLATE=30,END_GRAIN=31,BROCADE=36,ENAMEL=37,GARNET=38,CURTAIN=39,WATCHER=40,WATCHER_FACE=41,SNOW=42;let closedDepth=0;function rangeDrawer(gl){const multi=gl.getExtension('WEBGL_multi_draw');let counts=new Int32Array(32),offsets=new Int32Array(32);return function drawSome(stream,list){const n=list.length/2;if(!n)return;const{vao,indexType,indexBytes}=stream;gl.bindVertexArray(vao);if(!multi||n===1){for(let i=0;i<list.length;i+=2)gl.drawElements(gl.TRIANGLES,list[i+1],indexType,list[i]*indexBytes);return;}
 if(n>counts.length){counts=new Int32Array(n*2);offsets=new Int32Array(n*2)}
 for(let i=0;i<n;i++){offsets[i]=list[2*i]*indexBytes;counts[i]=list[2*i+1];}
 multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,indexType,offsets,0,n);};}
@@ -625,7 +625,7 @@ const moonPools=[[.74,6.35,.62],[1.05,7.5,.5],[1.72,8.75,.55],[2.25,10.1,.6],[3.
 function fromPath(x,z){const a=clamp(z,3,15),b=clamp(z,-4.6,3.7);return min(hypot(x-trail(a),z-a),hypot(x-4.8,z-b));}
 function bough(root,mid,tip,a,width,col,count){const u=dir(a),side=dir(a+PI/2),along=t=>t<.5?lerp(root,mid,2*t):lerp(mid,tip,2*t-1);for(let i=0;i<count;i++){const t=.1+.8*(i+rnd(.1,.9))/count,s=i%2?1:-1;const d=norm(add(at(mul(u,.4+1.1*t),side,s*(1.08-.5*t)),[0,rnd(-.5,-.02),0]));const L=width*(.57-.31*t)*rnd(.78,1.24),p=along(t);if(moonlit(at(p,d,L*.6)))continue;card(p,at(p,d,L),mul(norm(at(cross(d,Y),Y,rnd(-.8,.8))),L*.86),mul(col,rnd(.7,1.22)),FIR,norm(at(at(Y,side,s*.42),u,.3)),.8);}
 const p=along(.5);card(p,at(tip,sub(tip,p),.12),mul(norm(at(side,Y,rnd(-.5,.5))),width*.46),col,FIR,norm(at(Y,u,.48)),.75);}
-function pine(x,z,H,r,lod=0){if(lod&&x<-4&&abs(x-5.247-(z-13.708)*.771)<(13.708-z)*.107)return;let bottom=ground(x,z)-.14;const pos=[x,bottom,z],lean=dir(rnd(0,TAU)),bent=rnd(.12,1.45);let axis=f=>at(at(pos,Y,H*f),lean,bent*f);let c=mul(tint(0x514336),rnd(.48,.93)),green=mul(tint(0x3f4938),rnd(.55,1.06));if(lod===2){batch=woods;let w=H*rnd(.224,.325);if(fromPath(x,z)<(z>15?23:17))return aside(floor(abs(x*517+z*911)),()=>pine(x,z,H,r,1));for(let i of[0,1])card(pos,axis(1),mul(dir(i*1.57+.23),w),mul(green,.57),DISTANT,Y);return;}
+function pine(x,z,H,r,lod=0){if(lod&&x<-4&&abs(x-5.247-(z-13.708)*.771)<(13.708-z)*.107)return;let bottom=ground(x,z)-.14;const pos=[x,bottom,z],lean=dir(rnd(0,TAU)),bent=rnd(.12,1.45);let axis=f=>at(at(pos,Y,H*f),lean,bent*f);let c=mul(tint(0x514336),rnd(.48,.93)),green=mul(tint(0x3f4938),rnd(.55,1.06));if(lod===2){batch=woods;let w=H*rnd(.28,.4);if(fromPath(x,z)<(z>15?23:17))return aside(floor(abs(x*517+z*911)),()=>pine(x,z,H,r,1));for(let i of[0,1])card(pos,axis(1),mul(dir(i*1.57+.23),w),mul(green,.57),DISTANT,Y);return;}
 batch=lod?woods:solid;if(!lod){barkColumn([trunkFoot(x,z,1.7*r),axis(.019),axis(.067),axis(.24),axis(.52),axis(1)],[1.7*r,1.31*r,.985*r,.81*r,.62*r,.015],14,c);skip(4+8*7);aside(floor(abs(x*517+z*911)),()=>{rootFlare(x,z,r,c);if(r>.27&&r<.29||r>.43)brackets(x,z,h=>axis(h/H),h=>r*mix(1.31,.985,clamp((h/H-.019)/.048)));});}else tube(pos,axis(.52),r*1.13,r*.62,c,BARK,6);if(lod)tube(axis(.52),axis(1),r*.62,.015,c,BARK,6);else skip(2);let base=rnd(.16,.47),count=lod?73:108,angle=rnd(0,TAU);const away=fromPath(x,z);for(let i=0;i<count;i++){let t=i/count,f=.104+t*.897;let a=angle+i*2.405+rnd(-.23,.23),d=dir(a);let width=min(3.65,H*.171)*pow(1-f,.686)*rnd(.68,1.31);let down=rnd(.091,.42)-.42*f,root=axis(f);let mid=at(root,dir(a,-down),width*.497);let tip=at(at(root,dir(a,-down),width),Y,width*.163);if(f<base){if(lod||rnd()<.388)continue;let e=lerp(root,mid,rnd(.23,1.21));tube(root,e,r*.167,.012,c,BARK,5);if(rnd()<.5)tube(lerp(root,e,.68),at(e,dir(a+.72,.44),.283),.019,.005,c,BARK,4);continue;}
 if(!lod){tube(root,mid,r*.111,.021,c,BARK,f>.42?3:5);tube(mid,tip,.021,0,c,BARK,3);batch=plants;}
 const color=mul(green,rnd(.66,1.13));skip(1);aside(i*7919+floor(abs(x*517+z*911)),()=>bough(root,mid,tip,a,width,color,lod?(away>15?1:away>10?(f<.45?2:1):f<.45?3:f<.75?2:1):away>4?(f<.62?7:4):f<.62?9:5));if(!lod)batch=solid;}}
@@ -1841,22 +1841,22 @@ function villageLatheX(o,profile,k,col,m){for(let j=1;j<profile.length;j++){cons
 if(r1){vertex(r0,x0,a0);vertex(r1,x1,a1);vertex(r1,x1,a0)}}}}
 function villageTurned(o,profile,k,col,m){const R=max(...profile.map(p=>p[0])),run=[0];for(let j=1;j<profile.length;j++)run.push(run[j-1]+hypot(profile[j][0]-profile[j-1][0],profile[j][1]-profile[j-1][1]));const saved=batch;batch={vertex(p,n,u,v,...rest){const t=v-1,i=min(floor(t),profile.length-2);saved.vertex(p,n,u*TAU*R,mix(run[max(0,i)],run[max(0,i)+1],t-max(0,i)),...rest)}};try{lathe(o,profile,k,col,m)}finally{batch=saved}}
 function villageDisc(o,r,k,col,m,n=Y){const u=abs(n[1])>.9?X:norm(cross(Y,n)),v=cross(n,u);const q=a=>[o[0]+r*(u[0]*cos(a)+v[0]*sin(a)),o[1]+r*(u[1]*cos(a)+v[1]*sin(a)),o[2]+r*(u[2]*cos(a)+v[2]*sin(a))];for(let i=0;i<k;i++){const a0=i/k*TAU,a1=(i+1)/k*TAU;V(o,n,0,0,col,m);V(q(a0),n,r*cos(a0),r*sin(a0),col,m);V(q(a1),n,r*cos(a1),r*sin(a1),col,m);}}
-const villageThin=[.36,.4,.46],villageDeep=[.55,.59,.645];function villageSheet(P,D,{round=false,gone=null,mid=null,paint=null}={}){const I=P.length,J=P[0].length,N=[];let up=0;for(let i=0;i<I;i++){const next=P[round?(i+1)%I:min(I-1,i+1)],last=P[round?(i+I-1)%I:max(0,i-1)];N.push(P[i].map((_,j)=>{let n=norm(cross(sub(P[i][min(J-1,j+1)],P[i][max(0,j-1)]),sub(next[j],last[j])));if(!(dot(n,n)>.5))n=Y;up+=mid?dot(n,sub(P[i][j],mid)):n[1];return n;}));}
-const s=up<0?-1:1;const put=(i,j)=>{const p=P[i][j],[c,m]=paint?paint(i%I,j):[lerp(villageThin,villageDeep,smooth(-.012,.05,D[i][j])),CLOTH];V(p,mul(N[i][j],s),p[0]*.1+p[1]*.07,p[2]*.3+p[1]*.21,c,m);};const tri=(a,b,c)=>{const[A,B,C]=[a,b,c].map(([i,j])=>P[i][j]);if(max(D[a[0]][a[1]],D[b[0]][b[1]],D[c[0]][c[1]])<=0||hypot(...cross(sub(B,A),sub(C,A)))<1e-6)return;for(const q of s>0?[a,c,b]:[a,b,c])put(...q);};for(let i=0;i<(round?I:I-1);i++)for(let j=0;j<J-1;j++){if(gone&&gone(i,j))continue;const k=(i+1)%I;tri([i,j],[k,j],[k,j+1]);tri([i,j],[k,j+1],[i,j+1]);}}
+const villageUnder=[.07,.076,.088];function villageSheet(P,D,{round=false,gone=null,mid=null,paint=null,ground=0}={}){const I=P.length,J=P[0].length,N=[];let up=0;for(let i=0;i<I;i++){const next=P[round?(i+1)%I:min(I-1,i+1)],last=P[round?(i+I-1)%I:max(0,i-1)];N.push(P[i].map((_,j)=>{let n=norm(cross(sub(P[i][min(J-1,j+1)],P[i][max(0,j-1)]),sub(next[j],last[j])));if(!(dot(n,n)>.5))n=Y;up+=mid?dot(n,sub(P[i][j],mid)):n[1];return n;}));}
+const s=up<0?-1:1;const put=(i,j)=>{const p=P[i][j],n=mul(N[i][j],s),painted=paint&&paint(i%I,j);if(painted&&painted[1]!==SNOW)V(p,n,p[0]*.1+p[1]*.07,p[2]*.3+p[1]*.21,...painted);else V(p,n,painted?painted[2]:smooth(-.012,ground?.08:.05,D[i][j]),ground,painted?painted[0]:villageUnder,SNOW);};const tri=(a,b,c)=>{const[A,B,C]=[a,b,c].map(([i,j])=>P[i][j]);if(max(D[a[0]][a[1]],D[b[0]][b[1]],D[c[0]][c[1]])<=0||hypot(...cross(sub(B,A),sub(C,A)))<1e-6)return;for(const q of s>0?[a,c,b]:[a,b,c])put(...q);};for(let i=0;i<(round?I:I-1);i++)for(let j=0;j<J-1;j++){if(gone&&gone(i,j))continue;const k=(i+1)%I;tri([i,j],[k,j],[k,j+1]);tri([i,j],[k,j+1],[i,j+1]);}}
 function villageSteps(l,step,end=.05){const e=min(end,l*.3),n=max(1,Math.round((l-2*e)/step)),out=[0];for(let i=0;i<=n;i++)out.push(mix(e,l-e,i/n));return[...out,l];}
 function villageSnowOn(a,b,c,d,h=.08,{step=.34,lip=.045,seat=false,bare=.2}={}){const la=hypot(...sub(b,a)),lb=(hypot(...sub(d,a))+hypot(...sub(c,b)))/2;let n=norm(cross(sub(b,a),sub(d,a)));if(n[1]<0)n=mul(n,-1);const down=norm(sub(a,d)),k=a[0]*3.7+a[1]*5.3+a[2]*2.9,edge=e=>sqrt(max(0,1-(1-min(1,e/.07))**2));const us=villageSteps(la,step),vs=villageSteps(lb,step),P=[],D=[];for(const u of us){const A=lerp(a,b,u/la),B=lerp(d,c,u/la),p=[],q=[];const deep=v=>(h*(1.45*farFbm(u*.8+k,v*.8-k,3)+.42)-h*bare*3.4*smooth(.52,.72,farNoise(u*1.3+k,v*1.6+9)))*edge(min(u,la-u));const put=(v,l,t)=>{p.push(add(add(lerp(A,B,max(0,v)/lb),mul(down,max(0,-v))),mul(n,t)));q.push(l)};const e=deep(0),hang=lip*smooth(.0,h*.7,e);if(lip){put(-hang*.4,-.01,-.012);put(-hang,e*.4,e*.3-.012*(hang>0));put(-hang*.55,e*.8,e*.78)}
 else put(0,-.01,-.012);for(const v of vs.slice(1,seat?undefined:-1)){const t=max(-.03,deep(v)*(lip?1:edge(v))*(seat?1:edge(lb-v)));put(v,t,t)}
 if(!seat)put(lb,-.01,-.012);P.push(p);D.push(q);}
 villageSheet(P,D);}
-function villageMound(x,z,rx,rz,h,turn,ground,n=11){const k=x*1.7+z*2.3,c=cos(turn),s=sin(turn),P=[],D=[],rings=[[1,0],[.8,.3],[.5,.78],[.17,1]];for(let i=0;i<n;i++){const a=i/n*TAU,w=.66+.68*farNoise(cos(a)*1.4+k,sin(a)*1.4-k),p=[],d=[];for(const[q,f]of rings){const u=rx*(cos(a)*w*q+.16*(1-q)),v=rz*sin(a)*w*q,X=x+c*u-s*v,Z=z+s*u+c*v;const t=f?h*f*(.8+.4*farNoise(u*3+k,v*3)):-.022;p.push([X,ground(X,Z)+t,Z]);d.push(t);}
+function villageMound(x,z,rx,rz,h,turn,ground,n=11,open=1){const k=x*1.7+z*2.3,c=cos(turn),s=sin(turn),P=[],D=[],rings=[[1,0],[.8,.3],[.5,.78],[.17,1]];for(let i=0;i<n;i++){const a=i/n*TAU,w=.66+.68*farNoise(cos(a)*1.4+k,sin(a)*1.4-k),p=[],d=[];for(const[q,f]of rings){const u=rx*(cos(a)*w*q+.16*(1-q)),v=rz*sin(a)*w*q,X=x+c*u-s*v,Z=z+s*u+c*v;const t=f?h*f*(.8+.4*farNoise(u*3+k,v*3)):-.022;p.push([X,ground(X,Z)+t,Z]);d.push(t);}
 P.push(p);D.push(d);}
-villageSheet(P,D,{round:true});const o=mul(P.reduce((m,p)=>add(m,p[3]),[0,0,0]),1/n);o[1]+=h*.03;for(let i=0;i<n;i++)for(const p of[o,P[(i+1)%n][3],P[i][3]])V(p,Y,p[0]*.1+p[1]*.07,p[2]*.3+p[1]*.21,villageDeep,CLOTH);}
+villageSheet(P,D,{round:true,ground:open});const o=mul(P.reduce((m,p)=>add(m,p[3]),[0,0,0]),1/n);o[1]+=h*.03;for(let i=0;i<n;i++)for(const p of[o,P[(i+1)%n][3],P[i][3]])V(p,Y,smooth(-.012,open?.08:.05,h),open,villageUnder,SNOW);}
 function villageRingSnow(r0,r1,y,h,{k=26,bare=.3,id=0,lip=.015}={}){const P=[],D=[],w=r1-r0;for(let i=0;i<k;i++){const a=i/k*TAU,c=cos(a),s=sin(a),f=min(1,(farFbm(c*1.3+id,s*1.3-id,2)*1.33-bare)*3.2+.12*(farNoise(c*5+id,s*5)-.5));const full=smooth(0,.5,f),reach=mix(.03,w+lip*(f>.5),full),t=h*max(0,f)**.6,p=[],d=[];for(const[q,v]of[[0,f<0?-.03:t*.7],[.18,f<0?-.03:t],[.55,f<0?-.03:t*.95],[.88,f<0?-.03:t*.62],[1,-.008+t*.12*full],[.97,-.02]]){const r=r0+reach*q;p.push([r*c,y+v,r*s]);d.push(v);}
 P.push(p);D.push(d);}
 villageSheet(P,D,{round:true});}
 function villageCapSnow(line,out,w,h,{lip=.015,bare=0}={}){const P=[],D=[],n=line.length;line.forEach((p,i)=>{const d=norm(sub(line[min(n-1,i+1)],line[max(0,i-1)])),up=abs(cross(d,out)[1]),k=p[0]*1.9+p[2]*1.9+p[1]*.7;const t=i===0||i===n-1?-.02:max(-.03,h*(smooth(.42,.95,up)*(1.6*farFbm(k,p[1]*3,2)+.4)-bare-.12)),r=[],e=[];for(const[q,v]of[[-w-lip*.5,-.015],[-w-lip,t*.42],[-w*.5,t*.94],[0,t],[w*.5,t*.94],[w+lip,t*.42],[w+lip*.5,-.015]]){const y=t<0?-.03:v;r.push(add(add(p,mul(out,q)),[0,y,0]));e.push(y);}
 P.push(r);D.push(e);});villageSheet(P,D);}
-function villageTuft(p,r,draws=0){villageMound(p[0],p[2],r[0],r[2],r[1]*1.2,0,()=>p[1]-.012,9);skip(draws);}
+function villageTuft(p,r,draws=0){villageMound(p[0],p[2],r[0],r[2],r[1]*1.2,0,()=>p[1]-.012,9,0);skip(draws);}
 function villageIcicles(a,b,n,len){const l=hypot(...sub(b,a)),k=a[0]*2.3+a[2]*3.1;for(let i=0;i<n;i++){const t=(i+rnd(.1,.9))/n,bunch=smooth(.3,.72,farNoise(t*l*.9+k,a[1]));const h=len*bunch*(.25+.75*rnd()**2),p=lerp(a,b,t);if(h>.035)tube(p,[p[0]+rnd(-.008,.008),p[1]-h,p[2]+rnd(-.008,.008)],.008+h*.045,0,tint(0x9fb0bd,.85),ICE,4);}}
 function villageProudStones(W,a0,a1,y0,y1,holes,col,share=.26,course=.29){const id=W.n[0]*3+W.n[2]*7+a0,k0=W.face0;for(let j=0;y0+(j+1)*course<=y1;j++)for(let a=a0+.3*farHash(j*3+id*11,17),i=0;a<a1;i++){const h=farHash(i+j*41+id*53,j*7+3),l=.32+.42*farHash(i*5+j,j+id*19),b=min(a1,a+l),y=y0+j*course;if(h<share&&b-a>.16&&!holes.some(p=>a<p.a+p.w/2+.06&&b>p.a-p.w/2-.06&&y<p.y1+(p.rise||0)&&y+course>p.y0-.12)){const c=mul(col,.74+.62*farHash(i*7+3,j*5+id)),up=.012+.016*farHash(j,i+9),e=.03,q=.012;const o=[[a+q,y+q],[b-q,y+q],[b-q,y+course-q],[a+q,y+course-q]],n=[[a+e,y+e],[b-e,y+e+.012*h],[b-e*1.2,y+course-e],[a+e*1.3,y+course-e*.8]];const side=[[0,-1],[1,0],[0,1],[-1,0]],u=8*h;for(let t=0;t<4;t++){const v=(t+1)%4,m=norm(add(add(mul(W.u,side[t][0]*.6),mul(Y,side[t][1]*.6)),W.n));face(villageAt(W,...o[t],k0-.004),villageAt(W,...o[v],k0-.004),villageAt(W,...n[v],k0+up),villageAt(W,...n[t],k0+up),m,mul(c,.86),ROCK,t%2?course:l,.04,u+a,y);}
 face(...n.map(([s,t])=>villageAt(W,s,t,k0+up)),W.n,c,ROCK,l,course,u+a,y);}
@@ -1941,7 +1941,7 @@ if(o.lantern)villageLanternGeometry(W.front,villageLanternOffset(o),2.45,o.T/2);
 if(o.porch)villagePorch(o,W.front,lod);if(o.leanTo)villageLeanTo(o,lod);if(o.cartShed)villageCartShed(o,lod);if(o.name==='cottage')villageCottage(o,lod);if(o.name==='hall')villageHall(o,lod);if(lod===0&&!o.open)villageHouseClutter(o,W);if(lod===0)aside(farSeed('village/street/'+o.name),()=>{villageStreetFront(o,W.front);for(const side of['left','right'])villageGable(o,W[side],side);villageWallFoot(o,W);villageWinterFront(o,W);aside(farSeed('village/iron/'+o.name),()=>villageStreetIron(o,W));});});return farKit([[build,80],[build,Infinity]]);}
 function villageDrift(W,x0,x1,depth,ground,width){const L=x1-x0,n=max(3,Math.ceil(L/.36)),k=x0*3.1+depth*7+W.n[0]*5+W.n[2]*11,P=[],D=[];for(let i=0;i<=n;i++){const x=mix(x0,x1,i/n),f=farFbm(x*.55+k,k,2)*1.33,end=pow(sin(PI*clamp((i+.12)/(n+.24))),.45);const reach=width*(.62+1.15*f)*(.35+.65*end),h=width*(.16+.62*f*f)*end,p=[],d=[];for(const[q,v]of[[1,0],[.84,.09],[.6,.27],[.3,.62],[0,1]]){const g=villageAt(W,x+.1*q*(farNoise(x*2+k,q*3)-.5),0,depth+reach*q),t=v?h*v*(.86+.28*farNoise(x*3-k,q*4)):-.03;g[1]=ground(g[0],g[2])+t;p.push(g);d.push(t);}
 P.push(p);D.push(d);}
-villageSheet(P,D);skip(4*Math.ceil(L/.295)+2);}
+villageSheet(P,D,{ground:1});skip(4*Math.ceil(L/.295)+2);}
 function villageBriar(W,x,k,width,h){const p=(x,y,d)=>villageAt(W,x,y,k+d),bark=tint(0x402e26);let u=x,prev=p(x,-.14,.024);for(let i=1;i<=11;i++){const s=i%2?1:-1,y=h*i/11;u=x+rnd(-.12,.12)*width;const q=p(u,y,rnd(.048,.074));tube(prev,q,.029-.002*i,.027-.002*i,bark,BARK,4);let fork=prev;for(let j=1;j<=4;j++){const end=p(u+s*width*j*rnd(.143,.233),y+h*(j-1)*.031+rnd(-.11,.11),rnd(.067,.12));tube(fork,end,.014-.002*j,.012-.002*j,bark,BARK,3);const a=lerp(fork,end,.64),b=at(at(a,W.u,s*.107),Y,rnd(-.121,.095));const c=at(at(a,W.n,.032),Y,.038),col=mul(tint(0x666146),rnd(.7,1.18));V(a,W.n,0,0,col,GRASS);V(b,W.n,1,.47,col,GRASS);V(c,W.n,0,1,col,GRASS);if(j===4&&i%3===1)lump(end,[.038,.054,.038],claret,CLOTH,5,2,.15);fork=end;}
 prev=q;}}
 const villageQuarries={cottage:[0xa8323a,0xc98a3c],hall:[0xa8323a],baker:[0xc98a3c,0x8a3a30],weaver:[0x567078,0xc98a3c],mill:[0x5f8050,0xc98a3c],widow:[0x6c5a86]};function villageWinterFront(o,W){const k=o.T/2,w=W.front,ground=villageGroundAt(o.x,o.z,o.ground,o.turn);const oak=tint(0x4a322b),trim=mul(o.wallColour,1.26);for(const p of o.openings){if(p.door||p.wall!=='front')continue;const{a,y0,y1,w:span}=p;const n=span>1.35?3:2,dx=(span-.12)/n,dy=(y1-y0-.12)/(y1-y0>1.05?3:2);const d=k-(o.style==='board'||o.style==='frame'?.07:.13)-.018;const glass=villageQuarries[o.name];if(span>.74)for(let j=0;j<n;j++){skip(8);if(!glass)continue;const x=a+dx*(j-(n-1)/2),y=y1-.06-dy/2,rx=dx*.33,ry=dy*.36;const tips=[[x-rx,y],[x,y+ry],[x+rx,y],[x,y-ry]],ends=[[x-dx/2+.012,y],[x,y+dy/2-.012],[x+dx/2-.012,y],[x,y-dy/2+.012]];const lead=(p,q)=>{const l=hypot(q[0]-p[0],q[1]-p[1]),u=(q[1]-p[1])/l*.0085,v=(p[0]-q[0])/l*.0085;villageQuad(villageAt(w,p[0]-u,p[1]-v,d+.008),villageAt(w,p[0]+u,p[1]+v,d+.008),villageAt(w,q[0]+u,q[1]+v,d+.008),villageAt(w,q[0]-u,q[1]-v,d+.008),oak,IRON);};const c=tint(glass[j%glass.length],.2),mid=villageAt(w,x,y,d+.002);for(let t=0;t<4;t++){const p=tips[t],q=tips[(t+1)%4];lead(p,q);lead(p,ends[t]);for(const[r,b]of[[mid,1.9],[villageAt(w,...p,d+.002),.5],[villageAt(w,...q,d+.002),.5]])V(r,w.n,r[0],r[1],mul(c,b),LAMP);}}
@@ -2171,7 +2171,7 @@ if(!lod)for(const[name,w]of Object.entries(W)){if(name==='right')continue;const 
 villageTowerBand(W,-.2,.5,.1,mul(tint(0x55524c),rnd(.85,1.05)));villageTowerBand(W,t.Fb-.15,.18,.12,dressed,lod?0:.09);if(lod===0)villageTowerBand(W,3.91,.14,.1,dressed,.08);villageTowerBand(W,top-.1,.26,.22,dressed,lod?0:.12);if(lod===0)for(const[name,w]of Object.entries(W)){const reach=(name==='front'||name==='back'?(t.x1-t.x0)/2:t.z)-.15;for(let a=-reach;a<=reach+.01;a+=reach/5)villageBlock(w,a,top-.35,T/2+.07,.16,.252,.14,mul(dressed,.9),ROCK);}
 for(const s of[-1,1]){villageButtress(t.x0,s*(t.z-.45),-1,0,stone,dressed,3.4,7.2,!lod);villageButtress(t.x0+.45,s*t.z,0,s,stone,dressed,3.4,7.2,!lod);}
 aside(seed,()=>box(t.cx,top+.055,0,t.x1-t.x0+.206,.145,2*t.z+.206,mul(dressed,.79),ROCK));villageSpire(o,lod);if(lod)return;const c=villageAt(W.front,0,13.85,T/2+.082);tube(at(c,Z,-.1),at(c,Z,-.045),.74,.712,mul(dressed,.95),ROCK,24,true);farStoppedDial(c,Z,.59);skip(26);}
-function villageSpire(o,lod){const t=villageSteeple,cx=t.cx,y0=t.top+.12,y1=t.apex,a8=2.02,R8=a8/cos(PI/8),H=y1-y0;const roofCol=villageColours.slate(),A=[cx,y1,0],v=i=>{const a=PI/8+i*PI/4;return[cx+R8*cos(a),y0,R8*sin(a)]};const outward=(n,p)=>dot(n,[p[0]-cx,0,p[2]])<0?mul(n,-1):n;for(let i=0;i<8;i++){const p=v(i),q=v(i+1),n=norm(cross(sub(A,p),sub(q,p)));const base=lod?roofCol:mul(roofCol,.32);V(p,n,0,0,base,SLATE);V(A,n,.5,H,base,SLATE);V(q,n,1,0,base,SLATE);if(lod)continue;const K=Math.ceil(H/.24);for(let j=0;j<K;j++){const s0=j/K,s1=min(1,(j+1.35)/K),L0=lerp(p,A,s0),R0=lerp(q,A,s0),L1=lerp(p,A,s1),R1=lerp(q,A,s1);const pieces=max(1,Math.round(hypot(...sub(R0,L0))/.34)),lift=mul(n,.018+(j%2)*.004);const edge=k=>(k+(k>0&&k<pieces&&j%2?.4:0))/pieces;for(let k=0;k<pieces;k++){const a=edge(k),b=edge(k+1);if(b-a<.02||rnd()<.006)continue;const left=add(lerp(L0,R0,a),lift),right=add(lerp(L0,R0,b),lift);const rime=.6*smooth(.42,.72,farFbm(i*1.7+(a+b)*.8,s0*7,3)*1.14)*(1-s0*.5)*(.55+.45*n[2]);const high=add(lerp(L1,R1,a),mul(n,.006)),col=lerp(mul(roofCol,rnd(.72,1.2)),villageThin,rime);if(s1===1){V(right,n,i+k,j,col,SLATE);V(left,n,i+k+.34,j,col,SLATE);V(high,n,i+k+.17,j+.32,col,SLATE);}else villageQuad(right,left,high,add(lerp(L1,R1,b),mul(n,.006)),col,SLATE,.34,.32,i+k,j);}}
+function villageSpire(o,lod){const t=villageSteeple,cx=t.cx,y0=t.top+.12,y1=t.apex,a8=2.02,R8=a8/cos(PI/8),H=y1-y0;const roofCol=villageColours.slate(),A=[cx,y1,0],v=i=>{const a=PI/8+i*PI/4;return[cx+R8*cos(a),y0,R8*sin(a)]};const outward=(n,p)=>dot(n,[p[0]-cx,0,p[2]])<0?mul(n,-1):n;for(let i=0;i<8;i++){const p=v(i),q=v(i+1),n=norm(cross(sub(A,p),sub(q,p)));const base=lod?roofCol:mul(roofCol,.32);V(p,n,0,0,base,SLATE);V(A,n,.5,H,base,SLATE);V(q,n,1,0,base,SLATE);if(lod)continue;const K=Math.ceil(H/.24);for(let j=0;j<K;j++){const s0=j/K,s1=min(1,(j+1.35)/K),L0=lerp(p,A,s0),R0=lerp(q,A,s0),L1=lerp(p,A,s1),R1=lerp(q,A,s1);const pieces=max(1,Math.round(hypot(...sub(R0,L0))/.34)),lift=mul(n,.018+(j%2)*.004);const edge=k=>(k+(k>0&&k<pieces&&j%2?.4:0))/pieces;for(let k=0;k<pieces;k++){const a=edge(k),b=edge(k+1);if(b-a<.02||rnd()<.006)continue;const left=add(lerp(L0,R0,a),lift),right=add(lerp(L0,R0,b),lift);const rime=.6*smooth(.42,.72,farFbm(i*1.7+(a+b)*.8,s0*7,3)*1.14)*(1-s0*.5)*(.55+.45*n[2]);const high=add(lerp(L1,R1,a),mul(n,.006)),col=lerp(mul(roofCol,rnd(.72,1.2)),[.36,.4,.46],rime);if(s1===1){V(right,n,i+k,j,col,SLATE);V(left,n,i+k+.34,j,col,SLATE);V(high,n,i+k+.17,j+.32,col,SLATE);}else villageQuad(right,left,high,add(lerp(L1,R1,b),mul(n,.006)),col,SLATE,.34,.32,i+k,j);}}
 tube(add(p,mul(n,.02)),A,.035,.02,tint(0x3a3c3e),IRON,4);}
 const hx=(t.x1-t.x0)/2-.05,hz=t.z-.05;for(const i of[0,2,4,6]){const ang=(i+1)*PI/4,C=[cx+hx*Math.sign(cos(ang)),y0,hz*Math.sign(sin(ang))];const p=v(i),q=v(i+1),P=lerp(lerp(p,q,.5),A,2.3/H);for(const[a,b]of[[p,P],[P,q]]){const n=outward(norm(cross(sub(a,C),sub(b,C))),C);const col=mul(roofCol,lod?1:rnd(.85,1.05));V(C,n,0,0,col,SLATE);V(a,n,1,0,col,SLATE);V(b,n,0,1,col,SLATE);if(!lod){const e=a===p?p:q,o=mul(n,.004);villageSnowOn(...[C,e,lerp(P,e,.1),lerp(P,C,.1)].map(p=>add(p,o)),.09,{step:.4,lip:.03,bare:.3})}}
 if(!lod)tube(C,P,.04,.025,tint(0x3a3c3e),IRON,4);}
@@ -2315,14 +2315,14 @@ function villageMarketCross(lod){const stone=mul(tint(0x77736b),rnd(.9,1.05)),k=
 box(0,1.0,0,.52,.5,.52,stone,ROCK);villageTurned([0,1.25,0],[[.17,0],[.15,1.6],[.13,3.0],[.1,3.08],[.06,3.12],[0,3.14]],8,mul(stone,1.05),ROCK);if(lod)return;aside(farSeed('village/green/memorial'),villageCrossLights);villageTurned([0,1.25,0],[[.285,0],[.285,.05],[.201,.14],[.223,.18],[.184,.22],[.19,.27],[.156,.31]],8,mul(stone,.84),ROCK);villageTurned([0,3.84,0],[[.128,0],[.182,.035],[.175,.09],[.208,.13],[.2,.195],[.125,.223]],8,mul(stone,.9),ROCK);aside(1772,()=>{beam([0,4.32,0],[.032,4.56,-.01],.043,.043,tint(0x492b1e),IRON);for(let i=0;i<4;i++){const n=dir(i*PI/2),W={o:[0,1,0],u:cross(Y,n),n};for(const s of[-1,1]){villageMember(W,.15*s,-.18,.15*s,.05,.032,.032,.259,stone,ROCK);villageMember(W,.15*s,.05,0,.185,.032,.032,.259,stone,ROCK);}}});lump([1.9,.1,.6],[.22,.12,.3],mul(stone,.9),ROCK,6,4,.25);for(let i=0;i<14;i++){const a=rnd(TAU),y=rnd(1.3,3.8),q=[cos(a)*.155,y,sin(a)*.155];lump(q,[.03,.025,.03],tint(0x6a7a52),ROCK,4,3,.3)}
 villageRingSnow(1.1,1.5,.244,.075,{k:46,bare:.33,id:2,lip:.03});villageRingSnow(.76,1.1,.494,.075,{k:38,bare:.36,id:6,lip:.03});villageRingSnow(.3,.75,.744,.07,{k:28,bare:.38,id:13,lip:.025});}
 const villageSnowmanShape={girth:y=>[[.4,.5,.46],[1.01,.355,.335],[1.46,.228,.218]].reduce((s,[c,r,h])=>s+(r*sqrt(max(0,1-((y-c)/h)**2)))**4.5,0)**(1/4.5),axis:y=>[.012+.03*smooth(.3,1.5,y)+.012*sin(y*4),.02*sin(y*2.3)]};function villageSnowman(){const{girth,axis}=villageSnowmanShape,K=20,J=22;const lumpy=(a,y)=>1+.13*(farFbm(cos(a)*1.7+y*1.9,sin(a)*1.7+3,3)-.44);const skin=(a,y,k=0)=>{const r=girth(y)*lumpy(a,y)+k,[x,z]=axis(y);return[x+r*sin(a),y,z+r*cos(a)]};const P=[],D=[];for(let i=0;i<K;i++){P.push([]);D.push([]);for(let j=0;j<=J;j++){P[i].push(skin(i/K*TAU,mix(-.03,1.67,(1-cos(PI*mix(.12,1,j/J)))/2)));D[i].push(1)}}
-const grime=[.43,.435,.44];villageSheet(P,D,{round:true,mid:[0,.8,0],paint:(i,j)=>[lerp(grime,villageDeep,smooth(.0,.42,P[i][j][1]+.2*farNoise(i*.7,j*.6))),CLOTH]});villageMound(0,.03,.86,.74,.15,.3,()=>0,15);const coal=tint(0x100f0e),stud=(a,y,r)=>lump(skin(a,y,-r*.25),[r,r,r*.75],coal,CHAR,6,4,.2);for(const e of[-1,1])stud(e*.36,1.525,.029);for(let i=-3;i<=3;i++)stud(i*.145,1.372+abs(i)**1.6*.012,.0155);for(const[y,a]of[[.83,.03],[.985,-.02],[1.13,.04]])stud(a,y,.033);const n0=skin(.02,1.462,-.03),n1=add(n0,[.012,-.004,.15]),n2=add(n1,[.03,-.05,.1]),carrot=tint(0xa8561f);tube(n0,n1,.034,.024,carrot,CLOTH,8);tube(n1,n2,.024,.003,mul(carrot,.85),CLOTH,8);for(const t of[.35,.62,.86])lathe(add(lerp(n0,n1,t),[0,-.001,0]),[[.0295-t*.004,-.0015],[.031-t*.004,.0015]],7,mul(carrot,.45),CLOTH);const stick=tint(0x43352a),twig=(pts,r)=>{for(let i=1;i<pts.length;i++)tube(pts[i-1],pts[i],r*(1-.22*(i-1)),r*(1-.22*i),stick,BARK,5)};twig([skin(1.5,1.1,-.08),[.55,1.24,.06],[.78,1.47,.02],[.83,1.62,.05]],.019);twig([[.68,1.37,.036],[.86,1.44,.1],[.95,1.5,.09]],.011);twig([[.78,1.47,.02],[.76,1.6,-.05],[.8,1.67,-.09]],.009);twig([skin(-1.6,1.08,-.08),[-.52,.98,.08],[-.7,.76,.17],[-.74,.62,.2]],.019);twig([[-.63,.85,.135],[-.8,.72,.13],[-.86,.63,.1]],.011);twig([[-.7,.76,.17],[-.69,.63,.28]],.009);const red=tint(0x7a2220),cream=tint(0x9a8a70),SK=18,SP=[],SD=[];for(let i=0;i<SK;i++){const a=i/SK*TAU,y=1.245+.018*sin(a+.6),c=skin(a,y,.026);SP.push([]);SD.push([]);for(let j=0;j<=8;j++){const t=j/8*TAU,k=.038*cos(t)*(1+.1*sin(i*2.1)),h=.058*sin(t)*(1+.12*sin(i*1.3+1));SP[i].push([c[0]+k*sin(a),c[1]+h,c[2]+k*cos(a)]);SD[i].push(1);}}
+const grime=[.2,.2,.2];villageSheet(P,D,{round:true,mid:[0,.8,0],paint:(i,j)=>[grime,SNOW,.42+.58*smooth(.0,.42,P[i][j][1]+.2*farNoise(i*.7,j*.6))]});villageMound(0,.03,.86,.74,.15,.3,()=>0,15);const coal=tint(0x100f0e),stud=(a,y,r)=>lump(skin(a,y,-r*.25),[r,r,r*.75],coal,CHAR,6,4,.2);for(const e of[-1,1])stud(e*.36,1.525,.029);for(let i=-3;i<=3;i++)stud(i*.145,1.372+abs(i)**1.6*.012,.0155);for(const[y,a]of[[.83,.03],[.985,-.02],[1.13,.04]])stud(a,y,.033);const n0=skin(.02,1.462,-.03),n1=add(n0,[.012,-.004,.15]),n2=add(n1,[.03,-.05,.1]),carrot=tint(0xa8561f);tube(n0,n1,.034,.024,carrot,CLOTH,8);tube(n1,n2,.024,.003,mul(carrot,.85),CLOTH,8);for(const t of[.35,.62,.86])lathe(add(lerp(n0,n1,t),[0,-.001,0]),[[.0295-t*.004,-.0015],[.031-t*.004,.0015]],7,mul(carrot,.45),CLOTH);const stick=tint(0x43352a),twig=(pts,r)=>{for(let i=1;i<pts.length;i++)tube(pts[i-1],pts[i],r*(1-.22*(i-1)),r*(1-.22*i),stick,BARK,5)};twig([skin(1.5,1.1,-.08),[.55,1.24,.06],[.78,1.47,.02],[.83,1.62,.05]],.019);twig([[.68,1.37,.036],[.86,1.44,.1],[.95,1.5,.09]],.011);twig([[.78,1.47,.02],[.76,1.6,-.05],[.8,1.67,-.09]],.009);twig([skin(-1.6,1.08,-.08),[-.52,.98,.08],[-.7,.76,.17],[-.74,.62,.2]],.019);twig([[-.63,.85,.135],[-.8,.72,.13],[-.86,.63,.1]],.011);twig([[-.7,.76,.17],[-.69,.63,.28]],.009);const red=tint(0x7a2220),cream=tint(0x9a8a70),SK=18,SP=[],SD=[];for(let i=0;i<SK;i++){const a=i/SK*TAU,y=1.245+.018*sin(a+.6),c=skin(a,y,.026);SP.push([]);SD.push([]);for(let j=0;j<=8;j++){const t=j/8*TAU,k=.038*cos(t)*(1+.1*sin(i*2.1)),h=.058*sin(t)*(1+.12*sin(i*1.3+1));SP[i].push([c[0]+k*sin(a),c[1]+h,c[2]+k*cos(a)]);SD[i].push(1);}}
 villageSheet(SP,SD,{round:true,mid:[.04,1.245,.01],paint:()=>[red,CLOTH]});for(const[a,w,len,k0]of[[.62,.115,.5,.055],[.36,.105,.34,.07]]){const T=9,Q=[],R=[];for(let i=0;i<=3;i++){Q.push([]);R.push([]);for(let j=0;j<=T;j++){const y=1.262-len*j/T,s=(i/3-.5)*w*(1-.12*sin(j/T*PI)),p=skin(a+.1*j/T,max(y,.7),k0*.62+.014*sin(j*1.5+i)+.012);Q[i].push([p[0]+s*cos(a),y,p[2]-s*sin(a)]);R[i].push(1);}}
 villageSheet(Q,R,{mid:[0,1,0],paint:(i,j)=>[j===T-1||j===T-3?cream:red,CLOTH]});for(let i=0;i<6;i++){const p=lerp(Q[0][T],Q[3][T],i/5);tube(add(p,[0,.004,0]),add(p,[rnd(-.008,.008),-rnd(.045,.07),rnd(-.004,.01)]),.007,.004,i%2?cream:red,CLOTH,4)}}
-const zinc=tint(0x5c5f62),rust=tint(0x4a3428);villageIn(villageTilt(.045,1.6,.012,.4,-.05,-.17),()=>{lathe([0,0,0],[[.176,0],[.182,.012],[.17,.02],[.143,.21],[.139,.225],[0,.222]],16,zinc,IRON);for(const y of[.05,.165])lathe([0,y,0],[[.168-y*.16,-.006],[.1725-y*.16,0],[.168-y*.16,.006]],16,rust,IRON);for(const e of[-1,1])tube([e*.165,.035,0],[e*.186,.035,0],.014,.01,rust,IRON,6,true);const bail=t=>[.186*cos(t),.035-.155*sin(t)*.55,-.17*sin(t)];for(let i=0;i<9;i++)tube(bail(i/9*PI),bail((i+1)/9*PI),.0045,.0045,rust,IRON,4);villageMound(.01,0,.135,.13,.062,0,()=>.226,10);});}
+const zinc=tint(0x5c5f62),rust=tint(0x4a3428);villageIn(villageTilt(.045,1.6,.012,.4,-.05,-.17),()=>{lathe([0,0,0],[[.176,0],[.182,.012],[.17,.02],[.143,.21],[.139,.225],[0,.222]],16,zinc,IRON);for(const y of[.05,.165])lathe([0,y,0],[[.168-y*.16,-.006],[.1725-y*.16,0],[.168-y*.16,.006]],16,rust,IRON);for(const e of[-1,1])tube([e*.165,.035,0],[e*.186,.035,0],.014,.01,rust,IRON,6,true);const bail=t=>[.186*cos(t),.035-.155*sin(t)*.55,-.17*sin(t)];for(let i=0;i<9;i++)tube(bail(i/9*PI),bail((i+1)/9*PI),.0045,.0045,rust,IRON,4);villageMound(.01,0,.135,.13,.062,0,()=>.226,10,0);});}
 function villageHoop(){const iron=tint(0x2a2826),r=.36,c=[0,.009,0];for(let i=0;i<16;i++){const a0=i/16*TAU,a1=(i+1)/16*TAU;tube(add(c,[cos(a0)*r,.0,sin(a0)*r]),add(c,[cos(a1)*r,0,sin(a1)*r]),.012,.012,iron,IRON,4)}
 tube([.2,.01,-.5],[.9,.007,-.2],.012,.01,villageWood.pine(),WOOD,4);}
 function villageGreenKit(G){const ground=villageGroundAt(G[0],G[1],G[2]);return villageKit('green',lod=>{const put=(x,z,turn,build)=>villagePut(x,z,turn,ground(x,z),build);put(.2,-.6,.3,()=>villageWell(lod));put(2.6,-2.4,-.5,()=>villageTrough(lod));put(3.4,3.9,.2,()=>villageTreeSeat(lod));put(-3.6,3.0,.1,()=>villageMarketCross(lod));put(-1.8,-5.0,PI+.5,()=>villageBench(1.8,villageWood.oak()));aside(farSeed('village/apothecary'),()=>put(apothecary.x,apothecary.z,0,()=>villageApothecary(ground,lod)));if(lod)return;put(1.6,2.3,-.4,()=>villageSnowman());put(-.9,3.4,0,()=>villageHoop());const point=(x,z,h=0)=>[x,ground(x,z)+h,z];for(const[x,z,r]of[[-1.6,-2.2,.6],[3.4,-.4,.45],[-2.6,-.4,.5],[1.4,-3.8,.4]]){const rim=[],c=point(x,z,.018),blue=tint(0x495667);const P=[],D=[];for(let i=0;i<14;i++){const a=TAU*i/14,w=r*rnd(.68,1.26);rim.push(point(x+cos(a)*w,z+sin(a)*w*.7,.008));const out=.2+.3*farNoise(cos(a)*1.5+x,sin(a)*1.5+z);P.push([-.035,.02,.12,.24,out+.12].map((q,j)=>point(x+cos(a)*(w+q),z+sin(a)*(w*.7+q),[-.004,.03,.052,.038,-.02][j])));D.push([-.004,.03,.05,.035,-.02]);}
-villageSheet(P,D,{round:true});for(let i=0;i<14;i++){const a=rim[i],b=rim[(i+1)%14],col=mul(tint(0x839398),rnd(.6,1.03));V(c,Y,x,z,blue,ICE);V(b,Y,b[0],b[2],col,ICE);V(a,Y,a[0],a[2],col,ICE);if(i%4===1)villageWeeds(add(b,[0,-.035,0]),rnd(.43,.78));}}
+villageSheet(P,D,{round:true,ground:1});for(let i=0;i<14;i++){const a=rim[i],b=rim[(i+1)%14],col=mul(tint(0x839398),rnd(.6,1.03));V(c,Y,x,z,blue,ICE);V(b,Y,b[0],b[2],col,ICE);V(a,Y,a[0],a[2],col,ICE);if(i%4===1)villageWeeds(add(b,[0,-.035,0]),rnd(.43,.78));}}
 for(const[x,z,r]of[[.2,-.6,1.05],[2.6,-2.4,.91],[3.4,3.9,1.4],[-3.6,3,1.5],[1.6,2.3,.52]]){for(let i=0;i<13;i++){const a=rnd(0,TAU),w=r+rnd(0,.23);const p=point(x+cos(a)*w,z+sin(a)*w,-.025);villageWeeds(p,rnd(.54,.98));}}
 for(const[x,z,rx,rz,h,t]of[[-.2,.9,1.25,.5,.17,.2],[4.5,-3.1,.8,.4,.15,-.9],[-4.7,3.3,.55,1.2,.16,.2],[3.6,2.3,1.3,.5,.14,.1],[-2.2,-4.3,1.3,.6,.12,.5],[4.5,.9,.6,.9,.1,.2],[-4.2,-.9,.7,1.1,.11,.4],[-.6,5.0,1.1,.35,.1,-.1],[2.2,-4.5,1.2,.5,.12,-.3]])
 villageMound(x,z,rx,rz,h,t,ground);for(let i=0;i<50;i++){const x=rnd(-4.7,4.7),z=rnd(-5,4.7);if(hypot(x,z)<5.4)villageWeeds(point(x,z,-.028),rnd(.42,.77));}},70);}
@@ -2349,10 +2349,10 @@ function villageSettKit(rows,origin,skip,mouth,next){const[x0,z0,y0]=origin,lift
 if(lod)return;const half=w-rnd(0,.18),off=(i%2)*.095;for(let a=-half+off;a<half;a+=.19){const cx=r.x+s[0]*a+d[0]*rnd(-.012,.012),cz=r.z+s[1]*a+d[1]*rnd(-.012,.012);const sd=a<0?-1:1,bank=abs(a)>half*.35&&villageLaneSnow(cx,cz,sd);if(skip(cx,cz)||rnd()<.04||bank&&bank.deep>.05&&w-abs(a)<bank.reach*.62-.12)continue;const hx=.088,hz=.083,ex=[d[0]*hx,d[1]*hx],ez=[s[0]*hz,s[1]*hz],up=lift+rnd(-.008,.01);const q=(i0,j0)=>at(cx+ex[0]*i0+ez[0]*j0,cz+ex[1]*i0+ez[1]*j0,.005);const edge=abs(a)>half-.5,frost=rnd()<(edge?.55:.18);const rime=smooth(.4,.75,farFbm(cx*.55+4,cz*.55,2)*1.33);const col=frost?lerp(pick(stone),snow,rnd(.24,.65)*rime):mul(pick(stone),rnd(.75,1.2)*(1-.15*rime));const u=rnd(0,8),v=rnd(0,8),low=mul(col,.61),high=at(cx,cz,up);const p=[q(-1,-1),q(-1,1),q(1,1),q(1,-1)];for(let j=0;j<4;j++){const A=p[j],B=p[(j+1)%4],n=norm(cross(sub(A,high),sub(B,high)));V(high,Y,u,v,col,ROCK);V(A,n,u+A[0]-high[0],v+A[2]-high[2],low,ROCK);V(B,n,u+B[0]-high[0],v+B[2]-high[2],low,ROCK);}}
 if(i%9===4){const a=rnd(-.6,.6)*w,x=r.x+s[0]*a,z=r.z+s[1]*a,f=farFbm(x*.4+3,z*.4,2);if(!skip(x,z)&&f>.36)villageMound(x-x0,z-z0,rnd(.4,.85),rnd(.14,.3),.045,atan2(d[1],d[0]),(u,v)=>farGround(u+x0,v+z0)-y0+.022,9);}});if(lod)return;for(const e of[-1,1]){const P=[],D=[];const line=rows.filter((_,i)=>i%2===0).concat(next||rows[rows.length-1]);for(const r of line){const n=[-r.d[1]*e,r.d[0]*e],q=[r.x+n[0]*w,r.z+n[1]*w],lie=villageLaneSnow(q[0],q[1],e);const deep=mouth(q[0]+n[0]*.17,q[1]+n[1]*.17)?-.16:lie.deep,h=deep+.035*smooth(0,.025,deep),p=[],d=[];for(const[k,v0,gain,under]of[[.56+.4*lie.reach,-.02,0,0],[.4,0,.75,0],[.275,.05,.85,0],[.23,.105,1,.128],[.11,.105,1,.128],[.06,.065,.95,.02],[-lie.reach*.45,.02,.5,.02],[-lie.reach,.012,0,.02]]){const v=v0+(h<0?h*max(.5,gain):h*gain);p.push(at(q[0]+n[0]*k,q[1]+n[1]*k,v));d.push(v-under);}
 P.push(p);D.push(d);}
-villageSheet(P,D);}},40);}
+villageSheet(P,D,{ground:1});}},40);}
 function villageLanesBuild(){const lanes=villageLaneList();lanes.forEach((points,k)=>{const earlier=lanes.slice(0,k),rows=villageAlong(points,.19).slice(points===villageLanes.entry?13:0);const skip=(x,z)=>earlier.some(p=>villageLaneDistance(x,z,p)<villageLaneWidth/2-.12);const mouth=(x,z)=>lanes.some(p=>p!==points&&villageLaneDistance(x,z,p)<villageLaneWidth/2-.12);for(let i=0;i<rows.length;i+=63){const part=rows.slice(i,i+63),o=part[0],y=farGround(o.x,o.z);farPlace(villageSettKit(part,[o.x,o.z,y],skip,mouth,rows[i+63]),o.x,o.z,{y});}});}
 function villageCartTrack(){const rows=villageAlong([...farTracks.village.slice(15),[61.6,-73.97]],.4),o=rows[rows.length>>1],y=farGround(o.x,o.z);farPlace(villageKit('track',lod=>{for(const e of[-1,0,1]){const P=[],D=[],wide=e?.42:.3;rows.forEach((r,i)=>{if(lod&&i%3)return;const n=[-r.d[1],r.d[0]],m=e*1.28+.3*(farNoise(i*.11,e*3+5)-.5),ends=smooth(0,7,i)*smooth(0,4,rows.length-1-i);const lie=(farFbm(i*.17+e*9,4,3)*1.14-.33)*ends-.12*(1-ends),full=smooth(-.06,.22,lie);const p=[],d=[],rag=j=>.75+.7*farNoise(i*.9+j*9,e*7);for(const[q,k]of[[-1.25,-.022],[-.95,.12],[-.5,.6],[-.05,1],[.45,.7],[.9,.14],[1.2,-.022]]){const reach=q*wide*(.45+.9*full)*rag(q<0?1:2),x=r.x+n[0]*(m+reach),z=r.z+n[1]*(m+reach);const v=k<0?k:lie<0?lie*.2-.006:(.014+.075*full)*k*(.7+.6*farNoise(i*1.3+q*3,e+q));p.push([x-o.x,farGround(x,z)-y+v,z-o.z]);d.push(v);}
-P.push(p);D.push(d);if(!e&&!lod&&i%4===1&&rnd()<.6*ends)villageWeeds([r.x+n[0]*(m+rnd(-.2,.2))-o.x,farGround(r.x,r.z)-y-.03,r.z+n[1]*m-o.z],rnd(.4,.8));});villageSheet(P,D);}},45),o.x,o.z,{y});}
+P.push(p);D.push(d);if(!e&&!lod&&i%4===1&&rnd()<.6*ends)villageWeeds([r.x+n[0]*(m+rnd(-.2,.2))-o.x,farGround(r.x,r.z)-y-.03,r.z+n[1]*m-o.z],rnd(.4,.8));});villageSheet(P,D,{ground:1});}},45),o.x,o.z,{y});}
 function villageDoorPaths(){for(const door of farVillage.doors){const[px,pz]=[door.p[0]+door.out[0]*.75,door.p[2]+door.out[1]*.75];let best=null;for(const points of villageLaneList())for(let i=1;i<points.length;i++){const[ax,az]=points[i-1],[bx,bz]=points[i],dx=bx-ax,dz=bz-az,t=clamp(((px-ax)*dx+(pz-az)*dz)/(dx*dx+dz*dz));const qx=ax+dx*t,qz=az+dz*t,dd=hypot(px-qx,pz-qz);if(!best||dd<best.d)best={d:dd,x:qx,z:qz};}
 const L=best.d-villageLaneWidth/2+.1;if(L<.4)continue;const dir=[(best.x-px)/best.d,(best.z-pz)/best.d],y=farGround(px,pz),name=door.house;farPlace(villageKit('path/'+name,lod=>{const side=[-dir[1],dir[0]];for(let t=0;t<L;){const l=min(L-t,rnd(.42,.62)),wide=rnd(.75,.95),c=[px+dir[0]*(t+l/2),pz+dir[1]*(t+l/2)];for(const e of[-1,1]){const cw=wide/2-.02,cc=[c[0]+side[0]*e*cw/2,c[1]+side[1]*e*cw/2];const g=(a,b)=>{const x=cc[0]+dir[0]*a+side[0]*b,z=cc[1]+dir[1]*a+side[1]*b;return[x-px,farGround(x,z)-y+.035,z-pz]};const ha=l/2-.02,hb=cw/2-.015,col=rnd()<.25?lerp(tint(0x5f5b55),villageSnow(),.22):mul(tint(0x5f5b55),rnd(.8,1.15));face(g(-ha,-hb),g(ha,-hb),g(ha,hb),g(-ha,hb),Y,col,ROCK,l,cw,rnd(0,8),rnd(0,8));}
 t+=l;}},30),px,pz,{y});}}
@@ -2453,7 +2453,7 @@ tube([-.55,.38,-.1],[.55,.38,-.1],.025,.025,iron,IRON,5);post(0,.262,-.5,.05,.53
 tube([s*.287,.095,1.411],[s*.28,.022,1.54],.029,.027,mul(wood,.52),WOOD,6,true);}}});if(lod)return;for(const[x,z,w,d]of[[-.207,-.24,.212,.312],[.207,-.24,.212,.301],[0,.3,.412,.263]])
 lump([x,.739,z],[w,.185,d],mul(sack,rnd(.85,1.1)),CLOTH,8,4,.083);villageTuft([0,.874,0],[.361,.074,.461],10);}
 function villageDomeSnow(p,r){const P=[],D=[],n=18;for(let i=0;i<n;i++){const a=i/n*TAU,edge=.42+.55*farNoise(cos(a)*1.3+4,sin(a)*1.3+p[1]);P.push([]);D.push([]);for(const[q,t]of[[.02,-.06],[0,.035],[.07,.085],[.3,.1],[.65,.095],[1,.085]]){const b=mix(edge,1.46,q);P[i].push([p[0]+(r[0]+t)*cos(b)*cos(a),p[1]+(r[1]+t)*sin(b),p[2]+(r[2]+t)*cos(b)*sin(a)]);D[i].push(t);}}
-villageSheet(P,D,{round:true});const c=P.map(q=>q[5]);for(let i=0;i<n;i++)for(const q of[[p[0],c[0][1]+.004,p[2]],c[(i+1)%n],c[i]])V(q,Y,q[0]*.1,q[2]*.3,villageDeep,CLOTH);}
+villageSheet(P,D,{round:true});const c=P.map(q=>q[5]);for(let i=0;i<n;i++)for(const q of[[p[0],c[0][1]+.004,p[2]],c[(i+1)%n],c[i]])V(q,Y,1,0,villageUnder,SNOW);}
 function villageOven(lod){const stone=villageColours.stone(),clay=tint(0x6a5446),dark=tint(0x1c1816);block([0,.316,0],[1.9,0,0],[0,.768,0],[0,0,1.9],stone,ROCK);lump([0,.7,0],[.85,.62,.85],clay,ROCK,12,6,.05);const W={o:[0,0,.8],u:X,n:Z},mouth=[[-.3,.72],[.3,.72],[.3,.98]];for(let i=1;i<8;i++){const a=i/8*PI;mouth.push([.3*cos(a),.98+.22*sin(a)])}mouth.push([-.3,.98]);villagePlate(W,mouth,.166,-.354,dark,IRON);villagePlate(W,mouth.map(([a,b])=>[a*.92,b-.018]),.2,.162,villageWood.dark(),WOOD);tube([0,1.076,-.5],[0,1.75,-.62],.11,.09,mul(stone,.9),ROCK,7,true);if(lod)return;villageDomeSnow([0,.7,0],[.87,.63,.87]);skip(22);block([.74,.719,.75],[.4,0,0],[0,.04,0],[0,0,.3],villageWood.dark(),WOOD);aside(seed,()=>{const brick=tint(0x734c43),iron=tint(0x28211d);villageBlock(W,0,.682,.029,.964,.071,.468,stone,ROCK);for(const s of[-1,1])villageBlock(W,s*.364,.836,-.014,.131,.289,.446,brick,ROCK);const arc=(a,d)=>[(.301+d)*cos(a),.98+(.219+d)*sin(a)];for(let i=0;i<9;i++){const a=i*PI/9+.011,b=(i+1)*PI/9-.011;villagePlate(W,[arc(a,0),arc(a,.128),arc(b,.128),arc(b,0)],.217,-.498,mul(brick,rnd(.82,1.17)),ROCK);}
 for(const y of[.794,.989]){villageBlock(W,-.176,y,.214,.317,.043,.025,iron,IRON);villageBlock(W,-.3,y,.222,.042,.081,.029,iron,IRON);}
 tube(villageAt(W,.166,.886,.188),villageAt(W,.166,.886,.266),.018,.028,iron,IRON,7,true);villageTurned([0,1.694,-.61],[[.093,0],[.115,.018],[.119,.083],[.075,.083]],8,brick,ROCK);});}
@@ -3219,17 +3219,20 @@ farArea('rail',{shape,build});return{signal,lineZ,bed,wireZ};})();
 </script>
 <script>
 // maps.js
-'use strict';function foliageMaps(gl){const canvas=document.createElement('canvas'),s=512;canvas.width=canvas.height=s;const ctx=canvas.getContext('2d'),tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D_ARRAY,tex);gl.texStorage3D(gl.TEXTURE_2D_ARRAY,10,gl.RGBA8,s,s,4);seed=463;function save(layer){gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,layer,s,s,1,gl.RGBA,gl.UNSIGNED_BYTE,canvas);ctx.clearRect(0,0,s,s);}
+'use strict';function foliageMaps(gl){const canvas=document.createElement('canvas'),s=512;canvas.width=canvas.height=s;const ctx=canvas.getContext('2d',{willReadFrequently:true}),tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D_ARRAY,tex);gl.texStorage3D(gl.TEXTURE_2D_ARRAY,10,gl.RGBA8,s,s,4);seed=463;function save(layer){const cutoff=255*(layer?.35:.222),put=(level,n,texels)=>
+gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,level,0,0,layer,n,n,1,gl.RGBA,gl.UNSIGNED_BYTE,texels);let from=ctx.getImageData(0,0,s,s).data,share=0;put(0,s,new Uint8Array(from.buffer));for(let i=3;i<from.length;i+=4)if(from[i]>=cutoff)share++;share/=s*s;for(let level=1,n=s/2;n;level++,n>>=1){const to=new Uint8Array(n*n*4),out=new Uint8Array(n*n*4),tally=new Uint32Array(256),row=n*8;for(let y=0,k=0;y<n;y++)for(let x=0,i=y*2*row;x<n;x++,i+=4)for(let c=0;c<4;c++,i++,k++)
+to[k]=(from[i]+from[i+4]+from[i+row]+from[i+row+4]+2)>>2;for(let k=3;k<to.length;k+=4)tally[to[k]]++;let at=255,passed=0;while(at>1&&(passed+=tally[at])<share*n*n)at--;const thin=min(1.3,cutoff/at);for(let k=0;k<to.length;k++)out[k]=k%4===3?min(255,to[k]*thin):to[k];put(level,n,out);from=to;}
+ctx.clearRect(0,0,s,s);}
 function stroke(x,y,a,b,w,g){ctx.strokeStyle='rgb('+g+','+g+','+g+')';ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(a,b);ctx.stroke();}
 function frond(x,y,X1,Y1,w,deep){const a=atan2(Y1-y,X1-x),l=hypot(X1-x,Y1-y);stroke(x,y,X1,Y1,w,deep>0?83:126);let K=deep===2?11:deep===1?7:floor(l*.34);for(let j=0;j<K;j++)for(let d of[1,-1]){let t=(j+rnd(.2,.967))/K,f=a+d*rnd(.38,1.49),u=mix(x,X1,t),v=mix(y,Y1,t);let r=deep===2?rnd(73,208)*pow(1-t,.66):deep===1?rnd(22,58)*(1-.714*t):rnd(5,17);if(deep)frond(u,v,u+r*cos(f),v+r*sin(f),w*.42,deep-1);else stroke(u,v,u+r*cos(f),v+r*sin(f),rnd(.83,1.74),rnd(111,255));}}
 frond(256,0,253,487,9,2);save(0);function leaf(x,y,t,h,w){ctx.save();ctx.translate(x,y);ctx.rotate(t);const g=floor(rnd(94,245));const arc=(s,f)=>w*s*pow(max(0,sin(f*PI)),.81)*(.49+.18*(.5-f)*s);const bow=f=>sin(f*PI)*w*.16*cos(t*13);for(const s of[-1,1]){ctx.beginPath();ctx.moveTo(0,0);for(let j=1;j<=12;j++){const f=j/12;ctx.lineTo(bow(f)+arc(s,f)*(j%2?1:.87),f*h);}
 for(let j=5;j>=0;j--)ctx.lineTo(bow(j/6),h*j/6);const c=floor(g*(s>0?1:.77));ctx.fillStyle='rgb('+c+','+c+','+c+')';ctx.fill();if(h>48)for(let j=1;j<=6;j++){const f=j*.12,k=f+.132;stroke(bow(f),h*f,bow(k)+arc(s,k)*.83,h*k,.96,floor(g*.59));}}
 for(let j=0;j<6;j++)
 stroke(bow(j/6),j*h/6,bow((j+1)/6),(j+1)*h/6,1.7-.17*j,79);ctx.restore();}
-for(let k=0;k<5;k++){let end=rnd(96,405),ht=rnd(304,494);for(let i=0;i<19;i++){let t=i/19,u=mix(256,end,t*t),v=ht*t,q=(i+1)/19;stroke(u,v,mix(256,end,q*q),ht*q,4*(1-t)+1,182);if(i>2)for(let d of[-1,1])leaf(u,v,d*rnd(.756,1.378),rnd(64,136)*(1.22-.93*t),rnd(13,34)*(1.21-.861*t));}}
+for(let k=0;k<5;k++){let end=rnd(96,405),ht=rnd(304,494);for(let i=0;i<19;i++){let t=i/19,u=mix(256,end,t*t),v=ht*t,q=(i+1)/19;stroke(u,v,mix(256,end,q*q),ht*q,4*(1-t)+1,182);if(i>2)for(let d of[-1,1])leaf(u,v,d*rnd(.63,1.45),rnd(58,136)*(1.22-.93*t),rnd(8,19)*(1.21-.861*t));}}
 save(1);for(let i=-1;i<=1;i++){let x=259+i*81,y=rnd(314,449)-abs(i)*36;stroke(256,0,x,y,6,98);for(let j=0;j<8;j++){let t=rnd(.172,.97),f=atan2(y,x-256)+rnd(-1.34,1.34),a=mix(256,x,t),b=t*y;let e=a+cos(f)*98,h=b+sin(f)*91;stroke(a,b,e,h,2,119);for(let u=0;u<5;u++){let q=rnd(.238,1);leaf(mix(a,e,q),mix(b,h,q),f-PI*.5+rnd(-1.3,1.3),rnd(21,44),rnd(13,36));}}}
-save(2);stroke(256,0,256,511,7,87);for(let i=0;i<149;i++){let t=rnd(.111,.996),a=i%2?1:-1,L=(1.024-t)*rnd(72,247);let v=t*502,b=256+L*a,h=v-L*rnd(-.189,.362);stroke(256,v,b,h,2.4,92);for(let j=0;j<52;j++){let q=rnd(0,1),x=mix(256,b,q),y=mix(v,h,q);let r=(1.104-t)*rnd(11,45);stroke(x,y,x+r*a*.692,y+r*rnd(-.9,1.2),rnd(1,4),rnd(103,216));}}
-save(3);gl.generateMipmap(gl.TEXTURE_2D_ARRAY);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return tex;}
+save(2);const low=.31;for(let j=0;j<16;j++)stroke(256,j*32,256,min(511,j*32+33),15-.8*j,87);for(let v=rnd(28,44);v<504;v+=rnd(13,31)*(1.1-.0014*v)){const t=v/511,spread=(12+236*pow(1-t,.8))*rnd(.55,1);for(const a of[-1,1])for(let k=0;k<3;k++){if(rnd()<.16)continue;const L=spread*rnd(.35,1),sag=rnd(.1,.5)*L*low,y=v+rnd(-4,4),bow=q=>y-sag*q*(1.45-.62*q);for(let j=0;j<6;j++)stroke(256+a*L*j/6,bow(j/6),256+a*L*(j+1)/6,bow((j+1)/6),1.7-.2*j,92);for(let j=0,n=3+floor(L/26);j<n;j++){const q=(j+rnd(.2,1))/n,x=256+a*L*q,w=bow(q),r=(13+27*(1-t))*rnd(.55,1.1)*(1.2-.5*q);for(let i=0;i<13;i++){const f=rnd(-.3,1.8),l=r*rnd(.35,1),u=x+a*rnd(-.35,.35)*r;stroke(u,w,u+a*l*cos(f)*.9,w-l*sin(f)*low,rnd(1,2.3),rnd(103,216));}}}}
+save(3);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return tex;}
 function paintIce(ctx,h){ctx.save();ctx.translate(h,h);ctx.beginPath();ctx.rect(0,0,h,h);ctx.clip();ctx.globalCompositeOperation='lighter';ctx.lineCap='round';function vein(x,y,angle,len,width,branches){const steps=Math.ceil(len/11);for(let i=0;i<steps;i++){angle+=rnd(-.23,.23);const a=angle+rnd(-.29,.29),s=rnd(7,14);ctx.lineWidth=width*(1-i/steps*.76);ctx.strokeStyle='rgba(255,0,0,'+rnd(.39,.78)+')';ctx.beginPath();ctx.moveTo(x,y);x+=cos(a)*s;y+=sin(a)*s;ctx.lineTo(x,y);ctx.stroke();if(branches&&rnd()<.17)vein(x,y,a+pick([-1,1])*rnd(.48,1.32),len*rnd(.16,.34),width*.56,branches-1);}}
 for(const[x,y,count,size]of[[161,172,6,185],[355,326,5,148],[378,68,3,83]]){for(let i=0;i<count;i++)vein(x,y,i*TAU/count+rnd(-.3,.3),size*rnd(.58,1.36),rnd(1.6,3.2),2);}
 for(let i=0;i<46;i++){const x=rnd(32,480),y=rnd(32,480);for(let j=0;j<14;j++){const r=rnd(.5,3.2);ctx.fillStyle='rgba(0,0,255,'+rnd(.17,.54)+')';ctx.beginPath();ctx.ellipse(x+rnd(-9,9),y+rnd(-26,26),r,r*.68,-.51,0,TAU);ctx.fill();}}
@@ -3817,7 +3820,9 @@ gloss=mix(94.,14.,rust);spec=1.08-.97*rust;
 }else{
 float cloud=smoothstep(.46,.7,patina);
 base=mix(base,vec3(.089,.112,.119),.46*cloud);
-gloss=mix(133.,49.,cloud);spec=1.25-.77*cloud;
+float silt=smoothstep(.3,.62,fb(P.xz*2.9+P.y*1.7))*smoothstep(.2,.8,abs(normalize(Nw).y));
+base=mix(base,vec3(.031,.041,.026)*(.5+patina),.88*silt);
+gloss=mix(133.,49.,max(cloud,silt));spec=(1.25-.77*cloud)*(1.-.7*silt);
 }
 }
 `;const roomGLSL=`
@@ -4132,10 +4137,10 @@ lit+=fireColor*(.079*wet*lampShadow+.012*max(0.,n.y))*(1.-smoothstep(1.73,3.54,P
 }
 if(P.z>1.22&&P.z<4.1&&P.y<2.55){
 vec3 source=P.z<2.53?vec3(1.73,1.91,1.84):vec3(1.044,1.28,3.28);
-vec3 delta=source-vec3(abs(P.x),P.yz);
-float r2=dot(delta,delta);
+vec3 delta=vec3(source.x*sign(P.x),source.yz)-P;
+float r2=dot(delta,delta),facing=.4+.85*max(0.,dot(n,delta)/sqrt(r2+1e-4));
 float wick=1.+.12*sin(clock*9.+P.x*3.)+.08*sin(clock*23.+P.z);
-warm+=vec3(1.,.29,.065)*(.092*wick*(1.-smoothstep(.08,.36,r2))/(.018+r2));
+warm+=vec3(1.,.29,.065)*(.092*wick*facing*(1.-smoothstep(.08,.36,r2))/(.018+r2));
 }
 float w=(1.-smoothstep(2.98,3.63,P.y))*front;
 if(w>0.){
@@ -4169,6 +4174,9 @@ uniform vec4 farLightPos[12],farLightColor[12];
 uniform int farLightCount,farRoomCount;
 uniform vec3 farRoomLo[4],farRoomHi[4],farRoomPitch[4];
 uniform sampler2D farCover;
+vec3 snowTone(float thick,vec2 p){
+return mix(vec3(.26,.29,.34),vec3(.4,.44,.5),thick)*(.85+.15*fb1(p*21.));
+}
 uniform vec4 farBounds;
 uniform vec4 farPrints[28],farPrintBox;
 bool farIndoors(vec3 p){
@@ -4280,7 +4288,7 @@ frost=max(frost,stone*steep*crack*max(.55*ledge*joint,.48*smoothstep(.62,.8,fb(r
 }
 albedo=mix(albedo,vec3(.142,.142,.15)*(.7+.6*fine)*rockMod,stone);
 }
-float outer=smoothstep(2.,20.,max(abs(P.x)-128.,max(P.z-24.,-288.-P.z)))*smoothstep(34.,62.,dist);
+float outer=smoothstep(2.,20.,max(abs(P.x)-128.,max(P.z-24.,-288.-P.z)))*smoothstep(70.,125.,dist);
 if(outer>.001){
 float stand=outer*(1.-.75*stone)*smoothstep(.3,.62,fb1(P.xz*.041+7.)+.27*(1.-smoothstep(4.,46.,P.y)));
 frost=max(frost,outer*(1.-stone)*(.4+.42*drift));
@@ -4320,7 +4328,7 @@ float pressed=farPrinted(P.xz);
 frost*=1.-pressed;albedo*=1.-.3*pressed;
 if(frost>.001){
 float snow=smoothstep(.55,.95,frost);
-albedo=mix(albedo,mix(vec3(.26,.29,.34),vec3(.4,.44,.5),snow)*(.85+.15*fb1(P.xz*21.)),clamp(frost*.6+snow*.4,0.,1.));
+albedo=mix(albedo,snowTone(snow,P.xz),clamp(frost*.6+snow*.4,0.,1.));
 gloss=mix(gloss,77.,frost);spec=mix(spec,.24,frost*.8);
 }
 spec*=(1.-.85*k.g)*(.31+.69*dry);
@@ -4354,6 +4362,19 @@ uniform int mirrorMode;
 uniform vec2 pixel;
 uniform vec4 farDark[8],farSignal,farSignalTint;
 out vec4 color;
+float lying=0.;
+vec3 openGround(float fine,float drift){
+vec4 k=texture(farCover,(P.xz-farBounds.xy)*farBounds.zw);
+float grain=fb(P.xz*1.7),rough=texture(relief,vec3(P.xz*.427,3.)).r;
+vec3 c=mix(vec3(.071,.057,.042),vec3(.194,.155,.114),smoothstep(.31,.69,grain*.45+drift*.55))*(.55+.91*fine);
+c=mix(c,vec3(.054,.048,.046)*(.33+.81*fine+.5*drift),k.g);
+c=mix(c,vec3(.142,.142,.15)*(.7+.6*fine),k.b);
+c=mix(c,vec3(.083,.066,.054)*(.39+.75*fine+.49*drift),k.a)*(.39+1.28*rough);
+float frost=max(k.r*(1.-.6*k.a)*(1.-.7*k.g),smoothstep(.43,.73,.37*fine+.29*rough+.34*drift)*(.24+.3*k.r)*(1.-.82*k.a)*(1.-k.g));
+frost=clamp(frost*(.37+1.45*smoothstep(.31,.72,.52*drift+.31*fine+.17*rough)),0.,1.);
+float snow=smoothstep(.55,.95,frost);
+return mix(c,snowTone(snow,P.xz),clamp(frost*.6+snow*.4,0.,1.));
+}
 vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,vec3 specTint,bool vegetation){
 bool roomed=farIndoors(P);
 float frost=0.;
@@ -4380,12 +4401,13 @@ spec+=.1*k.a;gloss=mix(gloss,36.,k.a);
 float pressed=farPrinted(P.xz);
 frost*=1.-pressed;albedo*=1.-.3*pressed;
 spec*=1.-.85*k.g;
-}else if(!roomed&&n.y>.3){
-frost=smoothstep(.3,.95,n.y)*(.2+.8*fb1(P.xz*3.7+P.y*2.))*(mat==26?.45:.75);
+}else if(!roomed&&n.y>.3&&mat!=42){
+frost=smoothstep(.3,.95,n.y)*(.2+.8*fb1(P.xz*3.7+P.y*2.))*(mat==26?.45:mat==28?.2:.75);
 }
-if(frost>.001){
+if(mat==42)frost=lying;
+else if(frost>.001){
 float snow=smoothstep(.55,.95,frost);
-albedo=mix(albedo,mix(vec3(.26,.29,.34),vec3(.4,.44,.5),snow)*(.85+.15*fb1(P.xz*21.)),clamp(frost*.6+snow*.4,0.,1.));
+albedo=mix(albedo,snowTone(snow,P.xz),clamp(frost*.6+snow*.4,0.,1.));
 gloss=mix(gloss,70.,frost);spec=mix(spec,.3,frost*.7);
 }
 vec3 ambient=vec3(.069,.087,.132)*(.65+.35*n.y)*(roomed?.18:1.);
@@ -4412,8 +4434,8 @@ lit+=vec3(.75,.85,1.)*glint*frost*lunar*pow(max(0.,dot(reflect(-v,n),farMoon)),2
 }
 }
 if(mat==28){
-float fresnel=.04+.64*pow(1.-max(dot(n,v),0.),5.);
-lit+=farMistColor(reflect(-v,n))*fresnel;
+float rim=1.-max(dot(n,v),0.),fresnel=.04+.64*pow(rim,5.);
+lit+=farMistColor(reflect(-v,n))*fresnel+vec3(.03,.048,.062)*rim*rim*(roomed?.2:1.);
 }
 lit+=albedo*farLamps(P,n,v,gloss,spec*2.,specTint);
 return lit;
@@ -4442,10 +4464,9 @@ glow*=(.62+.76*soot)*mix(vec3(.66,.5,.4),vec3(1.08),smoothstep(0.,.8,deep));
 float near=1.-smoothstep(9.,20.,dist);
 if(near>0.)for(int i=0;i<farLightCount;i++){
 vec3 l=farLightPos[i].xyz-P;
-float r2=dot(l,l);
-if(r2>.3)continue;
-float t=dot(l,v),miss=r2-t*t;
-glow*=mix(1.,.6+1.9*exp(-miss*150.),near);
+if(dot(l,l)>.3)continue;
+l-=dot(l,v)*v;l.y*=.55;
+glow*=mix(1.,.5+1.9*exp(-dot(l,l)*330.),near);
 break;
 }
 color=vec4(farMist(glow*(1.25+.08*sin(clock*1.9+P.x*3.1+P.z*1.7)),P,-v,dist),1.);return;
@@ -4590,7 +4611,7 @@ vec2 cell=fract(st);
 vec2 ice=textureGrad(props,.504+.492*cell,.492*dFdx(st),.492*dFdy(st)).rb;
 vec2 border=min(cell,1.-cell);
 float sheet=smoothstep(.39,.86,abs(n.y));
-ice*=sheet*smoothstep(0.,.065,min(border.x,border.y))*(1.-smoothstep(8.,28.,dist));
+ice*=sheet*smoothstep(0.,.065,min(border.x,border.y))*(1.-smoothstep(14.,46.,dist));
 float white=clamp(ice.x*.92+ice.y*.49,0.,1.);
 float ridges=mix(flow,grain,sheet);
 n=bump(n,ridges*.005+ice.x*.0006);
@@ -4615,6 +4636,15 @@ albedo*=(.67+.51*layer+.11*seam)*mix(vec3(1.),vec3(.85,.93,1.08),grit);
 gloss=72.;spec=.26;
 float glaze=smoothstep(.17,.68,n.y)*smoothstep(.26,.75,layer);
 albedo*=1.-.23*glaze;spec+=glaze*.46;
+}else if(mat==42){
+vec2 along=mat2(.86,.51,-.51,.86)*P.xz;
+float fine=fb(P.xz*8.3+P.y*3.1+3.),drift=fb1(along*vec2(.27,1.26)+fb(P.xz*1.7)*.59);
+float ripple=fb1(along*vec2(1.1,4.3)+P.y*1.7),close_=1.-smoothstep(9.,30.,dist);
+lying=smoothstep(.16,.52,uv.x*1.35+(1.-uv.x)*(.62*fine+.38*drift-.5)*1.1);
+vec3 under=uv.y>.5&&lying<.99?openGround(fine,drift):C;
+albedo=mix(under,snowTone(smoothstep(.1,.7,uv.x),P.xz)*(.9+.2*ripple),lying);
+n=bump(n,(ripple*.012+fine*.0035)*lying*close_);
+gloss=77.;spec=.2*lying;
 }
 vec3 lit=farShade(albedo,n,v,dist,gloss,spec,specTint,vegetation);
 color=vec4(farMist(lit,P,-v,dist),1.);

@@ -3,12 +3,31 @@
 function foliageMaps(gl){
   const canvas=document.createElement('canvas'),s=512;
   canvas.width=canvas.height=s;
-  const ctx=canvas.getContext('2d'),tex=gl.createTexture();
+  const ctx=canvas.getContext('2d',{willReadFrequently:true}),tex=gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D_ARRAY,tex);
   gl.texStorage3D(gl.TEXTURE_2D_ARRAY,10,gl.RGBA8,s,s,4);
   seed=463;
+  // Averaged alone, the smaller sizes of a picture close the gaps between its needles until
+  // a far bough is one flat patch. Each size is thinned to the share of level 0 that passes
+  // the shaders' cutoff (plant() in lighting.js).
   function save(layer){
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,layer,s,s,1,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+    const cutoff=255*(layer?.35:.222),put=(level,n,texels)=>
+      gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,level,0,0,layer,n,n,1,gl.RGBA,gl.UNSIGNED_BYTE,texels);
+    let from=ctx.getImageData(0,0,s,s).data,share=0;
+    put(0,s,new Uint8Array(from.buffer));
+    for(let i=3;i<from.length;i+=4)if(from[i]>=cutoff)share++;
+    share/=s*s;
+    for(let level=1,n=s/2;n;level++,n>>=1){
+      const to=new Uint8Array(n*n*4),out=new Uint8Array(n*n*4),tally=new Uint32Array(256),row=n*8;
+      for(let y=0,k=0;y<n;y++)for(let x=0,i=y*2*row;x<n;x++,i+=4)for(let c=0;c<4;c++,i++,k++)
+        to[k]=(from[i]+from[i+4]+from[i+row]+from[i+row+4]+2)>>2;
+      for(let k=3;k<to.length;k+=4)tally[to[k]]++;
+      let at=255,passed=0;
+      while(at>1&&(passed+=tally[at])<share*n*n)at--;
+      const thin=min(1.3,cutoff/at);
+      for(let k=0;k<to.length;k++)out[k]=k%4===3?min(255,to[k]*thin):to[k];
+      put(level,n,out);from=to;
+    }
     ctx.clearRect(0,0,s,s);
   }
   function stroke(x,y,a,b,w,g){
@@ -59,7 +78,8 @@ function foliageMaps(gl){
     for(let i=0;i<19;i++){
       let t=i/19,u=mix(256,end,t*t),v=ht*t,q=(i+1)/19;
       stroke(u,v,mix(256,end,q*q),ht*q,4*(1-t)+1,182);
-      if(i>2)for(let d of [-1,1])leaf(u,v,d*rnd(.756,1.378),rnd(64,136)*(1.22-.93*t),rnd(13,34)*(1.21-.861*t));
+      // Narrow leaves with daylight between them: broad ones closed into one green shield.
+      if(i>2)for(let d of [-1,1])leaf(u,v,d*rnd(.63,1.45),rnd(58,136)*(1.22-.93*t),rnd(8,19)*(1.21-.861*t));
     }
   }
   save(1);
@@ -75,19 +95,28 @@ function foliageMaps(gl){
     }
   }
   save(2);
-  stroke(256,0,256,511,7,87);
-  for(let i=0;i<149;i++){
-    let t=rnd(.111,.996),a=i%2?1:-1,L=(1.024-t)*rnd(72,247);
-    let v=t*502,b=256+L*a,h=v-L*rnd(-.189,.362);
-    stroke(256,v,b,h,2.4,92);
-    for(let j=0;j<52;j++){
-      let q=rnd(0,1),x=mix(256,b,q),y=mix(v,h,q);
-      let r=(1.104-t)*rnd(11,45);
-      stroke(x,y,x+r*a*.692,y+r*rnd(-.9,1.2),rnd(1,4),rnd(103,216));
+  // A pine far off in the mist: tiers of drooping limbs with air between them, shorter
+  // toward the top, a few long since broken away. The card it is shown on is about a third
+  // as wide as it is high, so every upright measure here is drawn that much smaller.
+  const low=.31;
+  for(let j=0;j<16;j++)stroke(256,j*32,256,min(511,j*32+33),15-.8*j,87);
+  for(let v=rnd(28,44);v<504;v+=rnd(13,31)*(1.1-.0014*v)){
+    const t=v/511,spread=(12+236*pow(1-t,.8))*rnd(.55,1);
+    for(const a of [-1,1])for(let k=0;k<3;k++){
+      if(rnd()<.16)continue;
+      const L=spread*rnd(.35,1),sag=rnd(.1,.5)*L*low,y=v+rnd(-4,4),bow=q=>y-sag*q*(1.45-.62*q);
+      for(let j=0;j<6;j++)stroke(256+a*L*j/6,bow(j/6),256+a*L*(j+1)/6,bow((j+1)/6),1.7-.2*j,92);
+      // Sprays hang in clumps along the limb, each a shaggy tuft of its own.
+      for(let j=0,n=3+floor(L/26);j<n;j++){
+        const q=(j+rnd(.2,1))/n,x=256+a*L*q,w=bow(q),r=(13+27*(1-t))*rnd(.55,1.1)*(1.2-.5*q);
+        for(let i=0;i<13;i++){
+          const f=rnd(-.3,1.8),l=r*rnd(.35,1),u=x+a*rnd(-.35,.35)*r;
+          stroke(u,w,u+a*l*cos(f)*.9,w-l*sin(f)*low,rnd(1,2.3),rnd(103,216));
+        }
+      }
     }
   }
   save(3);
-  gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);

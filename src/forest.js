@@ -275,7 +275,7 @@ function pine(x,z,H,r,lod=0){
   let c=mul(tint(0x514336),rnd(.48,.93)),green=mul(tint(0x3f4938),rnd(.55,1.06));
   if(lod===2){
     batch=woods;
-    let w=H*rnd(.224,.325);
+    let w=H*rnd(.28,.4);
     // A pair of crossed cards holds up only in the mist. The nearest are grown in full,
     // and farther out behind the gate, where the drive leaves the view open.
     if(fromPath(x,z)<(z>15?23:17))return aside(floor(abs(x*517+z*911)),()=>pine(x,z,H,r,1));
