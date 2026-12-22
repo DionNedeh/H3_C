@@ -289,14 +289,16 @@ void main(){
   if(portalOpen>.5)enter(P);
   float h=q.y,t=clock*1.1+own.x;
   // Two slow curls climb and one quick flutter rides on them, all of it growing with height.
+  // Near its tip a tongue may split in two, and thinner gas shows through as streaks.
   float curl=fb1(vec2(q.x*.42+own.x*3.7,h*.9-t*.95))-.5,flutter=fb1(vec2(q.x*1.1-own.x,h*2.1-t*1.9))-.5;
-  float x=q.x+h*(1.9*curl+.12*sin(t*2.7+own.x*5.))+.9*h*flutter;
-  float reach=.62+.5*fb1(vec2(own.x*5.1,t*.55));
-  float y=h/reach;
-  float width=.66*pow(max(0.,1.-y),.62)*smoothstep(-.12,.24,y);
-  float body=1.-smoothstep(.15,1.,abs(x)/max(width,.001));
+  float x=q.x+h*(2.3*curl+.14*sin(t*2.7+own.x*5.))+1.1*h*flutter;
+  float reach=.6+.55*fb1(vec2(own.x*5.1,t*.55)),y=h/reach;
+  float fork=.62*smoothstep(.35,1.,y)*smoothstep(.42,.62,fb1(vec2(own.x*7.7,t*.8)));
+  float width=.7*pow(max(0.,1.-y),.7)*smoothstep(-.4,.2,y)*(1.-.45*step(.001,fork)*smoothstep(.35,.7,y));
+  float body=1.-smoothstep(.1,1.,abs(abs(x)-fork)/max(width,.001));
   body*=1.-smoothstep(.72,1.,y);
-  body*=smoothstep(.0,.16,h)*(.6+.9*fb1(vec2(x*.9+own.x,h*1.3-t*1.3)));
+  float streak=fb1(vec2(x*2.2+own.x,h*1.1-t*1.4));
+  body*=smoothstep(0.,.3,h)*(.3+1.35*streak);
   if(body<.004)discard;
   // Deep red at the edges, orange through the body, yellow where it is thickest.
   vec3 c=mix(vec3(.7,.075,.008),vec3(1.9,.62,.1),smoothstep(.08,.55,body));

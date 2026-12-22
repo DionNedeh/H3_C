@@ -665,12 +665,12 @@ function fireplace(cz){
   // Fire dogs: a turned standard on splayed feet, with a billet bar running back over the ash.
   for(const d of [-1,1]){
     const z=d*.262,foot=p(2.196,.86,z);
-    beam(p(2.19,.957,z),p(2.86,.957,z),.022,.02,iron,IRON);
-    beam(p(2.85,.89,z),p(2.85,.957,z),.02,.02,iron,IRON);
+    beam(p(2.19,.957,z),p(2.86,.957,z),.016,.015,mul(plateIron,.5),IRON);
+    beam(p(2.85,.89,z),p(2.85,.957,z),.015,.015,mul(plateIron,.5),IRON);
     for(const e of [-1,1])roomPipe([[0,.075],[.022,.07],[.044,.045],[.06,.012],[.074,.008]].map(([r,h])=>add(foot,[-.3*r,h,e*r])),t=>.011-.003*t,iron,IRON,7,true);
     roomLathe(foot,[[.013,.045],[.017,.075],[.012,.096],[.0215,.106,1],[.0215,.114,1],[.0115,.122],[.0105,.19],[.018,.204,1],[.018,.211,1],
       [.009,.219],[.0245,.236],[.0285,.256],[.0215,.277],[.008,.288],[0,.3]],12,iron,IRON,1,.5);
-    roomLathe(foot,[[.0225,.2355],[.0262,.241],[.0294,.256],[.0265,.27],[.0228,.2755]],12,tint(0xa8743c));
+    roomLathe(foot,[[.0225,.2345,1],[.0262,.241],[.0294,.256],[.0265,.2705],[.0185,.2805],[.0085,.2865],[.0095,.293],[.006,.3],[0,.3025]],12,tint(0x93622f));
   }
   fireBed(p);
   // Three lengths across the dogs. The front one has burnt through and dropped its middle
@@ -734,13 +734,18 @@ function fireLog(a,b,ra,rb,char,open=0){
 // What lies under the logs: a drift of ash over the firebox floor, spilling a little past the
 // dogs, and a heap of coals, brightest where they lie deepest.
 function fireBed(p){
-  const ripple=(x,z)=>.006*sin(x*23+z*9)+.005*sin(z*31-x*12)+.003*sin(x*61+z*47);
+  // Raked ash lies in soft uneven drifts, and banks up against the brick without a crease.
+  const drift=(x,z)=>.5+.27*sin(x*19+z*8+1.3*sin(z*13))+.2*sin(z*27-x*15+1.1*sin(x*21))+.12*sin(x*47+z*39)+.07*sin(z*83-x*61);
   const heap=(x,z)=>exp(-(((x-2.6)/.2)**2+(z/.235)**2)*1.15);
   const ash=(u,v)=>{
-    const x=mix(2.205,2.945,u),z=mix(-.379,.379,v),edge=smooth(0,.13,u);
-    return p(x,.8565+.03*edge+edge*ripple(x,z)*1.25+.028*smooth(.72,1,u)+.024*heap(x,z)+.016*smooth(.78,1,abs(2*v-1)),z);
+    const x=mix(2.205,2.945,u),z=mix(-.379,.379,v),lip=smooth(0,.16,u+.03*sin(z*31));
+    return p(x,.8565+lip*(.018+.021*clamp(drift(x,z)))+.024*heap(x,z)+.03*max(0,2*u-1)**2.2+.024*abs(2*v-1)**3.5,z);
   };
-  roomSheet(ash,roomSteps(12),roomSteps(14),Y,(u,v)=>lerp(tint(0x1c1715),tint(0x443e3a),clamp(.42+34*ripple(5*u,7*v)+.3*heap(mix(2.2,2.94,u),mix(-.38,.38,v))-.5*smooth(.55,1,abs(2*v-1)))),CLOTH,.7,.7);
+  roomSheet(ash,roomSteps(15),roomSteps(17),Y,(u,v)=>{
+    const x=mix(2.205,2.945,u),z=mix(-.379,.379,v),k=clamp(drift(x,z)*1.5-.3);
+    // Pale on the crests, black in the hollows, and warmed where the coals lie against it.
+    return add(mul(lerp(tint(0x120f0e),tint(0x4a433e),k*k),1-.45*abs(2*v-1)**2),mul([.05,.011,.002],heap(x,z)));
+  },CLOTH,.7,.7);
   const mound=(x,z)=>.873+.07*heap(x,z)+.007*sin(x*71+z*13)*sin(z*67-x*29);
   const warm=(x,z)=>{
     const k=clamp((heap(x,z)-.42)*1.9)*(.35+.65*smooth(-.6,.75,sin(x*47+z*21)+.7*sin(z*53-x*31)));
@@ -1975,7 +1980,7 @@ function loftGallery(){
 }
 
 // A small run of transfer-printed tiles on the chimney breast. Each
-// rosette is made from four glazed petals, with a brass pin at the join.
+// rosette is eight cream petals in a ring, with a brass pin at the join.
 // The worn, darker ones sit beside the smoke-blackened firebox.
 function hearthFittings(){
   const center=-3.565,glaze=tint(0x265053),ivory=tint(0xdcb97e);
