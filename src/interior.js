@@ -122,6 +122,32 @@ function roomBoss(c,u,v,n,col,m=BRASS,k=8,rings=2){
     if(j<rings-1){put(j,a);put(j+1,b);put(j+1,a)}
   }
 }
+// One leaf laid on a face, curling to one side as it goes, with a raised midrib. side is a
+// unit vector on the face and out stands from it.
+function roomLeaf(base,tip,side,half,bend,out,rise,col,m=BRASS,n=6){
+  const l=hypot(...sub(tip,base)),mid=t=>add(at(lerp(base,tip,t),side,bend*sin(PI*t*.86)),mul(out,rise*sin(PI*t)));
+  const rim=(t,d)=>at(at(lerp(base,tip,t),side,bend*sin(PI*t*.86)),side,d*half*sin(PI*t**.72)**.85);
+  const tri=(a,b,c,k)=>{
+    let q=cross(sub(b,a),sub(c,a));
+    if(hypot(...q)<1e-9)return;
+    if(dot(q,out)<0){[b,c]=[c,b];q=mul(q,-1)}
+    q=norm(q);
+    for(const v of [a,b,c])V(v,q,dot(sub(v,base),side)*.4,dot(sub(v,base),sub(tip,base))/l*.4,mul(col,k),m);
+  };
+  for(let i=0;i<n;i++)for(const d of [-1,1]){
+    const [a,b]=[i/n,(i+1)/n];
+    if(i)tri(mid(a),rim(a,d),rim(b,d),d<0?.78:1);
+    if(i<n-1||n===1)tri(mid(a),rim(b,d),mid(b),d<0?.78:1);else tri(mid(a),rim(a,d),mid(1),d<0?.78:1);
+  }
+}
+// A round dish hung flat against a wall, its bottom toward the room. profile is [radius,
+// height off the wall] from the rim inward.
+function roomDish(c,profile,k,col,m=BRASS){
+  const row=v=>{const j=clamp(floor(v),0,profile.length-2),t=v-j;return [0,1].map(i=>mix(profile[j][i],profile[j+1][i],t))};
+  roomSheet((u,v)=>{const [r,h]=row(v);return [c[0]+r*cos(u*TAU),c[1]+r*sin(u*TAU),c[2]+h]},
+    roomSteps(k),profile.map((_,i)=>i),u=>[cos(u*TAU)*.4,sin(u*TAU)*.4,1],
+    (u,v)=>mul(col,.8+.2*sin(u*TAU*2+v)*sin(v*1.7)),m,.02,.012);
+}
 const roomSteps=(n,a=0,b=1)=>Array.from({length:n+1},(_,i)=>mix(a,b,i/n));
 function interior(){
   batch=solid;
@@ -225,11 +251,11 @@ function parlourChandelier(){
   for(const d of [-1,1]){
     tube(at(p(.667),Z,.062*d),at(p(.667),Z,.076*d),.018,.011,bronze,BRASS,7,true);
   }
-  lathe(stem,[[0,-.052],[.063,-.02],[.076,.021],[.059,.048],[.083,.094],
-    [.044,.114],[.018,.193],[.042,.234],[.018,.263],[.011,.495],
-    [.048,.56],[.049,.588],[0,.588]],9,bronze,BRASS);
+  roomLathe(stem,[[0,-.052],[.034,-.044],[.063,-.02],[.077,.018],[.062,.044,1],[.064,.053],[.083,.076],[.083,.09,1],
+    [.05,.108],[.02,.14],[.018,.17],[.042,.232],[.0175,.264,1],[.011,.29],[.011,.495],
+    [.048,.56],[.049,.588]],14,bronze);
   const jewel=(foot,scale)=>{
-    lathe(foot,[[0,-scale],[scale*.27,-scale*.279],[.184*scale,-.091*scale],[0,0]],6,glass,GARNET);
+    lathe(foot,[[0,-scale],[scale*.27,-scale*.279],[.184*scale,-.091*scale],[0,0]],8,glass,GARNET);
   };
   jewel(p(-.029),.12);
   for(let i=0;i<5;i++){
@@ -238,25 +264,30 @@ function parlourChandelier(){
     const cup=arm(.34,.158);
     const scroll=[arm(.064,.023),arm(.13,.092),arm(.226,.104),arm(.314,.06),
       arm(.36,.069),arm(.367,.117),arm(.341,.154)];
-    wire(scroll,.013,bronze,BRASS,5);
-    wire([arm(.031,.237),arm(.119,.121),arm(.202,.101)],.009,steel,IRON,5);
+    // One long S from the boss to the cup, thinning as it goes, with a leaf-spring over it.
+    const bend=(line,n)=>Array.from({length:n+1},(_,j)=>{
+      const f=j/n*(line.length-1),k=min(line.length-2,floor(f)),t=f-k;
+      const [a,b,c,d]=[max(0,k-1),k,k+1,min(line.length-1,k+2)].map(m=>line[m]);
+      return a.map((_,m)=>.5*(2*b[m]+(c[m]-a[m])*t+(2*a[m]-5*b[m]+4*c[m]-d[m])*t*t+(3*b[m]-a[m]-3*c[m]+d[m])*t*t*t));
+    });
+    roomPipe(bend(scroll,12),t=>.0155-.0055*t,bronze,BRASS,6);
+    roomPipe(bend([arm(.031,.237),arm(.119,.133),arm(.202,.111)],4),.0075,steel,IRON,4);
     // A festoon of small brass beads between the arms. One of the
     // pendants has gone missing, leaving only the hook on its chain.
     const next=at(p(.104),dir(a+TAU/5),.226),start=scroll[2];
     const q=t=>at(lerp(start,next,t),Y,-.083*sin(t*PI));
     for(let j=0;j<8;j++){
-      tube(q(j/8),q((j+1)/8),.005,.005,agedGold,BRASS,4);
       if(j===2||j===6)lathe(q(j/8),[[0,-.019],[.014,0],[0,.019]],6,agedGold,BRASS);
     }
+    roomPipe(Array.from({length:9},(_,j)=>q(j/8)),.0042,agedGold,BRASS,4);
     const hook=q(.5);
     tube(hook,at(hook,Y,-.026),.009,.007,bronze,BRASS,5);
     if(i!==3)jewel(at(hook,Y,-.022),.084);
-    lathe(cup,[[0,-.039],[.025,-.039],[.071,-.008],[.075,.008],[.044,.004],
-      [.038,.049],[.041,.058],[.034,.057]],8,bronze,BRASS);
+    roomLathe(cup,[[0,-.045],[.018,-.04],[.05,-.024],[.071,-.008],[.0765,.006,1],[.046,.003,1],[.036,.014],[.042,.057,1],[.034,.057]],12,bronze);
     // A curled lip with its wick just off centre and old wax
     // running over the holder.
     const height=rnd(.117,.241),top=at(cup,Y,height);
-    tube(at(cup,Y,.047),top,.035,.029,wax,CLOTH,9,true);
+    tube(at(cup,Y,.047),top,.035,.029,wax,CLOTH,12,true);
     tube(top,add(top,[.005,.021,-.002]),.004,.002,ink,CLOTH,4);
     for(let k=0;k<3;k++){
       const edge=dir(a+k*2.083);
@@ -402,6 +433,15 @@ function loft(frame){
   for(const x of [-2.55,-2.05])beam(lean(x,.8),lean(x,4.5),.07,.05,mul(oak,.55));
   for(let y=1.1;y<4.4;y+=.3)beam(lean(-2.55,y),lean(-2.05,y),.04,.04,mul(oak,rnd(.45,.7)));
   aside(8431,()=>loftFittings(lean));
+  aside(8433,()=>{
+    // The rungs are tenoned right through the stiles and wedged.
+    for(let y=1.1;y<4.4;y+=.3)for(const [x,d] of [[-2.55,-1],[-2.05,1]]){
+      const a=lean(x+d*.022,y),b=lean(x+d*.041,y);
+      beam(a,b,.03,.03,mul(oak,rnd(.6,.85)));
+      beam(at(a,X,.004*d),at(b,X,.0025*d),.034,.006,tar);
+    }
+  });
+  aside(8434,spinningWheel);
   box(2.2,3.835,-.9,.6,.37,.55,mul(oak,.5));
   box(2.75,3.825,-1.5,.45,.35,.4,mul(oak,.42));
   skip(2); // The old top block now gives way to a curved trunk lid.
@@ -446,6 +486,29 @@ function loft(frame){
     tube(add(l,[0,y,0]),add(l,[0,y+h,0]),r,r*.8,steel,IRON,10,true);
   for(let i=0;i<4;i++){const d=dir(i*TAU/4+.4);tube(at(add(l,[0,-.17,0]),d,.06),at(add(l,[0,.07,0]),d,.06),.006,.006,steel,IRON,4)}
   lump(l,[.045,.075,.045],[5.5,2.3,.6],GLOW,9,6,0);
+}
+// A spinning wheel left by the attic window, clear of the middle of the loft. From the room
+// below, only the rim and spokes show over the edge.
+function spinningWheel(){
+  const wood=tint(0x6b4730),pale=tint(0x8f6a45),c=[.605,4.405,-.86],r=.262,z=c[2];
+  roomPipe(Array.from({length:29},(_,i)=>[c[0]+r*cos(i/28*TAU),c[1]+r*sin(i/28*TAU),z]),.0165,wood,WOOD,6);
+  for(let i=0;i<10;i++){
+    const d=[cos(i/10*TAU+.2),sin(i/10*TAU+.2),0];
+    roomPipe([.03,.075,.14,r-.008].map(h=>at(c,d,h)),t=>[.006,.0105,.0095,.005][Math.round(t*3)],pale,WOOD,4);
+  }
+  tube(at(c,Z,-.03),at(c,Z,.03),.036,.036,wood,WOOD,12,true);
+  tube(at(c,Z,-.085),at(c,Z,.085),.009,.009,steel,IRON,6,true);
+  // The bench slopes down to the treadle end on three splayed legs.
+  const bench=x=>4.045-.13*(x-.45),post=(x,zz,y0,y1,q=.017)=>roomPipe([0,.25,.5,.75,1].map(t=>[x,mix(y0,y1,t),zz]),t=>q*[1,.7,1.15,.7,.9][Math.round(t*4)],wood,WOOD,6,true);
+  beam([.33,bench(.33),z],[1.26,bench(1.26),z],.034,.15,wood);
+  for(const d of [-1,1])post(c[0],z+d*.066,bench(c[0])+.01,c[1]+.035);
+  for(const [x,d] of [[.4,0],[1.16,-1],[1.16,1]])roomPipe([[x,bench(x)-.01,z+d*.05],[x+(x<1?-.02:.03),3.85,z+d*.085],[x+(x<1?-.05:.07),3.651,z+d*.13]],t=>.019-.006*t,wood,WOOD,6,true);
+  // The flyer, with a little grey wool still on the bobbin and its drive band hanging slack.
+  const f=[1.13,4.17,z];
+  for(const d of [-1,1])post(f[0],z+d*.072,bench(f[0])+.01,f[1]+.05,.013);
+  tube(at(f,Z,-.11),at(f,Z,.09),.005,.005,steel,IRON,5,true);
+  roomPipe([-.045,-.04,-.02,.01,.035,.042].map(d=>at(f,Z,d)),t=>[.026,.021,.031,.034,.024,.026][Math.round(t*5)],tint(0x84796a),CLOTH,9,true);
+  for(const d of [-1,1])roomPipe([.1,.35,.6,.85].map(t=>add(lerp([c[0]+.1,c[1]+d*(r+.012),z],[f[0],f[1]+d*.026,z],t),[0,-.03*sin(PI*t)*(d>0?1:.4),0])),.0024,tint(0x9d8a68),CLOTH,3);
 }
 function loftFittings(lean){
   const bronze=tint(0x90603c),wood=mul(oak,.59);
@@ -517,48 +580,39 @@ function loftFittings(lean){
   }
   tube(at(neck,Y,-.018),at(neck,Y,.014),.021,.019,agedGold,BRASS,8);
 }
-// Wine velvet pinched at the peg. The lined hem and two narrow bands
-// of braid follow the folds instead of projecting through the fabric.
+// A travelling cloak of wine velvet, gathered over the peg with a short cape at the shoulders.
+// The folds run all the way round it and open toward the hem. Its back lies against the post.
 function hangingVelvet(){
-  const p=(u,t)=>{
-    const x=2*u-1,w=.012+.121*smooth(0,.16,t)+.043*t;
-    const pleat=cos(TAU*(4.25*u+.18*t));
-    const z=-2.115+.018*x*x+t*.024-(.013+.021*t)*pleat;
-    return [-1.7+x*w,2.566-t*(1.286+.093*x+.036*sin(TAU*u*2)),z];
+  const braid=tint(0xb7894d),velvet=tint(0x64172a),peak=2.569;
+  const drape=(folds,long,wide,deep,lift,turn)=>{
+    const ridge=(a,t)=>{
+      const b=folds*a+turn+.75*sin(2*a+turn*2)+t*.55*sin(a*3+1),c=.5+.5*cos(b);
+      return mix(c,sqrt(c+.02),.55);
+    };
+    const p=(u,t)=>{
+      const a=u*TAU,open=smooth(0,.17,t),r=mix(.013,1,open)*(.79+.21*t)*(1-(.07+deep*t)*(1-ridge(a,t))*open);
+      const x=wide*r*sin(a),z=-2.093-(.068+lift)*r*cos(a);
+      // Soft where it meets the post, so the folds behind are pressed flat.
+      return [-1.7+x,peak+lift*.35-t*(long+.022*sin(a*2+turn)-.02*ridge(a,t)*t),z>-2.05?-2.05+.023*(1-exp(-(z+2.05)/.023)):z];
+    };
+    return {p,shade:(u,t)=>.42+.62*ridge(u*TAU,t)*(.4+.6*smooth(0,.2,t))};
   };
-  const edge=tint(0xb7894d),velvet=tint(0x64172a);
-  const rows=[0,.044,.102,.178,.3,.55,.83,.931,.938,.957,.969,1];
-  for(let i=1;i<=32;i++)for(let j=1;j<rows.length;j++){
-    const a=(i-1)/32,b=i/32,s=rows[j-1],t=rows[j];
-    const A=p(a,s),B=p(b,s),C=p(b,t),D=p(a,t);
-    const gold=j===8||j===10,n=norm(cross(sub(B,A),sub(D,A)));
-    face(A,B,C,D,n,gold?edge:mul(velvet,.79+.21*cos(a*TAU*4.25)),CLOTH,.012,(t-s)*1.3,a*.35,s*1.3);
-  }
-  // A second gathered fall over the hook gives the side view depth.
-  // The gold guard folds all the way round the shorter, inner hem.
-  const lining=(u,t)=>{
-    const q=p(u,t);
-    q[1]+=.255*t;
-    q[2]=min(-2.03,q[2]+(.048+.017*sin(PI*u*6))*smooth(0,.12,t)+.004);
-    return q;
-  };
-  for(let i=1;i<=16;i++)for(let j=1;j<rows.length;j++){
-    const a=(i-1)/16,b=i/16,s=rows[j-1],t=rows[j];
-    const A=lining(a,s),B=lining(b,s),C=lining(b,t),D=lining(a,t);
-    const n=norm(cross(sub(D,A),sub(B,A)));
-    face(A,B,C,D,n,j===10?edge:mul(velvet,.62),CLOTH,.021,t-s,a*.35,s);
-  }
+  const skirt=drape(9,1.3,.176,.3,0,.4),cape=drape(7,.44,.165,.15,.011,2.1);
+  const out=u=>[sin(u*TAU),.05,-cos(u*TAU)];
+  const hang=(g,rows,around,gold)=>roomSheet(g.p,roomSteps(around),rows,out,
+    (u,t,i,j)=>gold.includes(j)?mul(braid,.55+.5*g.shade(u,t)):mul(velvet,g.shade(u,t)),CLOTH,1.1,1.3);
+  hang(skirt,[.2,.4,.62,.84,.933,.941,.958,.966,1],54,[5,7]);
+  hang(cape,[0,.03,.075,.14,.25,.5,.8,.93,.97,1],42,[8]);
   // A loop of the fabric slips back over the top of the peg.
   for(let i=0;i<8;i++){
     const pt=(d,j)=>[-1.7+.011*d,2.563+.018*sin(PI*j/8),-2.126+.026*cos(PI*j/8)];
     face(pt(-1,i),pt(1,i),pt(1,i+1),pt(-1,i+1),[0,sin(PI*(i+.5)/8),cos(PI*(i+.5)/8)],velvet,CLOTH);
   }
-  const clasp=[-1.7,2.424,-2.149];
-  tube(at(clasp,Z,.045),clasp,.032,.028,agedGold,BRASS,9,true);
-  lump(clasp,[.018,.024,.013],claret,GARNET,8,5,0);
+  // The cape closes with a chain between two brass bosses.
+  const boss=u=>add(cape.p(u,.2),[0,0,-.003]),l=boss(-.035),r=boss(.04);
+  for(const q of [l,r])roomBoss(q,[.0095,0,0],[0,.0095,0],[0,0,-.007],agedGold,BRASS,9,2);
+  roomPipe(Array.from({length:9},(_,i)=>add(lerp(l,r,i/8),[0,-.017*sin(PI*i/8),-.005])),.0024,mul(agedGold,.7),BRASS,4);
 }
-// The stone breast rises from the floor, round an open firebox facing the room, up through
-// the roof to meet the chimney outside at x = 2.595, z = -3.568.
 // The fire. Its light sits in the middle of the firebox at hearthPos and shines out only
 // through the opening, so everything in here stops short of the faces that bound it.
 function fireplace(cz){
@@ -704,6 +758,107 @@ function fireBed(p){
     lump(at0,[q*rnd(.8,1.3),q*rnd(.6,.9),q*rnd(.8,1.3)],live?[1.5,.3,.035]:mul(tint(0x2a211c),rnd(.5,1.5)),live?GLOW:EMBER,5,3,.24);
   }
 }
+// The stone breast rises from the floor, round an open firebox facing the room, up through
+// the roof to meet the chimney outside at x = 2.595, z = -3.568.
+// What hangs and stands on either side of the chimney: a rail of copper over the woodbox, and
+// in the back corner a basket of kindling with a birch broom. Both keep inside the strip the
+// hearth already closes to walking.
+function hearthSides(){
+  const copper=tint(0x9c5a35),iron=tint(0x352d28),wall=-2.938,y=1.985,rz=wall+.036;
+  roomPipe([[2.4,y,wall-.012],[2.402,y,rz-.012],[2.414,y,rz],[3.05,y,rz],[3.062,y,rz-.012],[3.064,y,wall-.012]],.0075,iron,IRON,6);
+  for(const x of [2.402,3.062])roomBoss([x,y,wall],[.021,0,0],[0,.028,0],[0,0,.008],iron,IRON,8,1);
+  const hung=(x,len,w,col)=>{
+    // An S hook over the rail, then the strap handle with its eye.
+    roomPipe([[-.004,.006],[.006,.0135],[.0125,.004],[.0045,-.036],[.012,-.044],[.02,-.034]].map(([z,h])=>[x,y+h,rz+z]),.0032,iron,IRON,4);
+    const top=[x,y-.04,rz+.004],end=[x+.004,y-.04-len,rz-.004];
+    beam(at(top,Y,.012),end,w,.005,col,BRASS,Z,PI/2);
+    return end;
+  };
+  let e=hung(2.545,.17,.02,iron);
+  roomDish([e[0],e[1]-.115,wall+.004],[[.13,.0],[.1315,.008],[.125,.0135],[.117,.03],[.104,.05],[.075,.058],[.001,.0605]],24,copper);
+  for(const d of [-1,1])tube([e[0]+d*.0001,e[1]+.02+d*.012,wall+.038],[e[0],e[1]+.02+d*.012,wall+.044],.005,.003,copper,BRASS,6,true);
+  e=hung(2.762,.25,.012,copper);
+  roomDish([e[0],e[1]-.034,wall+.012],[[.044,.0],[.043,.01],[.034,.029],[.018,.04],[.001,.0435]],12,copper);
+  e=hung(2.945,.13,.017,iron);
+  roomDish([e[0],e[1]-.082,wall+.004],[[.093,.0],[.094,.008],[.088,.0125],[.082,.026],[.068,.041],[.001,.0465]],20,mul(copper,.72));
+  // The basket: rods woven round upright stakes, so the light catches every other crossing.
+  const c=[2.76,.806,-4.325],reed=tint(0x7a5a3a),K=26;
+  const side=(u,v)=>{
+    const a=u*TAU,f=.86+.2*v-.05*v*v,b=1+.022*cos(a*13+PI*floor(v*7+.5));
+    return [c[0]+.185*f*b*cos(a),c[1]+.225*v,c[2]+.094*f*b*sin(a)];
+  };
+  const about=u=>[cos(u*TAU),0,sin(u*TAU)*2];
+  roomSheet(side,roomSteps(K),roomSteps(7),about,(u,v,i,j)=>mul(reed,((i+j)%2?1:.55)*(.6+.4*v)),BARK,.9,.3);
+  roomSheet((u,v)=>{const a=u*TAU,k=mix(.92,.8,v);return [c[0]+.185*k*cos(a),c[1]+.22-.07*v,c[2]+.094*k*sin(a)]},roomSteps(16),[0,1],u=>[-cos(u*TAU),0,-sin(u*TAU)*2],mul(reed,.25),BARK,.9,.1);
+  face([c[0]-.15,c[1]+.15,c[2]-.077],[c[0]+.15,c[1]+.15,c[2]-.077],[c[0]+.15,c[1]+.15,c[2]+.077],[c[0]-.15,c[1]+.15,c[2]+.077],Y,mul(reed,.14),BARK);
+  roomPipe(Array.from({length:19},(_,i)=>{const a=i/18*TAU;return [c[0]+.187*cos(a),c[1]+.228,c[2]+.095*sin(a)]}),.0095,mul(reed,.95),BARK,4);
+  for(let i=0;i<9;i++){
+    const x=c[0]+rnd(-.11,.11),z=c[2]+rnd(-.05,.05),r=rnd(.008,.015),h=rnd(.3,.44);
+    const lean=[rnd(-.09,.09),h-.15,rnd(-.05,.03)];
+    tube([x,c[1]+.14,z],add([x,c[1]+.14,z],lean),r,r*.9,mul(tint(0x584636),rnd(.7,1.2)),i%3?BARK:WOOD,6,true);
+  }
+  // Birch twigs bound to an ash pole, stood on its handle against the stones.
+  const foot=[3.02,.806,-4.42],head=[3.052,2.0,-4.236],pt=t=>lerp(foot,head,t),pole=tint(0x7d6248);
+  roomPipe([0,.3,.6,.76].map(pt),.0125,pole,WOOD,7,true);
+  roomPipe([.7,.73,.79,.88,.97,1.03].map(pt),t=>[.019,.026,.036,.045,.05,.043][Math.round(t*5)],tint(0x4c392a),BARK,11,true);
+  for(const t of [.725,.755])tube(pt(t-.004),pt(t+.004),.0285+(t-.725)*.2,.0285+(t-.725)*.2,tint(0x9b7850),CLOTH,10,true);
+  for(let i=0;i<14;i++){
+    const a=i/14*TAU,d=[cos(a),0,sin(a)];
+    if(d[2]>.75)continue; // The stones are on that side.
+    roomPipe([at(pt(.86),d,.04),at(pt(.97),d,.049),at(pt(rnd(1.05,1.1)),d,rnd(.04,.06))],t=>.005-.003*t,mul(tint(0x5d4634),rnd(.6,1.3)),BARK,3);
+  }
+}
+// Bits that fall on a floor beside a fire: bark and splinters by the woodbox, cinders and
+// small burns in the boards in front of the fender. Everything lies flat enough to step on.
+function hearthLitter(){
+  const bark=tint(0x4d3b2e),pale=tint(0x93714e);
+  for(let i=0;i<34;i++){
+    const near=i<20,x=near?rnd(2.3,3.1):rnd(1.4,2.35),z=near?rnd(-2.32,-2.0)-(rnd()<.3?.02:0):rnd(-2.84,-2.45);
+    const a=rnd(0,TAU),l=rnd(.012,.034),w=rnd(.004,.012),h=rnd(.003,.009),y=.8062;
+    const d=dir(a),n=dir(a+PI/2),o=[x,y,z],col=mul(i%3?bark:pale,rnd(.6,1.3)),m=i%3?BARK:WOOD;
+    // A curl: two strips meeting along a ridge.
+    for(const k of [-1,1]){
+      const p=[at(at(o,d,-l),Y,h),at(at(o,d,l*.8),Y,h*.7),at(at(o,d,l),n,k*w),at(at(o,d,-l*.9),n,k*w*.8)];
+      const q=norm(cross(sub(p[1],p[0]),sub(p[3],p[0])));
+      face(...p,q[1]<0?mul(q,-1):q,col,m,l*2,w,rnd(0,5),rnd(0,5));
+    }
+  }
+  for(let i=0;i<9;i++){
+    const o=[rnd(1.42,1.7),.8058,rnd(-4.0,-3.1)],r=rnd(.009,.024),f=rnd(0,6),ring=k=>[o[0]+r*1.5*cos(k),o[1],o[2]+r*(1+.25*sin(3*k+f))*sin(k)];
+    for(let k=0;k<9;k++)for(const [q,hue] of [[o,.09],[ring((k+1)/9*TAU),.34],[ring(k/9*TAU),.34]])V(q,Y,q[0],q[2],mul(oak,hue),WOOD);
+  }
+  for(let i=0;i<12;i++)lump([rnd(1.5,1.74),.8085,rnd(-4.05,-3.05)],[rnd(.003,.008),.004,rnd(.003,.007)],tint(0x1d1815),ROCK,5,3,.2);
+}
+// A pair of old boots left by the wall beside the door, one shaft gone soft.
+function wallBoots(){
+  const hide=tint(0x3b2a20),sole=tint(0x17110d);
+  const boot=(o,turn,flop)=>{
+    const f=dir(turn),s=dir(turn+PI/2),at3=(a,b,h)=>add(o,add(add(mul(f,a),mul(s,b)),[0,h,0]));
+    // Stations from the toe back to the heel, up the shaft and down inside its mouth:
+    // [forward, height, tilt of the ring, half width, half thickness].
+    const rows=[[.137,.034,0,.006,.005],[.132,.037,0,.029,.02],[.112,.04,.06,.04,.026],[.07,.045,.16,.043,.032],[.025,.06,.5,.038,.043],[-.012,.088,1.05,.036,.052],
+      [-.03,.13,1.45,.036,.046],[-.034,.19,1.57,.042,.048],[-.034,.262,1.62,.046,.052],[-.034,.264,1.62,.041,.046],[-.034,.2,1.57,.034,.038]];
+    const row=v=>{const j=clamp(floor(v),0,rows.length-2),t=v-j;return rows[0].map((_,i)=>mix(rows[j][i],rows[j+1][i],t))};
+    const p=(u,v)=>{
+      const [a,h,q,w,k]=row(v),c=u*TAU,up=smooth(5.5,9,v),fold=1+.05*sin(h*95+c)*smooth(4,6,v);
+      const x=a-k*sin(q)*sin(c)*fold,y=max(.0135,h+k*cos(q)*sin(c)*fold);
+      return at3(x-flop*.05*up*up,w*cos(c)*fold+flop*.085*up*up,y-abs(flop)*.05*up*up);
+    };
+    const spine=v=>{const [a,h]=row(v);return at3(a,0,max(.02,h))};
+    roomSheet(p,roomSteps(12),rows.map((_,i)=>i),(u,v)=>{const g=sub(p(u,v),spine(min(v,9)));return v>8.99?mul(g,-1):v<.5?f:g},
+      (u,v)=>mul(hide,v>9.5?.12:v>8.9?.9:v<2.5?1.35:1),CLOTH,.6,.12);
+    const rim=[[.139,0],[.125,.03],[.095,.043],[.04,.039],[-.02,.03],[-.07,.033],[-.086,.018]];
+    const line=[...rim,...rim.slice(1).reverse().map(([a,b])=>[a,-b])];
+    for(let i=0;i<line.length;i++){
+      const a=line[i],b=line[(i+1)%line.length],[A,B,C,D]=[at3(...a,.002),at3(...b,.002),at3(...b,.0165),at3(...a,.0165)];
+      const n=norm(cross(sub(B,A),Y)),c=at3(.03,0,.0165);
+      face(A,B,C,D,dot(n,sub(A,c))<0?mul(n,-1):n,sole,CLOTH,.04,.014);
+      const t=cross(sub(D,c),sub(C,c))[1]>0?[c,D,C]:[c,C,D];
+      for(const v of t)V(v,Y,v[0],v[2],sole,CLOTH);
+    }
+  };
+  boot([1.075,.804,-.475],-1.75,0);boot([1.215,.804,-.468],-1.3,1);
+}
 function hearth(soot,stone){
   const cz=-3.565,face=2.25;
   box(2.765,1.21,-4.05,1.03,.82,.2,soot,ROCK);
@@ -746,6 +901,7 @@ function hearth(soot,stone){
   roomTimber(2.12,1.86,cz,.3,.08,1.38,mul(oak,.6));
   skip(276); // the plain logs, coals, crane and kettle that stood here
   aside(10330,()=>fireplace(cz));
+  aside(10334,hearthSides);aside(10335,hearthLitter);aside(10336,wallBoots);
   aside(10331,()=>{
     // The crane pivots in a pair of pintles driven into the left cheek.
     aside(5533,()=>{
@@ -901,15 +1057,9 @@ function valance(start,u,n,span,col,outer){
     const drop=.049+.139*sin(3*PI*t)**2;
     return at(at(at(start,u,span*t),Y,-drop*f),n,f*(.066+.019*cos(TAU*8*t)));
   };
-  for(let i=0;i<count;i++){
-    const a=i/count,b=(i+1)/count;
-    for(const [top,bottom,paint] of [[0,.86,col],[.86,1,tint(0xad7b43)]]){
-      const A=p(a,top),B=p(b,top),C=p(b,bottom),D=p(a,bottom);
-      const normal=norm(cross(sub(C,A),sub(D,B)));
-      face(A,B,C,D,dot(normal,n)>0?normal:mul(normal,-1),paint,CURTAIN,
-        span/count,.115*(bottom-top),(a-1)*span-.01,.115*top);
-    }
-  }
+  const off=1+.01/span,q=(t,f)=>p(t+off,f);
+  roomSheet(q,roomSteps(count,-off,-.01/span),[0,.45,.86],n,col,CURTAIN,span,.115);
+  roomSheet(q,roomSteps(count,-off,-.01/span),[.86,1],n,tint(0xad7b43),CURTAIN,span,.115);
   for(const d of [-1,1]){
     const q=at(start,u,(d<0?0:span)+d*.042);
     lump(q,[.028,.03,.028],agedGold,BRASS,7,4,0);
@@ -956,14 +1106,10 @@ function stoolSeat(){
     const a=TAU*i/20,[r,h]=profile[j],flat=v=>Math.sign(v)*sqrt(abs(v));
     return add(center,[.186*flat(cos(a))*r,h,.137*flat(sin(a))*r]);
   };
-  for(let i=0;i<20;i++){
-    for(let j=1;j<profile.length;j++){
-      const a=point(i,j-1),b=point(i+1,j-1),c=point(i+1,j),d=point(i,j);
-      const n=norm(cross(sub(b,a),sub(d,a)));
-      face(a,b,c,d,n,velvet,CLOTH,.055,.035,.055*i,.035*j);
-    }
-    tube(point(i,4),point(i+1,4),.004,.004,trim,BRASS,4);
-  }
+  const at2=(u,v)=>{const j=clamp(floor(v),0,4),i=u*20;return lerp(point(i,j),point(i,j+1),v-j)};
+  roomSheet(at2,roomSteps(28),[0,1,2,3,4,5],u=>[cos(u*TAU),1,sin(u*TAU)],
+    (u,v)=>mul(velvet,v<1.5?1.15:1),CLOTH,1.1,.035);
+  roomPipe(Array.from({length:29},(_,i)=>at2(i/28,4)),.0042,trim,BRASS,4);
   lump(at(center,Y,.029),[.019,.009,.019],trim,BRASS,8,4,0);
   for(const d of [-1,1]){
     const p=add(stoolAt,[.158*d,.193,0]),q=add(stoolAt,[0,.165,.108*d]);
@@ -1089,12 +1235,11 @@ function furnish(soot){
   aside(12269,()=>{
     for(const d of [-1,1]){
       const x=-.4+d*1.35;
-      for(let i=0;i<56;i++){
-        if(rnd()<.09)continue;
-        const z=-3.934+i*.0285,h=rnd(.029,.076),k=rnd(-.015,.015);
-        const outer=[x+d*h,.805,z+k];
-        face([x,.805,z-.008],at(outer,Z,-.003),at(outer,Z,.003),[x,.805,z+.008],Y,
-          mul(tint(0xbb8647),rnd(.36,.9)),CLOTH);
+      // Warp ends left loose past the last row of weaving, combed one way by passing feet.
+      for(let i=0;i<108;i++){
+        const z=-3.943+i*.01475,h=rnd(.034,.062)*(sin(i*.31)>.93?.4:1),k=.012*sin(i*.17+d)+rnd(-.007,.007);
+        const col=mul(tint(0xbb8647),rnd(.36,.8)),a=[x,.8052,z],b=[x+d*h,.8045+.004*(i%3),z+k];
+        face(at(a,Z,-.0042),at(b,Z,-.0032),at(b,Z,.0032),at(a,Z,.0042),Y,col,CLOTH);
       }
     }
   });
@@ -1145,14 +1290,14 @@ function furnish(soot){
   const tz=-2.15;
   roomTimber(-3.16,2.05,tz,.025,.62,.26,mul(oak,.55));
   box(-3.09,2.0,tz,.12,.3,.2,bakelite,IRON);
-  for(const d of [-1,1])lump([-3.06,2.2,tz+d*.055],[.035,.04,.035],dull,BRASS,10,5,0);
+  aside(5178,()=>{for(const d of [-1,1])lump([-3.06,2.2,tz+d*.055],[.035,.04,.035],dull,BRASS,14,7,0)});skip(82);
   tube([-3.03,2.05,tz],[-2.97,2.08,tz],.022,.034,bakelite,IRON,9,true);
   skip(2); // The plain receiver is now turned in the fitting pass below.
   wire([[-3.13,2.1,tz+.1],[-3.06,2.1,tz+.135]],.005,steel);
   tube([-3.09,1.98,tz-.1],[-3.09,1.98,tz-.15],.008,.008,steel,IRON,5);
   const coil=[],top=[-3.07,1.84,tz+.03],end=[-3.0,.96,tz+.07];
-  for(let i=0;i<=264;i++){
-    const t=i/264,a=i/6*TAU,p=lerp(top,end,t);
+  for(let i=0;i<=220;i++){
+    const t=i/220,a=i/5*TAU,p=lerp(top,end,t);
     p[0]+=.06*sin(t*PI);
     coil.push([p[0]+.012*cos(a),p[1],p[2]+.012*sin(a)]);
   }
@@ -1160,8 +1305,8 @@ function furnish(soot){
   aside(73028,()=>{
     // Receiver cradle and the missing strain relief over the cut cord.
     tube([-3.07,1.81,tz+.03],[-3.07,1.861,tz+.03],.016,.021,brass,BRASS,8);
-    lathe([-3.06,1.881,tz+.125],[[0,0],[.043,0],[.042,.011],[.021,.048],[.021,.183],
-      [.029,.203],[.027,.219],[.012,.227],[0,.227]],10,bakelite);
+    roomLathe([-3.06,1.881,tz+.125],[[0,0],[.038,.001],[.0435,.006],[.0425,.014],[.029,.034],[.0215,.056],[.019,.12],[.0215,.182],
+      [.0285,.203],[.027,.217],[.0125,.2265],[0,.2275]],14,bakelite,IRON);
     for(const y of [1.892,2.075])tube([-3.06,y,tz+.125],[-3.06,y+.008,tz+.125],
       y<2?.043:.031,y<2?.038:.031,brass,BRASS,10);
     for(const d of [-1,1]){
@@ -1173,9 +1318,14 @@ function furnish(soot){
     lump([-3.065,2.206,tz],[.014,.014,.014],brass,BRASS,7,4,0);
     // Flared speaking trumpet with a shadowed throat and a brass lip.
     const point=t=>[-2.97+t,2.08+.5*t,tz];
-    tube(point(-.002),point(.023),.033,.049,bakelite,IRON,12);
-    tube(point(.023),point(.028),.05,.046,brass,BRASS,12);
-    tube(point(.028),point(.001),.046,.022,tint(0x0b0908),IRON,12);
+    const bell=(list,col,m)=>roomPipe(list.map(([t])=>point(t)),t=>list[Math.round(t*(list.length-1))][1],col,m,18);
+    bell([[-.004,.031],[.006,.0335],[.015,.0395],[.0225,.049]],bakelite,IRON);
+    bell([[.0225,.05],[.0265,.0518],[.0295,.049]],brass,BRASS);
+    const throat=[[.0295,.049],[.027,.0455],[.017,.035],[.004,.021],[.003,.001]];
+    roomSheet((u,v)=>{
+      const j=clamp(floor(v),0,3),[t,r]=[0,1].map(i=>mix(throat[j][i],throat[j+1][i],v-j));
+      return add(point(t),add(mul(Z,r*cos(u*TAU)),mul([-.447,.894,0],r*sin(u*TAU))));
+    },roomSteps(18),[0,1,2,3,4],[.894,.447,0],(u,v,i,j)=>j===1?brass:tint(0x0b0908),(i,j)=>j===1?BRASS:IRON,.1,.03);
   });
   const copper=tint(0xa8643a),fray=coil[coil.length-1];
   aside(23071,()=>{
@@ -1609,13 +1759,17 @@ function parlourPanels(){
           face(line(i,.043),line(i+1,.043),line(i+1,.07),line(i,.07),
             normal,edge,BRASS,w*.066,.023);
         }
-        const base=p(mid+d*.041,hi-.352,.0034);
-        const tip=p(mid+d*w*.298,hi-.445,.0034);
-        carvedLeaf(base,tip,add(mul(right,.021*d),mul(Y,.038)),.001,normal,
-          mul(edge,.82));
+        // A palmette under the arch: tall middle leaf, a pair curling out from its foot and
+        // two smaller ones turned down.
+        const lie=(u0,y0,u1,y1,half,bend,k)=>{
+          const a=p(mid+d*u0,y0,.0034),b=p(mid+d*u1,y1,.0034),t=norm(sub(b,a));
+          roomLeaf(a,b,mul(cross(normal,t),d),half,bend,normal,.0016,mul(edge,k));
+        };
+        lie(.01,hi-.4,w*.205,hi-.268,.023,-.034,.85);
+        lie(.012,hi-.412,w*.15,hi-.452,.015,.018,.7);
       }
-      carvedLeaf(p(mid,hi-.083,.0035),p(mid,hi-.417,.0035),
-        mul(right,.059),.001,normal,edge);
+      roomLeaf(p(mid,hi-.39,.0036),p(mid,hi-.1,.0036),right,.029,0,normal,.0022,edge);
+      strip(mid-.024,mid+.024,hi-.409,hi-.397,.0062,mul(edge,.9),BRASS);
     };
     return {dado,silk};
   };
@@ -1646,6 +1800,16 @@ function parlourPanels(){
       tube(a,[a[0],3.787,a[2]],.008,.008,edge,BRASS,4);
     }
   }
+  // A bead along the top of the baseboards and a shoe where they meet the floor.
+  const skirting=(a,b,n)=>{
+    for(const [y,w,h,k] of [[.945,.013,.014,.5],[.816,.017,.03,.3]]){
+      const q=p=>at(at(p,Y,y),n,.0245+w*.5);
+      beam(q(a),q(b),h,w,mul(oak,k));
+    }
+  };
+  for(const [a,b] of [[-3.15,-.725],[.725,3.15]])skirting([a,0,-.3225],[b,0,-.3225],mul(Z,-1));
+  skirting([-3.2425,0,-.45],[-3.2425,0,-5.44],X);skirting([3.2425,0,-.45],[3.2425,0,-2.37],mul(X,-1));
+  skirting([-1.62,0,-5.5575],[3.15,0,-5.5575],Z);
   // Moldings under the plates pick up the raking light from the lamp.
   for(const [a,b] of [[-3.144,-1.289],[-1.209,1.31],[1.393,2.506],[2.592,3.155]]){
     beam([a,3.894,-5.495],[b,3.894,-5.495],.058,.109,wood);
@@ -1766,9 +1930,12 @@ function loftGallery(){
     // Carved facings on the existing header beam, behind the roosts.
     const end=u(1.698);
     beam(p(end,3.574,-.118),p(0,3.574,-.118),.023,.023,bronze,BRASS);
-    for(let i=0;i<6;i++){
-      carvedLeaf(p(u(.037+.278*i),3.516,-.117),p(u(.258+.278*i),3.516,-.117),
-        [0,.042,0],.014,mul(Z,-1),mul(agedGold,.73));
+    beam(p(end,3.462,-.118),p(0,3.462,-.118),.016,.014,mul(bronze,.6),BRASS);
+    // Bead and reel cut along the beam, most of its gilding long gone.
+    for(let i=0;i<11;i++){
+      const gilt=mul(lerp(walnut,agedGold,rnd(.15,.8)),.85),c=p(u(.077+.1545*i),3.518,-.117);
+      roomBoss(c,[.049,0,0],[0,.0215,0],[0,0,-.017],gilt,BRASS,9,2);
+      for(const d of [-1,1])roomBoss(at(c,X,d*.0625),[.0065,0,0],[0,.0215,0],[0,0,-.012],mul(gilt,.7),BRASS,6,1);
     }
   }
   // A fringed blanket over the right rail. Follow the rounded crown
@@ -1783,20 +1950,19 @@ function loftGallery(){
     const fall=f*(v<0?.289:.527)+f*(.021*sin(3*PI*u)+.025*u);
     return p(x,4.27+wave*(.36+.64*f)-fall,s*(.076+(.061+wave*4)*f));
   };
-  const rows=[-1,-.89,-.32,0,.25,.5,.75,1,1.24,1.62,1.928,2];
-  const length=v=>v<0?.289*(1+v):v<=1?.289+.152*v:.441+.527*(v-1);
-  for(let i=0;i<21;i++){
-    const left=i/21,right=(i+1)/21;
-    for(let j=1;j<rows.length;j++){
-      const low=rows[j-1],high=rows[j];
-      const a=fold(left,low),b=fold(right,low),c=fold(right,high),d=fold(left,high);
-      const hem=i===0||i===20;
-      face(a,b,c,d,norm(cross(sub(b,a),sub(d,a))),hem?bronze:mul(claret,.91),hem?CLOTH:BROCADE,
-        .324/21,(length(high)-length(low))/.968,.338+left*.324,length(low)/.968);
-    }
-    const a=fold(left,2),b=fold(right,2);
-    const q=at(lerp(a,b,.5),Y,-rnd(.036,.07));
-    face(a,b,at(q,X,.006),at(q,X,-.006),mul(Z,-1),mul(agedGold,.81),CLOTH);
+  const rows=[-1,-.89,-.32,0,.5,1,1.24,1.62,1.928,2];
+  const length=v=>v<0?.289*(1+v):v<=1?.289+.152*v:.441+.527*(v-1),wool=mul(claret,.91);
+  // Measured along its own length, so the weave does not stretch over the crown.
+  const lies=v=>{let k=1;while(length(rows[k])<v-1e-6&&k<rows.length-1)k++;return mix(rows[k-1],rows[k],(v-length(rows[k-1]))/(length(rows[k])-length(rows[k-1])))};
+  roomSheet((u,v)=>fold(u,lies(v)),roomSteps(20),rows.map(length),(u,v)=>{const k=lies(v);return k<0?Z:k>1?[0,0,-1]:Y},
+    wool,i=>i===1||i===20?CLOTH:BROCADE,.324,1/.968);
+  // Knotted tassels along the long end, a few of them pulled out.
+  for(let i=0;i<26;i++){
+    const h=rnd(.045,.075),k=rnd(-.01,.01);
+    if(i===7||i===18||i===19)continue;
+    const a=at(fold((i+.5)/26,2),Y,.004),q=[a[0]+k,a[1]-h,a[2]];
+    const hue=mul(agedGold,rnd(.5,.8));
+    roomPipe([a,lerp(a,q,.2),lerp(a,q,.32),q],t=>t<.1?.004:t<.5?.0075:t<.8?.0045:.0095,hue,CLOTH,4);
   }
   // A band of stock and iron at the top of the ladder. A handhold
   // follows the rake and returns to the beam at either end.
