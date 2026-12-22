@@ -340,6 +340,7 @@ function houseSpiders(gl,program){
   const fire=hearthFire(gl,program);
   return (params,planes)=>{
     fire(params,planes);
+    if(params.side)return;
     let count=0;
     for(const run of spiderRuns){
       const [center,,normal,a]=run,toEye=sub(params.eye,center);

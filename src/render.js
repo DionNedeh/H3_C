@@ -552,7 +552,8 @@ function renderer(canvas,exact=false){
       if(!r){
         gl.depthMask(true);bats(params);gl.depthMask(false);
       }
-      if(show.front&&r!==1&&params.side===0){
+      // From the far side the open door still shows the fire, but no spider is near enough.
+      if(show.front&&r!==1&&(params.side===0||params.portalOpen>.5)){
         gl.depthMask(true);spiders(params,show.frontPlanes);gl.depthMask(false);
       }
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
