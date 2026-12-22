@@ -20,7 +20,7 @@ const farSpire={
 const spireTone={
   stone:tint(0x5f5c56),core:tint(0x272523),podium:tint(0x58554f),ring:tint(0x6a665e),
   lichen:tint(0x737966),iron:tint(0x252321),bronze:tint(0x2f3329),wood:tint(0x2b231d),
-  rope:tint(0x4b4237),ice:tint(0xc6d8e6,.85),glass:tint(0xc4dcff,1.7),flame:tint(0x9cc4ff,1.5)
+  rope:tint(0x4b4237),mortar:tint(0x4d4841),ice:tint(0xc6d8e6,.85),glass:tint(0xc4dcff,1.7),flame:tint(0x9cc4ff,1.5)
 };
 const SPIRE_T=Math.tan(PI/8);
 
@@ -243,7 +243,7 @@ function spireTower(F,G,ops){
     spireCore(k,1.5,-1,F,G+2.95,here.map(o=>{
       const w=o.wi||o.w;
       return [o.s-w/2,o.s+w/2,o.y0i??o.y0,o.slit?o.y1i:o.top];
-    }),T.core);
+    }),T.mortar);
     spireAshlar(k,1.5,-1,F,G+2.95,here,mul(T.stone,.92));
   }
   for(const o of ops)spireOpening(o,F,G);
@@ -292,11 +292,50 @@ function spireClear(o,side,c0,c1){
   if(c1<y0-.15||c0>y1+.17)return null;
   return [o.s-w/2-.03,o.s+w/2+.03];
 }
+// One dressed stone, w by H about origin on a wall with u along it and n out of it, standing d
+// proud. A battered face with four sloping returns to the mortar; the core behind closes the
+// back. rime whitens its upper shoulder at the foot of the tower. top is false where the upper
+// bed is over everyone's head and never seen.
+function spireBlock(origin,u,n,w,H,d,col,{spall=false,rime=false,top=true}={}){
+  const s0=rnd(0,8),t0=rnd(0,8),out=dot(cross(u,Y),n)>0;
+  const bevel=min(w*.2,spall?.029:.009+.01*farHash(floor(s0*97),floor(t0*59)));
+  const ring=(off,e)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>
+    at(at(at(origin,n,off),u,x*(w*.5-e)),Y,y*(H*.5-e)));
+  const back=ring(-.003,0),front=ring(d,bevel);
+  // The edge of a weathered block recedes unevenly. Vary its
+  // corners in the face plane, keeping the mortar returns closed.
+  const wear=spall?.055:bevel*.62;
+  for(let i=0;i<4;i++){
+    const r=farHash(floor((s0+i)*127),floor(t0*93));
+    const dx=(i===1||i===2?-1:1)*min(w*.117,r*r*wear);
+    const dy=(i<2?1:-1)*min(H*.11,(1-r)**3*wear);
+    front[i]=at(at(front[i],u,dx),Y,dy);
+  }
+  // Darken damp bottom joints. Hoarfrost lights an occasional
+  // shoulder at the base, most noticeably along the outer courses.
+  const rim=rime?lerp(col,spireTone.ice,.047*max(0,t0-6.5)**2):col;
+  const shade=[mul(col,.71),mul(col,.83),rim,lerp(col,rim,.54)];
+  for(const i of out?[0,1,2,0,2,3]:[0,2,1,0,3,2]){
+    const off=sub(front[i],origin);
+    V(front[i],n,s0+dot(off,u)+w*.5,t0+off[1]+H*.5,shade[i],SLATE);
+  }
+  const sides=[mul(Y,-1),u,Y,mul(u,-1)];
+  for(let i=0;i<4;i++){
+    if(i===2&&!top)continue;
+    const j=(i+1)%4,normal=norm(add(mul(sides[i],d+.003),mul(n,bevel)));
+    face(front[i],front[j],back[j],back[i],normal,mul(col,i===2?1.08:.78),SLATE,i%2?H:w,d,s0,t0);
+  }
+}
 // Courses of blocks over a band of wall, each block a little proud of the core, cut round
 // the openings. Now and then one is spalled flat and darker.
 function spireAshlar(k,a,side,y0,y1,ops,tone){
   const proud=side>0?.045:.028,L=a*SPIRE_T+side*(proud*SPIRE_T+.004);
-  const n=mul(spireN(k),side),u=spireU(k);
+  const n=mul(spireN(k),side),u=spireU(k),eye=farSpire.floor+(y0>=farSpire.gallery?farSpire.gallery-farSpire.floor:0)+1.75;
+  const lay=(p,q,c0,c1)=>{
+    const spall=rnd()<.05,d=spall?.018:proud+rnd(-.008,.012),at0=spireFace(k,a+side*(d-.07),(p+q)/2,(c0+c1)/2);
+    const col=spireStain(mul(tone,rnd(.72,1.12)*(spall?.78:1)),at0);
+    spireBlock(at(at0,n,.07-d),u,n,q-p-.01,c1-c0-.01,d,col,{spall,rime:side>0,top:side<0||c1<eye});
+  };
   for(let y=y0;y1-y>.06;){
     let h=rnd(.28,.37);
     if(y1-(y+h)<.14)h=y1-y;
@@ -305,42 +344,16 @@ function spireAshlar(k,a,side,y0,y1,ops,tone){
       let l=first?rnd(.22,.8):rnd(.42,.95);
       if(L-(s+l)<.22)l=L-s;
       const s1=min(L,s+l);
-      for(const [p,q] of spireKeep(s,s1,cuts))if(q-p>.07){
-        const spall=rnd()<.05,d=spall?.018:proud+rnd(-.008,.012),at0=spireFace(k,a+side*(d-.07),(p+q)/2,(c0+c1)/2);
-        // Draw a battered face with four sloping returns to the mortar.
-        // The core already closes the back. Keep block's two UV draws.
-        const col=spireStain(mul(tone,rnd(.72,1.12)*(spall?.78:1)),at0);
-        const s0=rnd(0,8),t0=rnd(0,8),w=q-p-.01,H=h-.01;
-        const bevel=min(w*.2,spall?.029:.009+.01*farHash(floor(s0*97),floor(t0*59)));
-        const origin=at(at0,n,.07-d);
-        const ring=(off,e)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>
-          at(at(at(origin,n,off),u,x*(w*.5-e)),Y,y*(H*.5-e)));
-        const back=ring(-.003,0),front=ring(d,bevel);
-        // The edge of a weathered block recedes unevenly. Vary its
-        // corners in the face plane, keeping the mortar returns closed.
-        const wear=spall?.055:bevel*.62;
-        for(let i=0;i<4;i++){
-          const r=farHash(floor((s0+i)*127),floor(t0*93));
-          const dx=(i===1||i===2?-1:1)*min(w*.117,r*r*wear);
-          const dy=(i<2?1:-1)*min(H*.11,(1-r)**3*wear);
-          front[i]=at(at(front[i],u,dx),Y,dy);
-        }
-        // Darken damp bottom joints. Hoarfrost lights an occasional
-        // shoulder at the base, most noticeably along the outer courses.
-        const rim=side>0?lerp(col,spireTone.ice,.047*max(0,t0-6.5)**2):col;
-        const shade=[mul(col,.71),mul(col,.83),rim,lerp(col,rim,.54)];
-        for(const i of side>0?[0,2,1,0,3,2]:[0,1,2,0,2,3]){
-          const off=sub(front[i],origin);
-          V(front[i],n,s0+dot(off,u)+w*.5,t0+off[1]+H*.5,shade[i],SLATE);
-        }
-        const out=[mul(Y,-1),u,Y,mul(u,-1)];
-        for(let i=0;i<4;i++){
-          const j=(i+1)%4,normal=norm(add(mul(out[i],d+.003),mul(n,bevel)));
-          face(front[i],front[j],back[j],back[i],normal,mul(col,i===2?1.08:.78),SLATE,i%2?H:w,d,s0,t0);
-        }
-      }
+      for(const [p,q] of spireKeep(s,s1,cuts))if(q-p>.07)lay(p,q,c0,c1);
       s=s1;
     }
+    // Inside, the lintel and the sill of a slit are cut to the course they lie in.
+    if(side<0)aside(farSeed('spire/lintel'+k+'/'+y.toFixed(1)),()=>{
+      for(const o of ops)if(o.slit&&spireClear(o,side,c0,c1)){
+        const half=o.wi/2+.03;
+        for(const [b0,b1] of [[max(c0,o.y1i),c1],[c0,min(c1,o.y0i)]])if(b1-b0>.05)lay(o.s-half,o.s+half,b0,b1);
+      }
+    });
     y=c1;
   }
 }
@@ -1047,6 +1060,25 @@ function spireOpening(o,F,G){
     wire(hood,.045,mul(T.stone,.9),SLATE,5);
     if(o.door)block(at(hood[0],Y,-.08),mul(u,.12),mul(Y,.16),mul(n,.12),mul(T.stone,.8),SLATE);
   }
+  // Inside, a plain ring of wedge stones and long jamb stones close the ragged ends of the
+  // courses against the opening.
+  aside(farSeed('spire/rear arch'+k+'/'+(o.y0>F+1)),()=>{
+    const back=mul(n,-1),P=(d,x,y)=>spireFace(k,ai-d,x,y),wide=o.door?.17:.09,count=o.door?5:3;
+    for(const side of [-1,1]){
+      const cx=s-side*w/2,arc=(r,t,d)=>{const f=t*Math.acos(w/(2*r));return P(d,cx+side*r*cos(f),o.ys+r*sin(f))};
+      for(let i=0;i<count;i++){
+        const a=(i+.02)/count,b=(i+.98)/count,d=rnd(.05,.06),p=[arc(w,a,d),arc(w,b,d),arc(w+wide,b,d),arc(w+wide,a,d)],c=mul(T.stone,rnd(.72,1));
+        const mid=lerp(p[0],p[2],.5),width=hypot(...sub(p[1],p[0])),s0=rnd(0,8);
+        face(...p,back,c,SLATE,width,wide,s0,0);
+        for(let j=0;j<4;j++)spireQuad(p[j],p[(j+1)%4],at(p[(j+1)%4],n,d+.003),at(p[j],n,d+.003),mul(c,.78),SLATE,at(mid,n,d/2),true);
+      }
+      const low=o.y0+(o.door&&o.y0<G?.02:0),rows=o.door?5:4;
+      for(let i=0;i<rows;i++){
+        const y0=mix(low,o.ys,i/rows),y1=mix(low,o.ys,(i+1)/rows);
+        spireBlock(P(0,s+side*(w/2+wide/2),(y0+y1)/2),u,back,wide-.004,y1-y0-.006,rnd(.042,.048),mul(T.stone,rnd(.72,1)));
+      }
+    }
+  });
   // Jamb stones outside, alternately long and short, and a keystone.
   // Both doors get them: the ground door's start above the plinth, the gallery door's at
   // the landing.
@@ -1161,9 +1193,37 @@ function spireStair(F,G,ops){
     if(j>10)face(P(.16,a0,bot),P(r0,a0,bot),P(r1,a1,bot),P(.16,a1,bot),[0,-1,0],mul(col,.6),SLATE,1.4,.5,rnd(0,8),rnd(0,8));
     // A rounded nosing along the front edge.
     tube(at(P(.24,a0,top-.04),front,.02),at(P(r0-.04,a0,top-.04),front,.02),.04,.04,mul(col,1.05),SLATE,6);
-    tube([S.x,F+S.rise*j,S.z],[S.x,F+S.rise*(j+1),S.z],.2,.2,mul(T.stone,rnd(.72,.95)),SLATE,10);
+    skip(3);
+    if(j>10||j<10)continue;
+    // The lowest steps are solid. Their end closes the back of the lobby, so it is laid in
+    // courses like the walls round it.
+    aside(farSeed('spire/stub wall'),()=>{
+      const u=mul(dir(t1),-1);
+      for(let y=F,k=0;y<top-.02;k++){
+        const h=k===6?top-y:rnd(.29,.35);
+        for(let s=.17;s<r1-.03;){
+          let l=s<.2?k%2?.3:.62:rnd(.42,.7);
+          if(r1-(s+l)<.24)l=r1-s;
+          spireBlock(P(s+l/2,a1,y+h/2),u,back,l-.01,h-.01,rnd(.024,.044),spireStain(mul(T.stone,rnd(.74,1.12)),P(s+l/2,a1,y+h/2)));
+          s+=l;
+        }
+        y+=h;
+      }
+    });
   }
-  for(let i=0;i<8;i++)tube([S.x,G+i*.45,S.z],[S.x,G+(i+1)*.45,S.z],.2,.2,mul(T.stone,rnd(.72,.95)),SLATE,10);
+  skip(24);
+  // The newel, a drum of stone to every second step, each worn round at its joint.
+  aside(farSeed('spire/newel'),()=>{
+    const h=S.rise*2,count=Math.ceil((G+3.6-F)/h),K=12,rings=[[.187,0,-.6],[.2,.012,0],[.2,h,0]];
+    for(let i=0;i<count;i++){
+      const c=mul(T.stone,rnd(.7,1.02)),s=rnd(0,8),t=rnd(0,8);
+      for(let j=1;j<3;j++)for(let k=0;k<K;k++){
+        const q=(b,a)=>{const [r,y,down]=rings[b],f=a*TAU/K;return [[S.x+r*cos(f),F+i*h+y,S.z+r*sin(f)],norm(dir(f,j<2?down:0)),s+a*TAU*.2/K,t+y,b?c:mul(c,.4),SLATE]};
+        const p=[q(j-1,k),q(j,k),q(j,k+1),q(j-1,k+1)];
+        for(const e of [0,1,2,0,2,3])V(...p[e]);
+      }
+    }
+  });
   // The handrail: a helix on brackets, a scroll at its foot.
   const rail=[],end=st+22.5*S.steps;
   const railAt=deg=>P(1.3,deg,F+S.rise*((deg-st)/22.5)+1.02);
@@ -1565,6 +1625,9 @@ function spireRing(){
     });
     const sh={H,W,D,seed:rnd(0,100),tilt:kind==='recumbent'?rnd(-.03,.03):rnd(-.32,.32),taper:kind==='recumbent'?.04:rnd(.08,.24),
       col:mul(pick([T.ring,T.ring,T.lichen]),rnd(.75,1.05))};
+    // The two that wear the eye stand nearest and in the lamplight: more beds, and a
+    // darker, wetter face, so that the lamp behind them does not bleach it.
+    if(i<2){sh.beds=7;sh.pale=.35;sh.col=mul(sh.col,.72)}
     if(kind!=='recumbent')aside(farSeed('spire/shoulder'+i),()=>{sh.shoulder=pick([-1,1])*rnd(.08,.16)*H*(i<2?.6:1)});
     if(kind==='fallen'){
       // Lying on its face where it fell outward, sunk a little, a hollow where its foot stood.
@@ -1590,6 +1653,7 @@ function spireRing(){
       farWall(a[0],a[2],b[0],b[2],W*1.9,c[1]-1,c[1]+D);
     } else {
       const crown=spireMonolith(sh,[x,g,z],axis,along,{sink:.5,band:[128,166,186,247,284,308,345,39].includes(deg)});
+      if(i<2)aside(farSeed('spire/cup and ring'+i),()=>spireCupAndRing(crown.world,x,g+H*.61,sh.col));
       if(kind==='recumbent'){
         const a=at([x,0,z],along,-W*.9),b=at([x,0,z],along,W*.9);
         farWall(a[0],a[2],b[0],b[2],D*2.1,g-1,g+H);
@@ -1608,9 +1672,40 @@ function spireRing(){
         farLight(at(cup,Y,.2),[.5,.8,1.25],3.6);
       } else farPillar(x,z,max(W,D)*.85,g-1,g+H);
     }
-    spireDrift(x,z,W,kind==='recumbent'?D:D*1.15,along,kind==='recumbent'?1.5:1);
+    // The candles have thawed most of it from the first pair.
+    spireDrift(x,z,W,kind==='recumbent'?D:D*1.15,along,kind==='recumbent'?1.5:i<2?.32:1);
     spireShards(x,z,W,sh.col);
   }));
+}
+// Rings pecked into the face of a stone round (x, y), older than the brass eye pinned over
+// them: two grooves between worn lips, broken where the stone has flaked. They follow the
+// stone's own surface, found by looking for it along z.
+function spireCupAndRing(world,x,y,col){
+  const cols=world[0].length,tris=[];
+  for(let i=1;i<world.length;i++)for(let j=0;j<cols;j++){
+    const a=world[i-1][j],b=world[i-1][(j+1)%cols],c=world[i][(j+1)%cols],d=world[i][j];
+    for(const t of [[a,b,c],[a,c,d]])if(max(t[0][1],t[1][1],t[2][1])>y-.6&&min(t[0][1],t[1][1],t[2][1])<y+.6)tris.push(t);
+  }
+  const depth=(px,py)=>{
+    let z=-Infinity;
+    for(const [a,b,c] of tris){
+      const w=(b[0]-a[0])*(c[1]-a[1])-(c[0]-a[0])*(b[1]-a[1]);
+      if(abs(w)<1e-9)continue;
+      const u=((px-a[0])*(c[1]-a[1])-(c[0]-a[0])*(py-a[1]))/w,v=((b[0]-a[0])*(py-a[1])-(px-a[0])*(b[1]-a[1]))/w;
+      if(u>=-1e-6&&v>=-1e-6&&u+v<=1+1e-6)z=max(z,a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]));
+    }
+    return z;
+  };
+  // Lip, groove, lip ... from under the brass out to where the last lip dies into the face.
+  const profile=[[.16,.018],[.205,.02],[.226,-.006],[.25,-.006],[.272,.024],[.312,.022],[.334,-.006],[.36,-.006],[.384,.022],[.42,.017],[.455,-.014]];
+  const k=30,base=depth(x,y);
+  const rows=profile.map(([r,h],j)=>Array.from({length:k},(_,i)=>{
+    const a=i/k*TAU,q=r*(1+.035*(farNoise(cos(a)*2+x,sin(a)*2+j*.2)-.5)),px=x+q*cos(a)*.93,py=y+q*sin(a);
+    // Weather has taken stretches of the outer lips.
+    const gone=j>6?smooth(.5,.66,farNoise(cos(a)*1.7+x*3,sin(a)*1.7)):0,z=depth(px,py);
+    return [px,py,(z>base-.2?z:base-.2)+mix(h,-.012,gone)];
+  }));
+  weatheredSkin(rows,(j,i,q)=>mul(col,(profile[j][1]<0?.32:j<10?1.25:.9)*(.7+.6*farNoise(q[0]*9,q[1]*9))),ROCK,{loop:true});
 }
 // Frost-split shards and flakes round a stone's foot.
 function spireShards(x,z,W,col){
@@ -1631,7 +1726,7 @@ function spireMonolith(sh,origin,axis,across,{from=0,to=1,sink=0,band=false}){
   const cols=24,{H,W,D,seed,shoulder=0}=sh,through=norm(cross(across,axis));
   const angle=j=>j/cols*TAU,edge=v=>Math.sign(v)*abs(v)**.4;
   // Where the rows lie: a pair close together at each ledge, and one between ledges.
-  const beds=5,fs=[0],bedOf=[0],draw={};
+  const beds=sh.beds||5,fs=[0],bedOf=[0],draw={};
   aside(farSeed('spire/beds'+seed+from),()=>{
     let last=0;
     for(let b=0;b<beds;b++){
@@ -1662,7 +1757,7 @@ function spireMonolith(sh,origin,axis,across,{from=0,to=1,sink=0,band=false}){
       rough-=.13*smooth(.35,.75,farNoise(seed+b*3.7+c*1.2,b*5.1+s*1.2));
       // Arrises are the columns at 45 degrees. A chip takes a little of its neighbours too.
       const q=((j-3)%6+6)%6,near=min(q,6-q),corner=floor(((j+1)%cols)/6)%4;
-      if(near<2)rough-=draw.chips[i][corner]*(near?.4:1);
+      if(near<2)rough-=draw.chips[i][corner]*(near?.4:1)*(sh.beds?.6:1);
       if(j===draw.crack&&from===0&&to===1)rough-=draw.deep*smooth(.38,.95,hn);
     }
     return [edge(c)*W*swell*rough,y,edge(s)*D*swell*rough];
@@ -1699,10 +1794,12 @@ function spireMonolith(sh,origin,axis,across,{from=0,to=1,sink=0,band=false}){
     if(fresh(i))return mul(sh.col,1.2);
     let c=mul(sh.col,(.5+.5*smooth(-.1,1.2,y))*(1+.55*(farNoise(q[0]*2.6-seed,q[1]*2.6+q[2])-.5))*(.8+.3*farNoise(seed+(q[0]+q[2])*4.5,q[1]*.5)));
     c=lerp(c,moss,.38*smooth(.55,.72,farNoise(q[0]*1.4+seed,q[2]*1.4+q[1]*.9)));
-    c=lerp(c,crust,.75*smooth(.66,.74,farNoise(q[0]*4.1+seed*2,q[1]*3.4+q[2]*4.1)));
+    c=lerp(c,crust,.75*(sh.pale??1)*smooth(.66,.74,farNoise(q[0]*4.1+seed*2,q[1]*3.4+q[2]*4.1)));
     const wind=smooth(.1,.9,-.55*n[0]-.75*n[2]+.35*n[1]);
-    c=lerp(c,spireTone.ice,.3*wind*smooth(.42,.7,farNoise(q[0]*3.3+q[2]*3.3,q[1]*2.2+seed)));
+    c=lerp(c,spireTone.ice,.3*(sh.pale??1)*wind*smooth(.42,.7,farNoise(q[0]*3.3+q[2]*3.3,q[1]*2.2+seed)));
     if(to===1&&i>=R-2)c=lerp(c,spireTone.ice,.5*smooth(.28,.84,farNoise(q[0]*4+seed,q[2]*4)));
+    // Lamp soot on the side of the first pair that faces the tower.
+    if(sh.beds)c=mul(c,1-.5*smooth(.1,.8,-n[2])*(.6+.4*farNoise(q[0]*2.2,q[1]*1.3+seed)));
     return c;
   };
   const tones=world.map((r,i)=>r.map((q,j)=>colour(i,j,q)));
@@ -1725,18 +1822,21 @@ function spireMonolith(sh,origin,axis,across,{from=0,to=1,sink=0,band=false}){
     if(i!==0||from===0)facetAt([i,j],[i+1,j+1],[i,j+1]);
     if(i!==R-2)facetAt([i,j],[i+1,j],[i+1,j+1]);
   }
-  return {rim:world[R-2],mid:world[R-1][0]};
+  return {rim:world[R-2],mid:world[R-1][0],world};
 }
-// Snow packed round a stone's foot, deepest in its lee. It thins to nothing in ragged tongues,
-// taking the colour of the earth as it goes.
+// Snow packed round a stone's foot, deepest in its lee and running out in ragged tongues.
 function spireDrift(x,z,W,D,face,deep=1){
-  const k=20,lee=[.6,.8],snow=mul(tint(0xb4c0cc),.36),earth=tint(0x3f3833);
-  weatheredSkin([1.62,1.36,1.02,.62].map((q,j)=>Array.from({length:k},(_,i)=>{
+  const k=20,lee=[.6,.8],P=[],depth=[];
+  for(let i=0;i<k;i++){
     const f=i/k*TAU,c=cos(f),s=sin(f),wx=face[0]*c*W-face[2]*s*D,wz=face[2]*c*W+face[0]*s*D,l=hypot(wx,wz)||1;
-    const ragged=farNoise(x+c*3.1,z+s*3.1),e=.25+.75*max(0,(wx*lee[0]+wz*lee[1])/l)+.7*(ragged-.4);
-    const reach=((q-.62)*clamp(.3+1.1*e,.2,1.35)+.62)/max(.7,l/max(W,D)*1.1),px=x+wx*reach,pz=z+wz*reach;
-    return [px,farGround(px,pz)+[-.025,.022,.11,.21][j]*clamp(.35+e,.3,1.3)*deep-(j?0:.01),pz];
-  })),(j,i,q)=>lerp(earth,snow,[0,.35,.9,1][j]*(.7+.5*farNoise(q[0]*7,q[2]*7))),SOIL,{loop:true});
+    const e=.25+.75*max(0,(wx*lee[0]+wz*lee[1])/l)+.7*(farNoise(x+c*3.1,z+s*3.1)-.4);
+    const lie=[1.66,1.4,1.04,.62].map((q,j)=>{
+      const reach=((q-.62)*clamp(.3+1.1*e,.2,1.35)+.62)/max(.7,l/max(W,D)*1.1),px=x+wx*reach,pz=z+wz*reach,t=j?[0,.03,.11,.2][j]*clamp(.35+e,.3,1.3)*deep:-.022;
+      return [[px,farGround(px,pz)+t,pz],t];
+    });
+    P.push(lie.map(q=>q[0]));depth.push(lie.map(q=>q[1]));
+  }
+  villageSheet(P,depth,{round:true,ground:1});
 }
 
 // Eight stones have kept their old iron bindings. Sample the actual
@@ -1888,7 +1988,12 @@ function spireLampBody(p,size){
   const T=spireTone,brass=tint(0xb09661),h=t=>at(p,Y,t*size);
   const profile=(rows,col,m)=>lathe(p,rows.map(([r,y])=>[r*size,y*size]),6,col,m);
   profile([[0,-1.34],[.21,-1.09],[.134,-1.009],[.673,-.837],[.683,-.734],[.445,-.71]],T.iron,IRON);
-  profile([[.47,-.761],[.583,.698]],T.glass,LAMP);
+  // The flame shows as a glow in the middle of clouded panes that darken to the top and foot.
+  const glow=[[-.761,.05],[-.36,.4],[.1,.26],[.698,.03]].map(([y,k])=>[y,mul(T.glass,k)]),R=y=>.53+.077*y;
+  for(let i=0;i<6;i++)for(let j=1;j<4;j++){
+    const q=(a,[y])=>at(h(y),dir(a*TAU/6),size*R(y)),A=glow[j-1],B=glow[j],n=dir((i+.5)*TAU/6);
+    tonedQuad([q(i,A),q(i+1,A),q(i+1,B),q(i,B)],n,[A[1],A[1],B[1],B[1]],LAMP,[[0,0],[1,0],[1,1],[0,1]]);
+  }
   for(let i=0;i<6;i++){
     const d=dir(i*TAU/6);
     tube(at(h(-.763),d,size*.484),at(h(.702),d,size*.594),size*.062,size*.076,T.iron,IRON,4);
@@ -1941,7 +2046,7 @@ function spireLamps(F,G,ops){
       tube(Q(1.452,1.764),Q(1.413,1.764),.062,.036,brass,BRASS,7,true);
       wire([Q(1.446,1.764),Q(1.351,1.906),Q(1.237,1.906),Q(1.237,1.835)],.014,T.iron,IRON,5);
       spireLampBody(p,.092);
-      farLight(at(p,spireN(k),-.126),[.696,.878,1.23],4.22);
+      farLight(at(p,spireN(k),-.126),[1.08,1.36,1.9],5.4);
     }
     // The last bracket looks back onto the crack in the bell. Its
     // stubby arm is fastened above the guard across the stairwell.
