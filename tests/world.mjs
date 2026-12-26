@@ -591,11 +591,36 @@ function check(){
       assert(cells.some(c=>rayHit(p,at(p,Y,-.056),c.stream.merged())),'Hole under the broken rim');
     }
   }
+  // Crossing the treeline should leave both porch lanterns lit.
+  for(const o of villageHouses)if(o.open){
+    const kit=far.kits.find(k=>k.places.some(p=>p.x===o.x&&p.z===o.z));
+    const p=[o.doorAt.a,2.28,o.d/2+.34];
+    for(const {stream} of kit.lods)
+      assert(rayHit(p,at(p,Z,.1),stream.merged(),LAMP),'Missing '+o.name+' door lamp');
+  }
+  // The glass stays aligned with the light seen through
+  // the lane at the well, the apothecary's stall and the lych-gate.
+  for(const [x,z,dx,dz] of [[...villageGreen,0,-.7],[...villageGreen,apothecary.x,apothecary.z+.45],[...villageYard.gate,0,0]]){
+    const kit=far.kits.find(k=>k.places.length===1&&k.places[0].x===x&&k.places[0].z===z);
+    const lamp=far.lights.find(l=>hypot(l.p[0]-x-dx,l.p[2]-z-dz)<.2);
+    const p=sub(lamp.p,[x,kit.places[0].y,z]);
+    for(const {stream} of kit.lods)
+      assert(rayHit(p,at(p,Z,.15),stream.merged(),LAMP),'Missing hanging lantern');
+  }
   // Inspect the assembled nave. A second rug laid over the runner
   // used to bury both borders and fight with their woven pattern.
   {
     const {x,z,F0}=villageChapelHouse;
     const kit=far.kits.find(k=>k.places.some(p=>p.x===x&&p.z===z));
+    // Check the pale enamel and both dark hands on the belfry,
+    // including the view from the far end of the spire path.
+    for(const {stream} of kit.lods){
+      const tower=stream.merged(),t=villageSteeple;
+      for(const [x,y,m] of [[.146,.223,PAPER],[.219,-.084,IRON],[-.224,-.073,IRON]]){
+        const p=[t.cx+x,13.85+y,t.z+.15];
+        assert(rayHit(p,at(p,Z,-.121),tower,m),'Missing chapel clock');
+      }
+    }
     const a=kit.lods[0].stream.merged();
     let brocade=0;
     for(let i=0;i<a.length;i+=12)if(a[i+11]===BROCADE&&abs(a[i+2])<.48&&abs(a[i+1]-F0-.008)<.001)brocade++;

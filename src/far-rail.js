@@ -293,11 +293,11 @@ const farRail=(()=>{
   }
   // A block bedded in something, without the underside nobody can see. u is its length and v
   // points up. It draws the same two numbers as block.
-  function bedded(p,u,v,w,col,m=WOOD,ends=true){
+  function bedded(p,u,v,w,col,m=WOOD,ends=true,top=col){
     const a=mul(u,.5),b=mul(v,.5),c=mul(w,.5),s=rnd(0,8),t=rnd(0,8);
     const q=(i,j,k)=>add(p,add(mul(a,i),add(mul(b,j),mul(c,k)))),l=hypot(...u),h=hypot(...v),d=hypot(...w);
     const out=(n,to)=>norm(dot(n,to)<0?mul(n,-1):n);
-    face(q(-1,1,-1),q(1,1,-1),q(1,1,1),q(-1,1,1),out(cross(u,w),v),col,m,l,d,s,t+3);
+    face(q(-1,1,-1),q(1,1,-1),q(1,1,1),q(-1,1,1),out(cross(u,w),v),top,m,l,d,s,t+3);
     for(const k of [-1,1])face(q(-1,-1,k),q(1,-1,k),q(1,1,k),q(-1,1,k),out(cross(u,v),mul(w,k)),col,m,l,h,s+(k<0?1:0),t);
     if(ends)for(const i of [-1,1])face(q(i,-1,-1),q(i,1,-1),q(i,1,1),q(i,-1,1),out(cross(v,w),mul(u,i)),mul(col,.83),m===WOOD?END_GRAIN:m,h,d,(s-4)*.035-h/2,(t-4)*.035-d/2);
   }
@@ -711,7 +711,13 @@ const farRail=(()=>{
       }
       for(const side of [-1,1]){
         const z=side*RAIL_Z;
-        if(lod===2){bedded([0,.145,z],[11.99,0,0],[0,.14,0],[0,0,.07],rail,IRON,false);continue}
+        if(lod===2){
+          // Keep the bright running strip continuous into the distance.
+          // Only the section beneath it becomes a plain slab.
+          const [r,y]=RAIL[0],foot=RAIL[RAIL.length-1][1];
+          bedded([0,(y+foot)/2,z],[11.99,0,0],[0,y-foot,0],[0,0,2*r],rail,IRON,false,BRIGHT);
+          continue;
+        }
         railLength([-5.995,0,z],[5.995,0,z],rail,head);
         if(lod===1){
           for(const sl of sleepers)if(!sl.broken&&!sl.sunk)farChair(sl.x+Math.tan(sl.yaw)*(z-sl.off),z,side,sl.dy+.055,iron);
