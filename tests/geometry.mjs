@@ -503,6 +503,20 @@ function check(){
     assert(shown>300&&hidden>300&&cut>300);
     assert.equal(screenCover(perspective(1,1),[[]]),null);
   });
+  // Puddles beyond opposite edges shouldn't open a full-width mirror.
+  // A long cell can cover the trail even when all four corners miss.
+  {
+    const vp=product(perspective(1,1,.055,135),view([0,2,0],[0,0,-3])),planes=farFrustum(vp);
+    const sides=[[-10,-9,-4,-2],[9,10,-4,-2]],middle=[-.4,.4,-4,-2],across=[-9,9,-4,-2];
+    const project=puddleProjector([...sides,middle]);
+    const expected=screenCover(vp,[[[-.4,0,-4],[.4,0,-4],[.4,0,-2],[-.4,0,-2]]]);
+    assert(expected);
+    assert.equal(puddleProjector(sides)(vp,planes),null);
+    assert.deepEqual(project(vp,planes),expected);
+    assert.deepEqual(puddleProjector([across])(vp,planes),[0,expected[1],1,expected[3]]);
+    assert.equal(project(vp,[[1,0,0,-11]]),null);
+    assert.deepEqual(project(vp,planes),expected);
+  }
   // The lights and rooms a frame keeps are the first few of a stable sort.
   aside(60331,()=>{
     for(let trial=0;trial<400;trial++){

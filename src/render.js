@@ -64,6 +64,21 @@ function screenCover(vp,polys){
   u0=max(u0,0);v0=max(v0,0);u1=min(u1,1);v1=min(v1,1);
   return u0<u1&&v0<v1?[u0,v0,u1,v1]:null;
 }
+// Two puddles outside opposite edges can span the whole screen if
+// combined first. Discard only cells entirely beyond one view plane,
+// keeping a few millimetres of clearance around the water.
+function puddleProjector(cells){
+  const quads=cells.map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
+  const visible=[];
+  return (vp,planes)=>{
+    visible.length=0;
+    for(const quad of quads){
+      const a=quad[0],b=quad[2];
+      if(!farBoxOutside(planes,a[0]-.003,-.003,a[2]-.003,b[0]+.003,.003,b[2]+.003))visible.push(quad);
+    }
+    return screenCover(vp,visible);
+  };
+}
 // The shader programs of one context. Compiling and linking carry on in the background
 // from the moment a program is asked for, several at a time where the browser has
 // KHR_parallel_shader_compile, and nothing waits for one before it is first used. So the
@@ -349,7 +364,7 @@ function renderer(canvas,exact=false){
   const eyes=wallEyes(gl,program),bats=batFlock(gl,program),spiders=houseSpiders(gl,program),fires=hearthFire(gl,program);
   const corpseLights=processionRenderer(gl,program);
   // Where the puddles actually expose the water plane at y = 0 (tight 4 mm margin, 1 m cells).
-  const puddles=terrain.below(.004,1,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
+  const puddles=puddleProjector(terrain.below(.004,1,[-12,13,-5,19]));
   // Cut the still streams into visible runs, using the ground's existing 4 m squares.
   terrain.partition(4);
   // Tighter bounds for the furnished rooms and trail undergrowth.
@@ -661,7 +676,7 @@ function renderer(canvas,exact=false){
     }else if(farWater){
       all.mirrorMode=0;
     }else if(side===0){
-      const seen=screenCover(vp,inside?glassOfMirror:puddles);
+      const seen=inside?screenCover(vp,glassOfMirror):puddles(vp,vpFrustum);
       if(seen){
         const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
           :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
