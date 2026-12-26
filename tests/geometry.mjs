@@ -81,6 +81,7 @@ function check(){
     for(let i=0;i<a.length;i+=36)for(let k=0;k<3;k++){
       const p=i+k*12,q=i+(k+1)%3*12;
       if(a[p+2]===1&&a[q+2]===1)assert((a[p]-1)*(a[q]-1)>=0,'Unsplit ice edge');
+      if(a[p]===1&&a[p+2]===1)assert.deepEqual([...a.subarray(p+8,p+11)],X,'Ice tint at shared corner');
     }
   }
 
