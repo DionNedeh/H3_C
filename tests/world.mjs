@@ -416,6 +416,49 @@ function check(){
     for(const c of cells)for(const x of [89.07,89.39])for(const y of [-1.95,-.52])
       clearRay([x,y,-286.4],[x,y,-287.7],'Van door',c.stream.merged());
   }
+  // A wooden disk once hid all three dyes. Check through the centres
+  // and toward the staves on both sides of each actual yard tub.
+  {
+    const o=villageHouses.find(h=>h.name==='weaver');
+    const yard=far.kits.filter(k=>k.places.some(p=>p.x===o.x&&p.z===o.z)).map(k=>k.lods[0].stream.merged());
+    for(const [kind,x,z,,r] of villageYardItems.weaver)if(kind==='tub'){
+      for(const u of [-.56,0,.56]){
+        const a=[x+r*u,.65,z+.04],b=[a[0],.28,a[2]];
+        const ice=yard.map(data=>rayHit(a,b,data,ICE)).find(Boolean);
+        assert(ice,'No frozen dye at '+x);
+        for(const data of yard)clearRay(a,at(ice,Y,.001),'Lid over the dye',data);
+      }
+    }
+  }
+  // Look through the five gaps in the cottage grate. The recess must
+  // continue behind the coals, then meet the dark fireback.
+  {
+    const saved=batch;
+    try{
+      batch=new Stream();
+      aside(74,()=>villageRange(0));
+      const data=batch.merged();
+      for(let i=-2;i<=2;i++){
+        const x=i*.052;
+        clearRay([x,.55,.37],[x,.55,.18],'Kitchen grate',data);
+        assert(rayHit([x,.55,.18],[x,.55,-.26],data,CHAR),'Missing fireback');
+      }
+    }finally{batch=saved}
+  }
+  // Daylight should not show through the masonry when the dry-stone
+  // wall crosses a slope. The looser coping is above this test.
+  {
+    const saved=batch,ground=x=>x*.21;
+    try{
+      batch=new Stream();
+      aside(882,()=>villageDryWall(4,ground,0));
+      const wall=batch.merged();
+      for(let x=.13;x<4;x+=.21)for(let h=.12;h<1;h+=.16){
+        const y=ground(x)+h;
+        assert(rayHit([x,y,-.4],[x,y,.4],wall,ROCK),'Daylight in the churchyard wall');
+      }
+    }finally{batch=saved}
+  }
   // Follow the visible side of each outside chimney up from the street.
   // A gap between the breast, its shoulder and the stack used to leave
   // the weaver's stonework hanging six centimetres clear of the base.

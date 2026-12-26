@@ -824,8 +824,8 @@ function farStumpKit(tone,sawn){
 }
 // The same hour on the cottage, chapel and railway clocks. Reuse the cabin
 // dial, cropped to the outer ink ring, in the ordinary opaque mesh.
-function farStoppedDial(o,n,r){
-  const u=cross(Y,n),ink=tint(0x251a19),paper=tint(0xe5d9bd),count=24;
+function farStoppedDial(o,n,r,paper=tint(0xe5d9bd)){
+  const u=cross(Y,n),ink=tint(0x251a19),count=24;
   const p=(x,y,z=0)=>at(at(at(o,u,x*r),Y,y*r),n,z*r);
   const edge=(i,d=1)=>p(cos(i*TAU/count)*d,sin(i*TAU/count)*d);
   const dial=i=>{
