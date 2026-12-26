@@ -134,15 +134,15 @@ const roomTan=1.08,roomNear=.05,roomFar=12;
 // set, nothing inside these boxes [lo, hi] is drawn: the table with its lamp, mug and sketch,
 // the stool (turned or not), the rug, the wall clock, the telephone and the woodbox. The
 // boxes stop short of the studs, the baseboards and the window sill round them.
+// The runner, table and stool sit above boards that reach y=.802995.
+// End the woodbox before the swinging curtain, sill and middle stud.
 const farBareBoxes=[
-  [[-1.07,.801,-3.64],[.37,2.14,-2.66]],
-  [[-1.76,.801,-3.96],[.96,.81,-2.34]],
-  [[.32,.801,-3.76],[.93,1.27,-3.14]],
-  [[-3.171,2.3,-4.06],[-2.99,3.27,-3.64]],
+  [[-1.07,.804,-3.64],[.37,2.14,-2.66]],
+  [[-1.82,.804,-3.97],[1.02,.814,-2.34]],
+  [[.32,.804,-3.76],[.93,1.31,-3.14]],
+  [[-3.171,2.118,-4.07],[-2.99,3.53,-3.63]],
   [[-3.171,.88,-2.301],[-2.9,2.4,-1.975]],
-  [[2.58,.801,-2.87],[3.24,1.305,-2.796]],
-  [[2.58,.801,-2.704],[3.24,1.305,-2.38]],
-  [[2.58,.801,-2.796],[3.171,1.305,-2.704]]
+  [[2.53,.8,-2.87],[3.155,1.52,-2.38]]
 ];
 // Portal and empty-room discard logic, kept separate from mist/noise so prepass shaders stay minimal.
 const portalGLSL=`
@@ -172,6 +172,8 @@ const air=portalGLSL+`
 uniform vec3 moon,bulb,farMoon;
 uniform vec3 orchardFlame,gateFlame;
 uniform float clock,fire;
+// Moving drops and puddle impacts slow with the falling rain during a hush.
+uniform float rainClock;
 // The cabin's single room, from the inside face of the walls up under the roof.
 bool indoors(vec3 p){return p.z<-.04&&p.z>-5.57&&abs(p.x)<3.28&&p.y<7.18-abs(p.x)*.866;}
 vec3 mistColor(vec3 d){
@@ -480,6 +482,8 @@ void metalFinish(inout vec3 base,inout float gloss,inout float spec,inout vec3 t
 // tiles across and two down. The hearth shines only through the mouth of its firebox.
 const roomGLSL=`
 uniform highp sampler2DShadow roomShadow;
+uniform vec3 barCenter;
+const vec3 barHalf=${v3(mul(barSize,.5))};
 uniform float hearth,lampDim,coldPulse;
 const vec3 tableLamp=${v3(tableLamp)},hearthPos=${v3(hearthPos)},coldSeam=${v3(coldSeam)},loftLamp=${v3(loftLamp)};
 // The cold windows leave a broad, soft reflection on curved fittings.
@@ -510,6 +514,14 @@ float lampVisibility(vec3 p){
   sum+=texture(roomShadow,vec3((tile+clamp(s+o1,1./512.,1.-1./512.))/vec2(3.,2.),depth));
   sum+=texture(roomShadow,vec3((tile+clamp(s+o2,1./512.,1.-1./512.))/vec2(3.,2.),depth));
   sum+=texture(roomShadow,vec3((tile+clamp(s+o3,1./512.,1.-1./512.))/vec2(3.,2.),depth));
+  // Behind the moving bar, project the lamp ray onto its midplane. Include
+  // the thickness seen edge-on and soften the edge to match the atlas.
+  if(p.z<barCenter.z-barHalf.z){
+    vec2 slope=r.xy/r.z;
+    vec2 miss=abs(tableLamp.xy+slope*(barCenter.z-tableLamp.z)-barCenter.xy)
+              -barHalf.xy-abs(slope)*barHalf.z;
+    sum*=smoothstep(-.017,.017,max(miss.x,miss.y));
+  }
   return sum*.25;
 }
 // Firelight leaves only through the opening on the room side, x = 2.25.
@@ -591,23 +603,43 @@ void main(){
   }
   if(mat==8){
     vec2 q=P.xz;
-    vec2 ripple=(valueNoise(q*27.+vec2(clock*1.852,clock*2.)).rg-.5)*.18+(valueNoise(q*5.-clock*.644).ba-.5)*.2;
+    // A fine chop over a longer swell. Lose the small ripples as
+    // they approach the width of a pixel at grazing angles.
+    vec2 footprint=fwidth(q);
+    float detail=1.-smoothstep(.008,.036,max(footprint.x,footprint.y));
+    vec2 chop=valueNoise(q*27.+vec2(rainClock*1.852,rainClock*2.)).rg-.5;
+    vec2 swell=valueNoise(q*5.-rainClock*.644).ba-.5;
+    vec2 ripple=chop*(.047+.102*detail)+swell*.168;
+    // Each impact sends out a ring and a smaller echo. The spreading
+    // crest wavers in the chop and fades before reaching a cell edge.
+    float sparkle=0.;
     for(int i=0;i<2;i++){
-      vec2 u=q*3.+float(i)*.5;
-      vec3 r=nt(floor(u)).xyz;
-      float t=fract(clock*1.16+r.x+float(i)*.42);
-      vec2 f=fract(u)-.17-.66*r.yz;
-      float x=length(f)-t*.344;
-      float wave=sin(x*102.)*exp(-abs(x)*28.);
+      vec2 u=q*(2.7+float(i)*.73)+float(i)*.517;
+      vec4 r=nt(floor(u)+float(i)*97.);
+      float t=fract(rainClock*(.96+r.w*.35)+r.x);
+      vec2 p=fract(u),f=p-.212-.576*r.yz+chop*.023;
+      float radial=length(f);
+      float x=radial-t*(.291+.073*r.x);
+      float wave=sin(x*83.)*exp(-abs(x)*23.);
       float echo=x+.087;
-      wave+=.29*sin(echo*93.)*exp(-abs(echo)*37.)*smoothstep(.21,.41,t);
-      ripple+=f*inversesqrt(max(dot(f,f),.00001))*wave*(1.-t)*.56;
+      wave+=.29*sin(echo*93.)*exp(-abs(echo)*32.)*smoothstep(.21,.41,t);
+      vec2 edge=min(p,1.-p);
+      float amp=detail*smoothstep(.0,.068,min(edge.x,edge.y))*smoothstep(.0,.085,t)*(1.-t);
+      ripple+=f/max(radial,.003)*wave*amp*.43;
+      sparkle+=max(.0,wave)*amp;
     }
+    // Each component stays below .159+2*.43*1.29, inside the padding
+    // reserved for the reflection pass even when two rings coincide.
     vec3 wn=normalize(vec3(ripple.x*.22,1.,ripple.y*.22));
-    float fresnel=.072+.773*pow(1.-max(abs(v.y),0.),4.);
+    float fresnel=.072+.773*pow(1.-min(abs(dot(v,wn)),1.),4.);
     vec2 reflUV=clamp(gl_FragCoord.xy*pixel+ripple*vec2(.025,.064),pixel,1.-pixel);
     vec3 mirror=mirrorMode==1?texture(mirrorMap,reflUV).rgb:mistColor(reflect(-v,wn))*.7;
+    // At the front sill the reflection target changes hands. Let the puddles reach
+    // their fallback mist just before the silvered glass takes over (see inRoom).
+    if(mirrorMode==1&&abs(eye.x)<.55&&eye.z<-.07)
+      mirror=mix(mistColor(reflect(-v,wn))*.7,mirror,smoothstep(-.31,-.07,eye.z));
     float glint=pow(max(0.,dot(wn,normalize(moon+v))),160.)*.14;
+    glint+=.034*sparkle*(1.+swell.x);
     // Tiny hills on the submerged mud stay fixed while the reflection moves.
     vec4 floorData=texture(relief,vec3((q+.022*ripple)*.427,3.));
     vec3 bed=C*(.093+.36*floorData.r)*vec3(1.09,1.,.8);
@@ -618,6 +650,8 @@ void main(){
     vec4 t=texture(props,uv);
     float lost=clamp(t.r*1.7,0.,1.);
     vec3 back=mirrorMode==2&&reflected==0?texture(mirrorMap,gl_FragCoord.xy*pixel).rgb:vec3(0.);
+    // Bring back only the reflected scene, leaving the silvering in place throughout.
+    back*=smoothstep(.31,.55,-eye.z);
     // Single lampVisibility evaluation for both dull backing and fine silvering scratches.
     vec3 flame=vec3(1.,.42,.13);
     vec3 lE=flame*fire*3.4*(1.-lampDim)*lampVisibility(P+n*.01);
@@ -1452,6 +1486,16 @@ float beyond(float id,vec3 d,vec3 n){
   float shape=step(.72,r)*(1.-smoothstep(.04,.09,abs(f-.5)))*(1.-smoothstep(1.6,2.1+.4*r,y))*step(-.5,y);
   return max(max(spire,prong),shape*.8);
 }
+// Drops pick up a soft line of sky and a pin of lamplight. Fade
+// the glint with the drop as the whole lens becomes subpixel.
+vec2 lens(vec2 p,float pixel){
+  float w=min(pixel,.83);
+  float body=(1.-smoothstep(.55-w,1.+w,dot(p,p)))*(1.-smoothstep(.42,1.18,pixel));
+  vec2 l=p+vec2(.21,.38);
+  float glint=1.-smoothstep(.015,.18+.26*w,dot(l,l));
+  float sky=smoothstep(.1,.79,p.y+p.x*.32);
+  return vec2(body,body*(sky*.86+glint));
+}
 void main(){
   enter(P);
   if(region==1){
@@ -1466,7 +1510,29 @@ void main(){
     vec2 pane=vec2(P.x+P.z,P.y);
     float frost=fb1(pane*vec2(25.,8.)+grime);
     float fern=smoothstep(.59,.83,grime*.61+frost*.39);
-    vec3 c=farMist(C*(.69+1.16*grime)/max(alpha,.05)+vec3(.15,.2,.26)*fern,P,-v,dist);
+    vec3 glow=C;
+    if(mat==6){
+      // Resolve the interior as we approach a brightly lit window.
+      // Looking out from within, less lamplight reaches the glass.
+      float shine=max(0.,C.r-.11)*(1.-smoothstep(1.5,9.,dist));
+      glow/=1.+shine*mix(19.,6.,smoothstep(-.08,.14,dot(n,v)));
+      // Rime grows inwards from the glazing bars. Bend and shear
+      // the fine branches of the fir mask into fans of ice.
+      vec2 pos=fract(uv),edge=min(pos,1.-pos);
+      float grit=fb1(pane*vec2(95.,61.)+grime);
+      float cold=.39*grime+.29*frost+.32*grit;
+      float root=min(edge.x,edge.y);
+      float rim=1.-smoothstep(.012,.094,root-.32*(cold-.51));
+      vec2 spray=vec2(fract(uv.x*1.28+P.y*.86+.10+.15*grime+.024*grit),
+                       pos.y*(1.69+.94*frost)+.032);
+      vec2 scale=vec2(1.28,2.16);
+      float frond=textureGrad(leaves,vec3(spray,0.),dFdx(uv)*scale,dFdy(uv)*scale).a;
+      frond*=smoothstep(.0,.17,min(spray.x,1.-spray.x))*(1.-smoothstep(.61,1.,spray.y));
+      float rime=min(1.,.36*rim+1.5*frond)*smoothstep(.24,.64,cold)*(1.-smoothstep(5.,18.,dist));
+      fern+=rime;
+      alpha=mix(alpha,.97,rime*.74);
+    }
+    vec3 c=farMist(glow*(.69+1.16*grime)/max(alpha,.05)+vec3(.15,.2,.26)*fern,P,-v,dist);
     color=vec4(c*alpha+farMistColor(r)*fresnel*.5,alpha);return;
   }
   if(reflected==2&&P.z<-5.53)discard;
@@ -1477,20 +1543,36 @@ void main(){
   vec3 n=normalize(Nw);
   bool outside=dot(n,v)>0.;
   float stain=fb1(q*6.34+id);
-  float grime=texture(props,.5+.5*fract(q+id*.29)).g*.55+.45*fb(q*vec2(34.,8.)+57.+id);
-  // Rain on the outer face: beads and the trails they leave, running down in columns.
+  // Keep each pane within the painted patch. Its stronger soot belongs
+  // at the sill and mustn't wrap across the middle of the glass.
+  vec2 dirt=vec2(.8*mix(q.x,1.-q.x,mod(id,2.))+.2*fract(id*.29),q.y);
+  float grime=texture(props,.504+.492*dirt).g*.55+.45*fb(q*vec2(34.,8.)+57.+id);
+  vec2 footprint=fwidth(q);
+  float pixel=max(footprint.x,footprint.y);
+  // Pinpricks of rain clinging to the glass between the moving runs.
+  vec2 g=q*vec2(47.,56.);
+  vec4 seed=nt(floor(g)+vec2(id*27.,id*9.));
+  float radius=.036+.142*seed.b*seed.b;
+  vec2 drop=(fract(g)-mix(vec2(.5),seed.rg,1.-3.52*radius))/radius;
+  drop.y*=.79+.39*seed.g;
+  vec2 beads=lens(drop,pixel*39./radius)*smoothstep(.31,.88,seed.a);
   float wet=0.;
+  // Heads enter above the frame and their trails fade below the sill.
   for(int i=0;i<2;i++){
     float cols=26.+float(i)*15.,cx=floor(q.x*cols);
     float r=hash(vec2(cx*1.7+float(i)*31.,id*7.));
-    float head=fract(r*5.3-clock*(.05+.16*r));
-    float x=fract(q.x*cols)-.5+.18*sin(q.y*19.+r*6.);
+    float head=1.34*fract(r*5.3-rainClock*(.038+.119*r))-.306;
+    float x=fract(q.x*cols)-.5+.17*sin(q.y*(16.+11.*r)+r*6.);
     float d=q.y-head;
-    float trail=d>0.?exp(-d*6.)*.45:0.;
-    float bead=1.-smoothstep(0.,.16,length(vec2(x,d*cols*.6)));
-    wet+=(1.-smoothstep(.05,.22,abs(x)))*trail+bead;
+    float trail=smoothstep(-.001,.018,d)*exp(-max(d,0.)*6.)*smoothstep(-.305,-.19,head);
+    wet+=(1.-smoothstep(.019,.14,abs(x)))*trail*.59;
+    float size=.082+.071*r;
+    vec2 h=vec2(x,d*cols*(.93-.36*r))/size;
+    h.x*=1.+.31*clamp(h.y,0.,1.);
+    beads+=lens(h,pixel*cols*.68/size);
   }
-  wet=min(wet,1.)*(.6+.4*stain);
+  beads=min(beads,1.);
+  wet=min(wet+.63*beads.x,1.)*(.6+.4*stain);
   float alpha=clamp(.14+.4*grime+.22*stain+.18*wet,0.,.8);
   float fresnel=.04+.5*pow(1.-abs(dot(n,v)),5.);
   vec3 r=reflect(-v,outside?n:-n);
@@ -1514,6 +1596,8 @@ void main(){
     c+=(C*fire*.35+mistColor(-v)*.15)*b;
     alpha=min(.97,alpha+.25*b);
   }
+  c*=1.-.43*beads.x;
+  c+=(vec3(.089,.146,.172)+C*fire*.179)*beads.y;
   c=mist(c,P,-v,dist);
   color=vec4(c*alpha+mistColor(r)*fresnel*(outside?.6:.15),alpha);
 }`;
@@ -1531,6 +1615,20 @@ void main(){
   vec3 v=eye-P;
   float dist=length(v);v/=max(dist,1e-6);
   float facing=abs(dot(normalize(Nw),v));
+  if(mat==43){
+    // Carry the same eddies through successive layers of smoke.
+    float t=P.y-C.g;
+    vec2 q=vec2(uv.x+.36*uv.y,.25*uv.x+t*1.23-clock*.78);
+    vec2 curl=texture(fbmMap,q*vec2(.057,.147)+vec2(.231,.043)).rg-.5;
+    vec2 p=uv-curl*(.59+.62*t);
+    float density=exp(-dot(p,p)*1.32);
+    float body=fb1(q*vec2(1.33,1.96)+curl*1.81);
+    float rim=1.-smoothstep(1.14,1.76,length(uv));
+    float a=density*rim*smoothstep(.0,.23,t)*(1.-smoothstep(.35,4.03,t));
+    a*=C.r*(.057+.251*smoothstep(.31,.71,body))/max(.34,facing);
+    vec3 ash=vec3(.173,.213,.238)+vec3(.237,.295,.341)*body;
+    color=vec4(ash*a,a);return;
+  }
   if(mat==25){
     float y=uv.y,phase=floor(uv.x)*2.1;
     float sway=.13*y*sin(y*6.3-clock*1.7+phase)+.22*y*y*(fb1(vec2(y*2.2-clock*.45,phase))-.5);
@@ -1583,7 +1681,6 @@ vec3 fromHalf(ivec2 c){
   return rays*vec3(q*2.-1.,1.)*halfZ(c);
 }
 float ambientShadow(ivec2 fc,vec3 p,float z,float seed){
-  if(z>36.)return 1.;
   vec3 a=fromHalf(fc+ivec2(1,0))-p,b=p-fromHalf(fc-ivec2(1,0));
   vec3 c=fromHalf(fc+ivec2(0,1))-p,d=p-fromHalf(fc-ivec2(0,1));
   vec3 n=normalize(cross(dot(a,a)<dot(b,b)?a:b,dot(c,c)<dot(d,d)?c:d));
@@ -1619,6 +1716,7 @@ float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))
 void main(){
   ivec2 fc=ivec2(gl_FragCoord.xy);
   float z=halfZ(fc);
+  if(z>36.){outAV=vec4(0.,0.,0.,1.);return;}
   vec2 q=(vec2(fc)*2.+.5)*pixel;
   vec3 p=rays*vec3(q*2.-1.,1.)*z;
   float seed=fract(ign(gl_FragCoord.xy)+vp[0][0]*1627.+vp[2][1]*421.);
@@ -1636,7 +1734,7 @@ uniform mat4 vp,lightVP;
 uniform vec2 pixel;
 uniform ivec2 halfMax;
 uniform vec3 depthK;
-uniform float lampDim;
+uniform float lampDim,roomMist;
 uniform sampler2D halfDepth;
 uniform highp sampler2DShadow lunarShadow;
 `+noiseGLSL+air+unpackHalfZGLSL(floatDepth)+`
@@ -1674,15 +1772,17 @@ vec3 airLight(vec3 dir,float dist,float seed){
   }
   float phase=pow(max(0.,dot(dir,moon)),17.);
   vec3 col=vec3(.458,.817,.97)*(shafts*(.00128+.016*phase)+.00051*density)*stepLen;
-  // Subtle depth-occluded warm mist scatter round the porch lantern (outdoors) or table lamp (indoors).
-  if(indoors(eye)){
+  // Blend the sources only on the two sills, keeping the depth
+  // stop on each ray as the room comes into view.
+  if(roomMist>0.){
     float g=pointFog(${v3(tableLamp)},dir,min(dist,7.),.12);
-    col+=vec3(1.,.44,.15)*fire*(1.-lampDim)*g*.0085;
-  }else{
+    col+=vec3(1.,.44,.15)*fire*(1.-lampDim)*g*.0085*roomMist;
+  }
+  if(roomMist<1.){
     float g=pointFog(bulb,dir,min(dist,24.),.28);
-    col+=vec3(1.,.42,.13)*fire*g*.024;
+    col+=vec3(1.,.42,.13)*fire*g*.024*(1.-roomMist);
     float drive=driveFog(orchardFlame,dir,dist)+driveFog(gateFlame,dir,dist);
-    col+=vec3(1.,.41,.108)*fire*.008*drive;
+    col+=vec3(1.,.41,.108)*fire*.008*drive*(1.-roomMist);
   }
   return col;
 }
@@ -1723,6 +1823,35 @@ void main(){
 }`;
 }
 
+// Sample across the lantern glass so the halo fades as it passes
+// behind a porch rail. Project the same small ellipse at each of
+// the three screen vertices. All pixels share the result.
+const finishVS=`#version 300 es
+precision highp float;
+uniform sampler2D depthMap;
+uniform vec3 depthK;
+uniform vec4 lampScreen;
+uniform vec2 pixel;
+out vec2 uv;
+flat out float lampVisibility;
+void main(){
+  uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(uv*2.-1.,0.,1.);
+  lampVisibility=0.;
+  if(lampScreen.w<=0.)return;
+  vec2 radius=vec2(.072*pixel.x/pixel.y,.12)*lampScreen.w;
+  const vec2 points[24]=vec2[](${Array.from({length:24},(_,i)=>{
+    const a=i*2.39996323,r=sqrt((i+.5)/24);
+    return 'vec2('+(r*cos(a)).toFixed(5)+','+(r*sin(a)).toFixed(5)+')';
+  }).join(',')});
+  for(int i=0;i<24;i++){
+    vec2 q=lampScreen.xy+points[i]*radius;
+    float d=textureLod(depthMap,q,0.).r;
+    float z=depthK.x/(depthK.y-d*depthK.z);
+    lampVisibility+=smoothstep(lampScreen.z-.36,lampScreen.z-.18,z);
+  }
+  lampVisibility*=1./24.;
+}`;
 function buildFinishFS(floatDepth){
   return `#version 300 es
 precision highp float;
@@ -1736,6 +1865,7 @@ uniform ivec2 halfMax;
 uniform sampler2D frame,depthMap,history,halfDepth,aoVolBlur;
 uniform float dread;
 uniform vec4 seamA,seamB,lampScreen;
+flat in float lampVisibility;
 uniform vec3 depthK;
 `+noiseGLSL+air+unpackHalfZGLSL(floatDepth)+`
 uniform vec4 farAirPos[12],farAirColor[12];
@@ -1797,7 +1927,7 @@ vec3 film(vec3 x){
   return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);
 }
 vec3 seamAt(vec4 s,vec2 size,vec3 dir,float depth){
-  if(s.w<=0.)return vec3(0.);
+  if(s.w<=0.||(side==1&&portalOpen<.5))return vec3(0.);
   vec3 toward=vec3(eye.x-s.x,0.,eye.z-s.z);
   float l=length(toward);
   if(l<.3)return vec3(0.);
@@ -1809,7 +1939,9 @@ vec3 seamAt(vec4 s,vec2 size,vec3 dir,float depth){
   vec3 h=eye+dir*t-s.xyz;
   vec2 q=vec2(dot(h,sideV)/size.x,h.y/size.y);
   float mask=(1.-smoothstep(.55,1.,abs(q.x)))*(1.-smoothstep(.8,1.,abs(q.y)));
-  if(mask<=0.)return vec3(0.);
+  // Both seams belong to the cabin side. From the ruin the
+  // ray must pass through the doorway before it reaches the seam.
+  if(mask<=0.||(side==1&&!throughDoor(eye+dir*t)))return vec3(0.);
   float wave=sin(q.y*23.+clock*2.3)*.6+sin(q.y*57.-clock*3.7+q.x*2.)*.4;
   return vec3(mask*s.w,(wave*.6-q.x*.8)*mask*s.w/max(t,1.),q.y);
 }
@@ -1831,27 +1963,13 @@ void main(){
   }
   if(farAway)c+=farAir(dir,dist);
   else c+=av.rgb;
-  if(side==0){
-    float smokeDistance=(-3.568-eye.z)/min(dir.z,-.001);
-    vec2 chimney=eye.xy+dir.xy*smokeDistance-vec2(2.595,7.52);
-    if(smokeDistance<dist&&chimney.y>0.&&chimney.y<5.){
-      float t=chimney.y;
-      chimney.x-=.237*t*t;
-      vec2 q=vec2(chimney.x,t-clock*.58);
-      float curl=fb1(q*1.97+vec2(21.,.2*clock))-.5;
-      float flow=exp(-pow(abs(chimney.x+curl*t)/(.169+.318*t),2.));
-      float haze=flow*(1.-smoothstep(.21,3.788,t))*smoothstep(.0,.24,t);
-      c=mix(c,vec3(.248,.342,.354),haze*fb1(q*3.61+curl)*.403);
-    }
-  }
   vec3 a=blurLevel(uv,2.41),b=blurLevel(uv,4.36),d=blurLevel(uv,6.12);
   c+=.144*softBloom(a,.165)+.27*softBloom(b,.128)+.35*softBloom(d,.096);
-  if(lampScreen.w>0.){
+  if(lampVisibility>0.){
     vec2 center=lampScreen.xy;
     float falloff=length((uv-center)*vec2(pixel.y/pixel.x,1.));
     if(falloff<.35){
-      float vis=smoothstep(lampScreen.z-.36,lampScreen.z-.18,zAt(center));
-      c+=vec3(1.,.361,.086)*fire*.28*exp(-falloff*33.)*vis;
+      c+=vec3(1.,.361,.086)*fire*.28*exp(-falloff*33.)*lampVisibility;
     }
   }
   c*=1.035-(.225+.068*dread*(.5+.5*sin(clock*.9)))*dot(ndc,ndc);

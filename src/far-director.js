@@ -304,8 +304,14 @@ for(let u=0;u<5;u++)for(let v=0;v<5;v++)farDoorwayPoints.push([mix(PORTAL.x0,POR
 // Points through the room for the front's own test, through its windows and doors: the
 // furniture's boxes and a loose grid through the air of the room.
 const farRoomPoints=[tableLamp];
-for(const [lo,hi] of farBareBoxes)for(const u of [0,.5,1])for(const w of [0,.5,1])
-  farRoomPoints.push([mix(lo[0],hi[0],u),(lo[1]+hi[1])/2,mix(lo[2],hi[2],w)]);
+for(const [lo,hi] of farBareBoxes){
+  for(const u of [0,.5,1])for(const w of [0,.5,1])
+    farRoomPoints.push([mix(lo[0],hi[0],u),(lo[1]+hi[1])/2,mix(lo[2],hi[2],w)]);
+  // A glance past a window sill can catch just the crown of the logs
+  // or a clock finial. Check both ends of each tall fitting as well.
+  if(hi[1]-lo[1]>.1)for(const x of [lo[0],hi[0]])for(const y of [lo[1],hi[1]])
+    farRoomPoints.push([x,y,(lo[2]+hi[2])/2]);
+}
 for(const x of [-2.9,-1.45,0,1.45,2.9])for(const y of [.9,1.8,2.9])for(const z of [-5.3,-4.2,-3.1,-2,-.9])farRoomPoints.push([x,y,z]);
 function farRoomSeen(s){
   const e=s.eye;

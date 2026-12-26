@@ -81,13 +81,12 @@ function journal(){
   function plate(x,y,z,w,h,d,col,mat){
     block(q(x,y,z),mul(u,w),mul(Y,h),mul(v,d),col,mat);
   }
-  for(const y of [.004,.058])plate(0,y,0,.267,.008,.32,leather,CLOTH);
+  for(const y of [.004,.058])plate(.0065,y,0,.254,.008,.32,leather,CLOTH);
   plate(0,.031,0,.253,.046,.306,tint(0xcaa775),CLOTH);
-  plate(-.127,.031,0,.018,.063,.32,leather,CLOTH);
-  for(const z of [-.128,-.097,.097,.128])plate(-.127,.031,z,.021,.067,.01,agedGold,BRASS);
+  leatherSpine(q(-.119,.031,0),v,.32,.031,.017,leather,[-.128,-.097,.097,.128],.01);
   for(const s of [-1,1]){
-    plate(s*.11,.063,0,.003,.002,.285,agedGold,BRASS);
-    plate(0,.063,s*.14,.224,.002,.003,agedGold,BRASS);
+    plate(s*.11,.063,0,.003,.002,.277,agedGold,BRASS);
+    plate(0,.063,s*.14,.223,.002,.003,agedGold,BRASS);
     for(const t of [-1,1])lump(q(.106*s,.065,.135*t),[.009,.004,.009],agedGold,BRASS,6,3,0);
   }
   plate(0,.063,0,.132,.003,.082,agedGold,BRASS);
@@ -100,21 +99,27 @@ function journal(){
       plate(.004,.008+i*.005,.153,.244,.0009,.002,col,CLOTH);
     }
     for(const s of [-1,1])for(const t of [-1,1]){
-      const a=q(.129*s,.063,.154*t),b=q(.077*s,.063,.154*t),c=q(.129*s,.063,.102*t);
+      const edge=s<0?-.119:.129;
+      const a=q(edge,.0645,.154*t),b=q(.077*s,.0645,.154*t),c=q(edge,.0645,.102*t);
       for(const pt of s*t<0?[a,b,c]:[a,c,b])V(pt,Y,pt[0],pt[2],agedGold,BRASS);
       // A little pressed leaf on each side of the centre plaque.
-      const p=q(.074*s,.063,.052*t),m=q(.08*s,.065,.081*t),e=q(.084*s,.063,.112*t);
+      const p=q(.074*s,.062,.052*t),m=q(.08*s,.065,.081*t),e=q(.084*s,.062,.112*t);
       face(p,at(m,u,-.007),e,at(m,u,.007),Y,agedGold,BRASS);
     }
     plate(.115,.064,0,.041,.004,.031,agedGold,BRASS);
-    plate(.134,.04,0,.005,.049,.031,agedGold,BRASS);
+    plate(.134,.04,0,.005,.049,.029,agedGold,BRASS);
     lump(q(.103,.068,0),[.008,.004,.008],claret,GARNET,8,4,0);
   });
-  // The ribbon falls from the page block to the boards.
-  const ribbon=[[.047,.027,.147],[.048,.025,.166],[.052,.003,.197],[.07,.001,.237]];
-  for(let i=1;i<ribbon.length;i++){
-    const a=q(...ribbon[i-1]),b=q(...ribbon[i]);
-    face(at(a,u,-.009),at(a,u,.009),at(b,u,.009),at(b,u,-.009),Y,claret,CLOTH);
+  // Pressed into the pages, then folded over the projecting cover.
+  // The two points of the notched tail lie on the tabletop.
+  const ribbon=[[.047,.027,.147],[.048,.025,.166],[.052,.004,.192],[.06,-.0014,.214],[.07,-.0016,.237]];
+  const point=(i,k)=>{
+    const [x,y,z]=ribbon[i],notch=i===ribbon.length-1&&!k;
+    return q(x+.009*k,y+(k?0:.0013),z-(notch?.009:0));
+  };
+  for(let i=1;i<ribbon.length;i++)for(const k of [-1,1]){
+    const a=point(i-1,0),b=point(i-1,k),c=point(i,k),d=point(i,0);
+    face(a,b,c,d,norm(cross(sub(d,a),mul(sub(b,a),k))),mul(claret,k<0?.78:1.21),CLOTH,.009,.025);
   }
   skip(2);
 }
@@ -294,7 +299,8 @@ function victorianCabin(){
       const rise=.106*t+.042*(1-cos(t*PI));
       points.push([.25+s*.327*(1-t),2.59+rise,-5.49]);
     }
-    wire(points,.016,agedGold,BRASS,5);
+    roomPipe(points,.016,agedGold,BRASS,5);
+    skip(24); // twelve lengths of wire
     lump([x,2.63,-5.49],[.029,.053,.029],claret,GARNET,7,4,0);
     // Inlaid edging on the entry to the far side.
     const jamb=s<0?-2.914:-1.7,pitch=s<0?.027:.034;
@@ -616,7 +622,7 @@ function sashJewels(){
       // A cushion-cut centre and the gilded tips of the two leaves.
       carvedLeaf(q(x,-b*.77,.042),q(x,b*.77,.042),mul(right,a*.67),
         .014,out,mul(color,1.58),GARNET);
-      tube(q(x,0,.046),q(x,0,.062),.023,.016,agedGold,BRASS,7,true);
+      tube(q(x,0,.046),q(x,0,color===lapis?.064:.062),.023,.016,agedGold,BRASS,7,true);
     };
     // The edge of each pane fits inside its own lead channel. The side
     // window has no central diamond, so the two lights need their own ties.
@@ -637,7 +643,11 @@ function sashJewels(){
         for(const s of [-1,1])
           tube(q(x+s*wedge,0,.045),q(s===d?d*.25*w:0,0,.045),.009,.009,lead,IRON,5);
       }else{
-        tube(q(x,-height,.05),q(x,height,.05),.005,.005,agedGold,BRASS,4);
+        // Rise over the cut face of the lapis, then tuck both
+        // strips under the boss. A straight wire sank into the glass.
+        roomPipe([q(x,-height,.047),q(x,-height*.135,.0585),q(x,0,.056),
+          q(x,height*.165,.056),q(x,height,.047)],.005,agedGold,BRASS,5);
+        skip(2);
       }
     }
   }

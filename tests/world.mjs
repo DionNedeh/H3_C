@@ -21,7 +21,10 @@ function check(){
   for(const stream of streams){
     assert.equal(stream.count%3,0,'Incomplete triangle');
     const a=stream.merged();
+    let glow=false,cutout=false;
     for(let i=0;i<a.length;i+=12){
+      if(a[i+11]===GLOW)glow=true;
+      if(a[i+11]>=FIR&&a[i+11]<=DISTANT)cutout=true;
       for(let j=i;j<i+12;j++)if(!Number.isFinite(a[j]))assert.fail('Invalid vertex at '+i/12);
       if(!a[i+3]&&!a[i+4]&&!a[i+5])assert.fail('Missing normal at '+i/12);
       // Where other materials keep surface coordinates, snow keeps its depth and whether it
@@ -48,6 +51,9 @@ function check(){
       }
       triangles++;
     }
+    // Static casters need the discard shader for luminous panes and foliage.
+    assert.equal(stream.glow,glow);
+    assert.equal(stream.cutout,cutout);
   }
   assert(snow>0);
   // Every water triangle that can read the lake mirror belongs to
@@ -123,6 +129,137 @@ function check(){
       checked++;
     }
     assert(checked);
+  }
+  // Check low twigs by the cage and the higher fork beside the stack.
+  // Both bark and windblown needles used to poke through the walls.
+  for(const [a,m] of [[timber,BARK],[plants.merged(),FIR]])for(let i=0;i<a.length;i+=12){
+    if(a[i+11]!==m||a[i+1]<=2.38)continue;
+    const x=a[i],y=a[i+1],z=a[i+2];
+    if(x>-3.4&&x<-1.78&&y<3.8&&z>-3.77&&z<1.32)assert.fail('Branch through the west wall or cage');
+    if(y>5.28&&y<7.19-.87*abs(x)&&z>-5.82&&z<0)assert.fail('Branch below the roof');
+    if(y>5.53&&y<7.2&&abs(x-2.595)<.44&&abs(z+3.568)<.44)assert.fail('Branch through the chimney');
+  }
+  // The broad shoulders of the pan and hood must overlap the glass
+  // at both ends. A ring round the rim alone left daylight above it.
+  {
+    const saved=batch,panes=[],metal=[];
+    try{
+      batch={vertex(p,n,u,v,c,m){
+        if(m===GLASS)panes.push(p);
+        if(m===IRON&&abs(n[1])>.999)metal.push([p,n[1]]);
+      }};
+      aside(1,()=>driveLamp([0,0,0],1,false));
+    }finally{batch=saved}
+    for(const s of [-1,1]){
+      const end=max(...panes.map(p=>s*p[1]));
+      const radius=max(...panes.filter(p=>s*p[1]===end).map(p=>hypot(p[0],p[2])));
+      assert(metal.some(([[x,y,z],n])=>s*n<0&&s*y<=end&&s*y>end-.025&&hypot(x,z)>=radius),
+        'Daylight at the end of a gate lamp pane');
+    }
+  }
+  // Check the three points of contact on the pitched woodpile hood.
+  {
+    const saved=batch;
+    let pivot=Infinity,left=Infinity,right=-Infinity;
+    try{
+      batch={vertex([x,y,z],n,u,v,c,m){
+        const gap=y-shelterBoard(x,z)[1]-.024;
+        assert(gap>-.001,'Shears sunk into a board');
+        if(m===IRON)pivot=min(pivot,gap);
+        if(m===WOOD&&gap<.001){left=min(left,x);right=max(right,x)}
+      }};
+      aside(26042,roseShears);
+    }finally{batch=saved}
+    assert(pivot<.001&&right-left>.08,'Shears off the hood');
+  }
+  // When the room empties the boards stay put. Neither the tallest
+  // logs, the runner fringe nor the turned stool may be left behind.
+  {
+    const masked=p=>farBareBoxes.some(([lo,hi])=>p.every((v,k)=>lo[k]<v&&v<hi[k]));
+    for(const [lo,hi] of farBareBoxes)for(const {x,joint,tops} of roomPlanks){
+      if(x+plankWidth/2<=lo[0]||x-plankWidth/2>=hi[0])continue;
+      if(joint>lo[2])assert(tops[0]<lo[1],'Empty-room mask cuts floor');
+      if(joint<hi[2])assert(tops[1]<lo[1],'Empty-room mask cuts floor');
+    }
+    for(const a of [0,stoolTurn]){
+      const stool=actors.stool.stream.merged(),m=turnAbout(stoolAt,a);
+      for(let i=0;i<stool.length;i+=12)
+        assert(masked(transformPoint(m,stool.subarray(i,i+3))),'Stool outside empty-room mask');
+    }
+    let logs=0,fringe=0,clock=0;
+    for(let i=0;i<timber.length;i+=12){
+      const x=timber[i],y=timber[i+1],z=timber[i+2],m=timber[i+11];
+      if(m===BARK&&x>2.5&&x<3.2&&y>1.2&&y<1.6&&z>-2.9&&z<-2.35)logs++;
+      else if(m===CLOTH&&x>-1.9&&x<1.1&&y>.803&&y<.82&&z>-4&&z<-2.3)fringe++;
+      else if(m===BRASS&&x>-3.2&&x<-2.98&&y>2.1&&y<3.6&&z>-4.1&&z<-3.6)clock++;
+      else continue;
+      assert(masked([x,y,z]),'Furniture outside empty-room mask');
+    }
+    assert(logs&&fringe&&clock);
+  }
+  // The rear bar's shadow follows its center through the full release
+  // and closing path. A second shadow baked at the rest pose would linger.
+  {
+    const bar=actors.barredBar;
+    assert(!bar.castShadow);
+    for(const h of [0,.35,.5,.72,1,.72,.5,.35,0]){
+      swingBarred(0,h);
+      assert.deepEqual(barCenter,transformPoint(bar.model,barRest));
+    }
+  }
+
+  // Hanging bats on both sides of the portal share a single instance
+  // upload. The sign of the scale identifies each bat's home side.
+  {
+    let data,draws;
+    const oldUpload=Stream.prototype.upload,noop=()=>{};
+    const gl=new Proxy({
+      bufferSubData(_,o,a,i,n){assert(n<=a.length);data=a.slice(i,i+n)},
+      drawElementsInstanced(_,m,t,o,n){assert.equal(data.length,n*8);draws++}
+    },{get:(obj,k)=>obj[k]||noop});
+    let fly;
+    try{
+      Stream.prototype.upload=noop;
+      fly=batFlock(gl,()=>noop);
+    }finally{Stream.prototype.upload=oldUpload}
+    for(const side of [0,1]){
+      const eye=[-2.311,2.22,PORTAL.z+(side?-.003:.003)];
+      const vp=product(perspective(1.119,16/9,.08,700),view(eye,add(eye,[.2,-.1,side?1:-1])));
+      const planes=farFrustum(vp);
+      data=null;draws=0;
+      fly({eye,side,clock:1.3},planes,planes.concat(farThroughDoor(eye)));
+      assert.equal(draws,1);
+      assert(data.some((v,i)=>i%8===3&&Number(v<0)!==side),'No bats through the open portal');
+    }
+  }
+
+  // Compare the grain phase of the boards left of the barred door.
+  {
+    const phase=shut=>{
+      const a=threshold('backBoards',shut).stream.merged(),rows=[];
+      for(let i=0;i<a.length;i+=12){
+        if(a[i]>-2.9||a[i+1]>3||a[i+5]<.9||a[i+11]!==WOOD)continue;
+        rows.push([a[i+1],a[i]+a[i+6],a[i+7]]);
+      }
+      return rows;
+    };
+    const shut=phase(true),open=phase(false);
+    assert(shut.length&&open.length);
+    for(const [y,s,t] of open)
+      assert(shut.some(([h,u,v])=>h===y&&abs(u-s)<.00001&&v===t),'Back wall grain shifted on opening');
+  }
+
+  // The watcher through the boarded side window stops behind the
+  // siding, even on the step forward.
+  {
+    const body=watcherPose(watcherSpots.WINDOW_5).body;
+    const figure=actors.watcher.stream.merged();
+    let toe=-Infinity;
+    for(let i=0;i<figure.length;i+=12)if(figure[i+1]<.2){
+      const p=transformPoint(body,figure.subarray(i,i+3));
+      toe=max(toe,p[0]);
+    }
+    assert(toe>3.44&&toe<3.583,'Watcher shows through the siding under Window 5');
   }
   // Check both boards of each porch tread, directly below each nail.
   // A plain diagonal missed the front halves of the top two steps.
@@ -218,6 +355,17 @@ function check(){
     const hit=rayHit(a,b,data);
     if(hit)assert.fail(label+' obstructed at '+hit.join(', '));
   }
+  // The old projected plume vanished on the east side of the house
+  // and could reappear on the ground when looking away from the flue.
+  {
+    const plume=actors.smoke.stream.merged();
+    assert(actors.smoke.translucent&&!actors.smoke.castShadow);
+    for(const z of [-4.4,-3.568,12]){
+      const eye=[5.15,1.5,z],above=[2.62,7.98,-3.568];
+      assert(rayHit(eye,above,plume,CHIMNEY_SMOKE),'Missing smoke at z = '+z);
+    }
+    for(let i=0;i<plume.length;i+=12)assert(plume[i+1]>7.3&&plume[i+8]>0);
+  }
   // Test both ends and the centre of the door ornament against the
   // actual header and projecting trim from three standing positions.
   for(const x of [-.28,0,.28]){
@@ -269,6 +417,71 @@ function check(){
     }
     assert.equal(face,36);
   }
+  // A vertical cut just outside the grout should meet stone on
+  // all four sides. Check both widths of the chimney breast.
+  {
+    const x=2.595,z=-3.568;
+    const stack=[...far.tiles.cells.values()].filter(c=>c.lo[0]<x+.62&&c.hi[0]>x-.62&&
+      c.lo[2]<z+.62&&c.hi[2]>z-.62&&c.hi[1]>2).map(c=>c.stream.merged());
+    for(const [y,w,d] of [[2.5,.985,1.068],[5.2,.758,.871]]){
+      for(const axis of [X,Z])for(const s of [-1,1]){
+        const p=at([x,y,z],axis,s*((axis===X?w:d)*.5+.001));
+        assert(stack.some(a=>rayHit(p,at(p,Y,.9),a,ROCK)),'Loose chimney facing at '+p);
+      }
+    }
+  }
+  // The offerings at both portal stones used to stand in the grass.
+  // Probe the actual slate under each group, including the low side
+  // where drifting snow used to bury half the row.
+  for(const [x,z] of [[3.366,-21.773],[-3.262,-22.47]]){
+    const nearby=[...far.tiles.cells.values()].filter(c=>c.lo[0]<x+.51&&c.hi[0]>x-.51&&
+      c.lo[2]<z+.14&&c.hi[2]>z-.14&&c.lo[1]<.35&&c.hi[1]>-.4).map(c=>c.stream.merged());
+    const wax=Array(7).fill(Infinity);
+    for(const a of nearby)for(let i=0;i<a.length;i+=12){
+      if(a[i+11]!==CLOTH||abs(a[i]-x)>.458||abs(a[i+2]-z)>.124)continue;
+      const j=Math.round((a[i]-x)/.133)+3;
+      wax[j]=min(wax[j],a[i+1]);
+    }
+    for(let j=0;j<7;j++){
+      assert(Number.isFinite(wax[j]),'Missing votive candle');
+      const p=[x+(j-3)*.133,wax[j],z];
+      assert(nearby.some(a=>rayHit(p,at(p,Y,-.014),a,SLATE)),'Votive candle off its step');
+      for(const a of nearby)assert(!rayHit(at(p,Y,.31),p,a,SNOW),'Drift over the candles');
+    }
+    const low=min(...wax);
+    for(const kit of far.kits)for(const site of kit.places){
+      if(hypot(site.x-x,site.z-z)>2)continue;
+      const r=site.rows;
+      for(const lod of kit.lods){
+        const a=lod.stream.merged();
+        for(let i=0;i<a.length;i+=12)if(a[i+11]===GRASS){
+          const atRow=j=>a[i]*r[j]+a[i+1]*r[j+1]+a[i+2]*r[j+2]+r[j+3];
+          if(abs(atRow(0)-x)<.454&&abs(atRow(8)-z)<.125)
+            assert(atRow(4)<low,'Grass through a candle cup');
+        }
+      }
+    }
+  }
+  // A sightline across the cheeks of a buttress must meet stone
+  // even in the joints between courses. Test without the standards.
+  {
+    const saved=batch,F=farSpire.floor;
+    for(const deg of [67.5,112.5,247.5,292.5]){
+      const along=dir(deg*PI/180+PI/2);
+      let stone;
+      try{
+        batch=new Stream();
+        aside(farSeed('spire/bedding/'+deg),()=>spireButtress(deg,F));
+        stone=batch.merged();
+      }finally{batch=saved}
+      for(const [r,y0,y1] of [[3.73,.61,2.89],[3.18,3.55,6.1]]){
+        for(let y=y0;y<y1;y+=.01){
+          const p=spirePolar(r,deg,F+y);
+          assert(rayHit(at(p,along,-.53),at(p,along,.53),stone,SLATE),'Open joint through buttress at '+p);
+        }
+      }
+    }
+  }
   // The stones lining the Spire's two doorways run on through both faces
   // of the wall. Ending in the planes of its dark core, their ends used
   // to flicker against the fill above each arch as the viewer moved.
@@ -306,6 +519,73 @@ function check(){
       clearRay(lerp(silver,face,.006),face,'Loft face');
     }
   }
+  // The two door heads should read as continuous timber, including
+  // where the frame changes thickness at either side of the reveal.
+  {
+    const floor=farFloorAt(63.7,-277.6,1e3);
+    const station=[...far.tiles.cells.values()].filter(c=>c.lo[0]<65&&c.hi[0]>60.6&&c.lo[2]<-275&&c.hi[2]>-280)
+      .map(c=>c.stream.merged());
+    for(const x of [63.43,63.72,63.99]){
+      for(const h of [.33,1.03,1.79])for(const a of station)
+        clearRay([x,floor+h,-279.93],[x,floor+h,-275.29],'Waiting room doors',a);
+      for(const z of [-279.6,-275.6]){
+        const height=d=>{
+          const p=[x,floor+2,z+d];
+          const hit=station.map(a=>rayHit(p,at(p,Y,.1),a,PLASTER)).find(Boolean);
+          assert(hit,'Missing lintel over waiting room door');
+          return hit[1];
+        };
+        for(const d of [-.108,.108])assert(abs(height(d)-height(0))<.001,'Stepped door lining');
+      }
+    }
+    // Stand against the booking wall. The near plane must stay
+    // clear of the hanging uniform, even opposite either sleeve.
+    for(const z of [-279.042,-278.781,-278.52])for(const a of station){
+      const eye=[60.67+BODY,floor+1.42,z];
+      clearRay(eye,at(eye,X,-.128),'Waiting room uniform',a);
+    }
+    // Small coals used to hover over an empty iron scuttle.
+    for(let i=0;i<6;i++){
+      const p=add([64.75,floor+.38,-276.95],mul(dir(.31+i*TAU/6),.12));
+      assert(station.some(a=>rayHit(p,at(p,Y,-.15),a,CHAR)),'Hole in the coal scuttle');
+    }
+  }
+  // Probe both sides of the old straight edge in the frozen pool.
+  // The ice used to end in midair, 98 mm above the bed.
+  {
+    const tiles=[...far.tiles.cells.values()].filter(c=>c.lo[0]<129&&c.hi[0]>129&&c.lo[2]<-283&&c.hi[2]>-285)
+      .map(c=>c.stream.merged());
+    const levels=[-284.63,-283.96,-283.41].map(z=>{
+      const p=[129,farGround(129,z),z];
+      const ice=tiles.map(a=>rayHit(p,at(p,Y,.18),a,ICE)).find(Boolean);
+      assert(ice,'Missing ice below trestle');
+      return ice[1];
+    });
+    assert(max(...levels)-min(...levels)<.001,'Step in trestle pool');
+  }
+  // Look up beneath the water crane on the rising east ramp. The
+  // bag and its trailing chain used to pass right through the eye.
+  {
+    const tiles=[...far.tiles.cells.values()].filter(c=>c.lo[0]<100.5&&c.hi[0]>98&&c.lo[2]<-281&&c.hi[2]>-281.4)
+      .map(c=>c.stream.merged());
+    for(const [x,z] of [[98.32,-281.15],[98.389,-281.164],[99.449,-281.166]]){
+      const y=farFloorAt(x,z,1e3),p=[x,y+1.21,z];
+      for(const mesh of tiles)clearRay(p,at(p,Y,.471),'Water crane headroom',mesh);
+      if(x===98.32)assert(tiles.some(a=>rayHit(p,at(p,Y,1.13),a,ICE)),'Empty water crane hose');
+    }
+  }
+  // Broken pole on the telegraph line, capped round its splinters.
+  {
+    const p=[-83,farGround(-83,-288.6)+1.81,-288.6];
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<p[0]&&c.hi[0]>p[0]&&c.lo[2]<p[2]&&c.hi[2]>p[2]);
+    assert(cells.some(c=>rayHit(p,at(p,Y,-.22),c.stream.merged(),END_GRAIN)),'Hollow telegraph stump');
+  }
+  // The lamp handle should lie below the eye at the pump shelf.
+  {
+    const p=[105.425,farFloorAt(105.425,-274.7,1e3)+1.32,-274.7];
+    for(const c of far.tiles.cells.values())if(c.lo[0]<p[0]&&c.hi[0]>p[0]&&c.lo[2]<p[2]&&c.hi[2]>p[2])
+      clearRay(p,at(p,Y,.2),'Lamp above the shelf',c.stream.merged());
+  }
   let samples=0;
   // The missing stretch of rim exposes the stone under the ice.
   // Look down through the break, outside the edge of the frozen pool.
@@ -317,11 +597,36 @@ function check(){
       assert(cells.some(c=>rayHit(p,at(p,Y,-.056),c.stream.merged())),'Hole under the broken rim');
     }
   }
+  // Crossing the treeline should leave both porch lanterns lit.
+  for(const o of villageHouses)if(o.open){
+    const kit=far.kits.find(k=>k.places.some(p=>p.x===o.x&&p.z===o.z));
+    const p=[o.doorAt.a,2.28,o.d/2+.34];
+    for(const {stream} of kit.lods)
+      assert(rayHit(p,at(p,Z,.1),stream.merged(),LAMP),'Missing '+o.name+' door lamp');
+  }
+  // The glass stays aligned with the light seen through
+  // the lane at the well, the apothecary's stall and the lych-gate.
+  for(const [x,z,dx,dz] of [[...villageGreen,0,-.7],[...villageGreen,apothecary.x,apothecary.z+.45],[...villageYard.gate,0,0]]){
+    const kit=far.kits.find(k=>k.places.length===1&&k.places[0].x===x&&k.places[0].z===z);
+    const lamp=far.lights.find(l=>hypot(l.p[0]-x-dx,l.p[2]-z-dz)<.2);
+    const p=sub(lamp.p,[x,kit.places[0].y,z]);
+    for(const {stream} of kit.lods)
+      assert(rayHit(p,at(p,Z,.15),stream.merged(),LAMP),'Missing hanging lantern');
+  }
   // Inspect the assembled nave. A second rug laid over the runner
   // used to bury both borders and fight with their woven pattern.
   {
     const {x,z,F0}=villageChapelHouse;
     const kit=far.kits.find(k=>k.places.some(p=>p.x===x&&p.z===z));
+    // Check the pale enamel and both dark hands on the belfry,
+    // including the view from the far end of the spire path.
+    for(const {stream} of kit.lods){
+      const tower=stream.merged(),t=villageSteeple;
+      for(const [x,y,m] of [[.146,.223,PAPER],[.219,-.084,IRON],[-.224,-.073,IRON]]){
+        const p=[t.cx+x,13.85+y,t.z+.15];
+        assert(rayHit(p,at(p,Z,-.121),tower,m),'Missing chapel clock');
+      }
+    }
     const a=kit.lods[0].stream.merged();
     let brocade=0;
     for(let i=0;i<a.length;i+=12)if(a[i+11]===BROCADE&&abs(a[i+2])<.48&&abs(a[i+1]-F0-.008)<.001)brocade++;
@@ -356,12 +661,55 @@ function check(){
     assert(cells.some(c=>rayHit([x,y,z+side*.05],[x,y,z+side*.03],c.stream.merged())),'Gap in station cladding');
   }
   // The goods van lining stops at the sliding door. Look through
-  // both sides of the gap to just short of the dark inner partition.
+  // both sides of the gap up to the cargo behind the opening.
   {
     const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<89.4&&c.hi[0]>89&&c.lo[2]<-286.4&&c.hi[2]>-287.7);
     assert(cells.length);
     for(const c of cells)for(const x of [89.07,89.39])for(const y of [-1.95,-.52])
       clearRay([x,y,-286.4],[x,y,-287.7],'Van door',c.stream.merged());
+  }
+  // A wooden disk once hid all three dyes. Check through the centres
+  // and toward the staves on both sides of each actual yard tub.
+  {
+    const o=villageHouses.find(h=>h.name==='weaver');
+    const yard=far.kits.filter(k=>k.places.some(p=>p.x===o.x&&p.z===o.z)).map(k=>k.lods[0].stream.merged());
+    for(const [kind,x,z,,r] of villageYardItems.weaver)if(kind==='tub'){
+      for(const u of [-.56,0,.56]){
+        const a=[x+r*u,.65,z+.04],b=[a[0],.28,a[2]];
+        const ice=yard.map(data=>rayHit(a,b,data,ICE)).find(Boolean);
+        assert(ice,'No frozen dye at '+x);
+        for(const data of yard)clearRay(a,at(ice,Y,.001),'Lid over the dye',data);
+      }
+    }
+  }
+  // Look through the five gaps in the cottage grate. The recess must
+  // continue behind the coals, then meet the dark fireback.
+  {
+    const saved=batch;
+    try{
+      batch=new Stream();
+      aside(74,()=>villageRange(0));
+      const data=batch.merged();
+      for(let i=-2;i<=2;i++){
+        const x=i*.052;
+        clearRay([x,.55,.37],[x,.55,.18],'Kitchen grate',data);
+        assert(rayHit([x,.55,.18],[x,.55,-.26],data,CHAR),'Missing fireback');
+      }
+    }finally{batch=saved}
+  }
+  // Daylight should not show through the masonry when the dry-stone
+  // wall crosses a slope. The looser coping is above this test.
+  {
+    const saved=batch,ground=x=>x*.21;
+    try{
+      batch=new Stream();
+      aside(882,()=>villageDryWall(4,ground,0));
+      const wall=batch.merged();
+      for(let x=.13;x<4;x+=.21)for(let h=.12;h<1;h+=.16){
+        const y=ground(x)+h;
+        assert(rayHit([x,y,-.4],[x,y,.4],wall,ROCK),'Daylight in the churchyard wall');
+      }
+    }finally{batch=saved}
   }
   // Follow the visible side of each outside chimney up from the street.
   // A gap between the breast, its shoulder and the stack used to leave
@@ -433,6 +781,69 @@ function check(){
       }
     }
     assert.equal(ends.size,2,'Missing snow at the bridge nets');
+  }
+  // The chapel's deeply recessed joints still have masonry behind
+  // them. Probe between the rolls, clear of both edge mouldings.
+  {
+    const arch=[-104.25,farMere.level+3.16,-97.8],u=dir(-.498),n=cross(u,Y);
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<-100&&c.hi[0]>-109&&c.lo[2]<-95&&c.hi[2]>-101);
+    const radius=4.08+.24;
+    for(const side of [-1,1])for(let i=1;i<11;i++){
+      const t=i/11*Math.acos(2.04/radius);
+      const p=at(at(arch,Y,radius*sin(t)),u,side*(radius*cos(t)-2.04));
+      assert(cells.some(c=>rayHit(at(p,n,-.38),at(p,n,.38),c.stream.merged(),ROCK)),'Open joint in the Mere arch');
+    }
+  }
+  // A steep half-metre cell can be dry at one end and too deep
+  // to freeze at the other. The shelf between still bears weight.
+  {
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<-88&&c.hi[0]>-109&&c.lo[2]<-59&&c.hi[2]>-108);
+    const surface=(x,z,m)=>{
+      for(const c of cells){
+        if(x<c.lo[0]||x>c.hi[0]||z<c.lo[2]||z>c.hi[2])continue;
+        const hit=rayHit([x,farMere.level+.3,z],[x,farMere.level,z],c.stream.merged(),m);
+        if(hit)return hit[1];
+      }
+    };
+    for(const [x,z] of [[-92.13,-105.63],[-97.99,-104.77],[-91.65,-95.29]]){
+      assert(farMereOnIce(x,z));
+      assert(abs(surface(x,z,ICE)-farMere.level-.04)<.003,'Missing shelf of ice round the island');
+    }
+    // The banks behind the boathouse meet on two different grids.
+    assert(abs(surface(-107.001,-62.51,SNOW)-surface(-106.999,-62.51,SNOW))<.002,'Split drift beside the boathouse');
+  }
+
+  // Root vertices in the Mere's unshadowed reed and sedge meshes.
+  // Test the actual banks under the spread of each clump, since
+  // seating its centre alone can leave its downhill blades in air.
+  {
+    let rooted=0;
+    const [x0,x1,z0,z1]=farMere.box;
+    const outside=({x,z})=>x<x0-2||x>x1+2||z<z0-2||z>z1+3;
+    for(const kit of far.kits){
+      if(kit.shadow||!kit.places.length||kit.places.some(outside))continue;
+      const a=kit.lods[0].stream.merged();
+      for(let i=0;i<a.length;i+=12){
+        if(a[i+11]!==GRASS||a[i+7]!==0||a[i+1]>.13)continue;
+        for(const {rows:r} of kit.places){
+          const world=j=>r[j]*a[i]+r[j+1]*a[i+1]+r[j+2]*a[i+2]+r[j+3];
+          assert(world(4)<=max(farMere.level,farGround(world(0),world(8)))+.003,'Floating blade at the Mere');
+          rooted++;
+        }
+      }
+    }
+    assert(rooted,'No roots at the Mere');
+  }
+  // The shawl must clear both edges of the back rail. Test the high
+  // fold and the hollow beside it from above.
+  {
+    const [x,,,z]=farMere.jetty,along=dir(.3),across=cross(along,Y);
+    const top=[x+.8,farMere.deck+.91,z+2.1],cells=[...far.tiles.cells.values()];
+    for(const d of [.14,.21,.28,.327])for(const t of [.184,.2,.216]){
+      const p=at(at(top,along,d),across,t);
+      assert(cells.some(c=>p[0]>=c.lo[0]&&p[0]<=c.hi[0]&&p[2]>=c.lo[2]&&p[2]<=c.hi[2]&&
+        rayHit(at(p,Y,.04),p,c.stream.merged(),BROCADE)),'Shawl clipped by the jetty bench');
+    }
   }
   // The compass needle points at the island tree and is visible
   // from the workbench without looking through the hanging lantern.
@@ -532,9 +943,77 @@ function check(){
       const p=[x+u,ceiling(d),z+d];
       assert(cells.some(c=>rayHit(p,at(p,Y,.044),c.stream.merged(),SHINGLE)),'Missing shelter roof');
     }
+    // Both pipe bands turn in and meet the flue at the lower edge.
+    for(const h of [1.56,3.21]){
+      const p=[x-1.25+.068,F+h,z-1.05];
+      assert(cells.some(c=>rayHit(at(p,Y,-.004),at(p,Y,.004),c.stream.merged(),IRON)),'Detached stovepipe band');
+    }
     const lip=[x-1.8631,F+1.36,z+.374];
     assert(cells.some(c=>rayHit(lip,at(lip,Y,.004),c.stream.merged(),IRON)),'Detached lid on the middle tin');
     for(const room of far.rooms)assert(room.pitch.length===3&&room.pitch.every(Number.isFinite));
+  }
+  // Keep the lowest stem in each level of bracken and every grass
+  // blade in contact with the soil, including the steeper slopes.
+  for(const kit of [PW.plants.bracken,...PW.plants.tussocks])for(const lod of kit.lods){
+    const a=lod.stream.merged();
+    let roots=0,low=Infinity;
+    for(let i=0;i<a.length;i+=12)low=min(low,a[i+1]);
+    for(let i=0;i<a.length;i+=12){
+      if(a[i+11]!==GRASS||(kit===PW.plants.bracken?a[i+1]!==low:a[i+7]!==0))continue;
+      for(const {rows:r} of kit.places){
+        const world=j=>r[j]*a[i]+r[j+1]*a[i+1]+r[j+2]*a[i+2]+r[j+3];
+        assert(world(4)<=farGround(world(0),world(8))+.003,'Floating blade in the Pale Wood');
+        roots++;
+      }
+    }
+    assert(roots,'Missing Pale Wood stem roots');
+  }
+  // Probe the tilted litter at both distances, including the leaves
+  // near the edge of each patch. Keep the heels grounded and the
+  // blades above the surface even where the trail changes slope.
+  for(const [level,lod] of PW.plants.litter.lods.entries()){
+    const a=lod.stream.merged(),stride=36*(level?2:6);
+    let leaves=0,show=0;
+    for(let i=0;i<a.length&&a[i+11]===GRASS;i+=stride){
+      for(const {rows:r} of PW.plants.litter.places){
+        const gap=k=>{
+          const p=j=>r[j]*a[k]+r[j+1]*a[k+1]+r[j+2]*a[k+2]+r[j+3];
+          return p(4)-farGround(p(0),p(8));
+        };
+        assert(gap(i)<.001,'Loose leaf above the birch trail');
+        for(let j=i+12;j<i+stride;j+=12)if(gap(j)>0){show++;break}
+        leaves++;
+      }
+    }
+    assert(show>leaves*.92,'Buried leaf litter in the Pale Wood');
+  }
+  // Dead grass at the ravine hangs from the torn edge of the turf.
+  // Probe actual triangles around the bridge because the height field
+  // turns under the ledge.
+  {
+    const near=[...far.tiles.cells.values()].filter(c=>c.lo[0]<9&&c.hi[0]>-9&&c.lo[2]<-192&&c.hi[2]>-217);
+    const data=near.map(c=>({lo:c.lo,hi:c.hi,t:c.stream.merged()}));
+    let found=0;
+    for(const {t:a} of data)for(let i=0;i<a.length;i+=36){
+      if(a[i+11]!==GRASS||abs(a[i])>8||abs(a[i+2]+204)>10||a[i+1]-a[i+25]<.07)continue;
+      if(a[i+7]!==0||a[i+19]!==0||a[i+31]!==1)continue;
+      const p=[0,1,2].map(j=>(a[i+j]+a[i+j+12])*.5);
+      assert(data.some(({lo,hi,t})=>p[0]>=lo[0]-.01&&p[0]<=hi[0]+.01&&p[2]>=lo[2]-.01&&p[2]<=hi[2]+.01&&
+        (rayHit(at(p,Y,-.003),at(p,Y,.003),t,MOSS)||
+        rayHit(at(p,Z,-.003),at(p,Z,.003),t,MOSS))),'Loose tuft on the ravine lip');
+      found++;
+    }
+    assert(found,'No tufts on the ravine lip');
+  }
+  // At the far west wall, the ice rides over the gravel hump
+  // before it disappears beneath the lintel.
+  {
+    const {x,z,a}=pwCave();
+    for(const u of [x-.3,x-a]){
+      const p=[u,farGround(u,z)+.01,z];
+      assert([...far.tiles.cells.values()].some(c=>c.lo[0]<=u&&c.hi[0]>=u&&c.lo[2]<=z&&c.hi[2]>=z&&
+        rayHit(p,at(p,Y,.45),c.stream.merged(),ICE)),'Buried ice at ravine cave');
+    }
   }
   // Sample the edge of the spring and confirm that the actual ice lip
   // is exposed all around the pool, including on the bank by the pail.
@@ -574,10 +1053,28 @@ function check(){
     assert.equal(source[2]>11,name==='gateFlame');
   }
   for(const site of vigilSites){
-    const {o,point}=vigilFrame(...site);
+    const {o,point,across,front:normal}=vigilFrame(...site);
     assert(farBlocked(o[0],o[2],o[1]),'Missing shrine collision on '+site[0]);
     const [x,,z]=point(0,0,1.65);
     assert(farStandable(x,z,farGround(x,z)),'Cannot approach '+site[0]+' shrine');
+    // Keep the enamel visible around the entire device. In the
+    // wheel, two fine strokes cross the outer band near the rim.
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<o[0]+1&&c.hi[0]>o[0]-1&&
+      c.lo[2]<o[2]+1&&c.hi[2]>o[2]-1).map(c=>c.stream.merged());
+    for(let j=0;j<24;j++){
+      const a=(j+.5)*TAU/24,x=.219*cos(a),y=1.794+.219*sin(a);
+      assert(cells.some(c=>rayHit(point(x,y,.137),point(x,y,.111),c,LAMP)),'Broken shrine ring at '+site[3]);
+    }
+    // Both votive flames still use the mist and lamp response of
+    // the far country. No light should appear on the spent wicks.
+    const burning=new Set();
+    for(const a of cells)for(let i=0;i<a.length;i+=12){
+      if(a[i+11]!==LAMP)continue;
+      const q=sub(a.subarray(i,i+3),o),k=dot(q,normal);
+      if(k>.149&&k<.339&&q[1]>1.264&&q[1]<1.53)
+        burning.add(Math.round((dot(q,across)+.239)/.112));
+    }
+    assert.deepEqual([...burning].sort(),[1,4],'Wrong votive flames on '+site[3]);
   }
   for(const [name,index,side,build] of roadScenes){
     const f=roadFrame(name,index,side);
@@ -592,6 +1089,16 @@ function check(){
     if(build===vaultDoor){
       const [x,,z]=f.p(.596,0,1.497);
       assert(farBlocked(x,z,farGround(x,z)),'No collision for displaced slab');
+    }
+    if(build===boatCradle){
+      // The last strake rakes out furthest. The pale caps must
+      // still cover the outer corners of both tarred stems.
+      const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<f.x+3&&c.hi[0]>f.x-3&&
+        c.lo[2]<f.z+3&&c.hi[2]>f.z-3).map(c=>c.stream.merged());
+      for(const end of [-1,1])for(const edge of [-1,1]){
+        const p=f.p(end*(2.678+.09),1.826,edge*.0945);
+        assert(cells.some(c=>rayHit(at(p,Y,.01),at(p,Y,.06),c,WOOD)),'Exposed end of the boat stem');
+      }
     }
   }
   assert.equal(plots.length,plotSites.length);
