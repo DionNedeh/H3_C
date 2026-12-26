@@ -25,7 +25,7 @@ const farSites={
 // rectangle [x0, x1, z0, z1] that holds that water, if known: the mirror then draws only
 // what can show in it.
 const far={
-  region:0,door:0,waterLevel:null,waterBox:null,waterInView:null,onFrame:[],onSound:[],
+  region:0,door:0,waterLevel:null,waterBox:null,waterInView:null,waterCover:null,onFrame:[],onSound:[],
   areas:[],kits:[],lights:[],floors:[],colliders:[],rooms:[],fires:[],
   height:null,cover:null,built:false
 };

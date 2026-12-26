@@ -205,6 +205,10 @@ The wall eyes use one indexed draw per visible room pass, including the mirror. 
 
 The loft figure uses the existing room reflection and casts no shadow. The spiders share one mesh and at most one draw per visible pass. The three wandering lights share one draw during their short appearance. Meshes grow in pages and reuse their vertex storage during compression. Streams with up to 65,535 distinct vertices use 16-bit indices. The renderer culls moving objects per view and reuses the same visible ranges for depth and colour.
 
+Dense meshes are split into groups of at most 256 triangles. With `WEBGL_multi_draw`, the renderer can skip shorter gaps between visible groups without making another WebGL call. On the far side, the renderer checks instances at the edge of the view against the mesh for their selected level of detail. It rejects a copy only when one plane excludes the whole mesh. Each pass can reuse four recent selections of instance transforms until the streaming buffer wraps.
+
+The Black Mere reflection uses the convex hull of the water surface to exclude dry banks. When the whole hull is in front of the camera, its projected bounds limit the reflection pass, with room for ripples, blur and texture filtering. The main view and reflection still use the same conservative set of lights and rooms.
+
 On the far side, the game bakes soft contact shadows from ground-level obstacles into a single-channel texture when it builds the terrain. This uses about 1 MiB of texture storage and adds no shadow pass.
 
 The renderer asks for all its shader programs as it starts and lets them compile and link in the background, several at once where the browser supports `KHR_parallel_shader_compile` (Chrome, Edge and Safari). It waits for a program only when something is first drawn with it. The far side's programs are the largest, and nothing draws with them until the barred door opens, so they finish a few seconds after the opening view appears. Firefox cannot report whether a program has finished without waiting for it. There, the renderer waits for every program before the first frame, as it always did, so that play never stalls at a first use.

@@ -486,8 +486,8 @@ function renderer(canvas,exact=false){
     const vpFrustum=farFrustum(vp);
     const portalActive=portalOpen&&!farOutside(vpFrustum,[PORTAL.x0-.05,PORTAL.y0-.05,PORTAL.z-.09],[PORTAL.x1+.05,PORTAL.y1+.05,PORTAL.z+.09])?1:0;
     const frontShows=side===0||portalActive,showFar=side===1||portalActive;
-    // Compute Black Mere mirror frustum/scissor up front so far-side light & room culling
-    // stays exact for both the main view and the lake reflection.
+    // Compute the full Black Mere frustum before choosing the lights and
+    // rooms shared by the main view and the reflection.
     let farMirror=null;
     if(farWater){
       const L=far.waterLevel,box=far.waterBox;
@@ -497,10 +497,8 @@ function renderer(canvas,exact=false){
         const flipL=[1,0,0,0,0,-1,0,0,0,0,1,0,0,2*L,0,1],rvp=product(vp,flipL);
         const mx=.013+2/mirror.w,my=.013+2/mirror.h;
         const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];
-        const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);
-        const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];
         const planes=[...farFrustum(product(narrow(part),rvp)),...(box?farThroughWater(eye,box,L):[])];
-        farMirror={L,rvp,planes,scissor};
+        farMirror={L,rvp,planes,part,mx,my};
       }
     }
     const portalPlanes=portalActive?vpFrustum.concat(farThroughDoor(eye)):null;
@@ -643,7 +641,20 @@ function renderer(canvas,exact=false){
     // Keep the rectangle's reflection planes for selecting lights and
     // rooms above, even if the water itself is wholly out of frame.
     if(farMirror&&(!far.waterInView||far.waterInView(vpFrustum))){
-      const {L,rvp,planes,scissor}=farMirror;
+      const {L,rvp,mx,my}=farMirror;
+      let {planes,part}=farMirror;
+      // Both rectangles leave room for the full ripple and blur
+      // (at most .0105 in UV), plus two texels for filtering.
+      const area=far.waterCover&&far.waterCover(vp);
+      if(area){
+        const rect=[max(part[0],area[0]-mx),max(part[1],area[1]-my),min(part[2],area[2]+mx),min(part[3],area[3]+my)];
+        if(rect[2]>rect[0]&&rect[3]>rect[1]){
+          part=rect;
+          planes=[...farFrustum(product(narrow(rect),rvp)),...planes.slice(6)];
+        }
+      }
+      const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);
+      const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];
       all.mirrorMode=3;all.mirrorLevel=L;
       world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},
         {front:false,far:true,planes,scissor});

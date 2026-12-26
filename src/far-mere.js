@@ -1111,12 +1111,30 @@ function farMereRibbons(a,b){
 // The black water: one flat sheet at the surface, tucked a little under the banks so no
 // seam shows, and none of it under the island.
 function farMereWater(){
-  const L=farMere.level,surface=[];
+  const L=farMere.level,points=[];
   farMereRegion(-129,-59,-121,-56,1,(x,z)=>farMereEdge(x,z)>-3?farMereDepth(x,z)+.12:-1,poly=>{
     farMereFlat(poly,L,farMereTone.water,WATER);
-    for(const [x,z] of poly)surface.push(x,z);
+    for(const [x,z] of poly)points.push([Math.fround(x),Math.fround(z)]);
   });
-  farMere.surface=new Float32Array(surface);
+  // Only the convex hull can set the extremes of a plane test or a
+  // projection with positive w. Build its two chains from the same
+  // rounded corners that reach the GPU, dropping collinear points.
+  const hull=[];
+  function chain(){
+    const start=hull.length;
+    for(const p of points){
+      while(hull.length>start+1){
+        const n=hull.length,a=hull[n-2],b=hull[n-1];
+        if((b[0]-a[0])*(p[1]-a[1])>(b[1]-a[1])*(p[0]-a[0]))break;
+        hull.pop();
+      }
+      hull.push(p);
+    }
+    hull.pop(); // The next chain starts at this endpoint.
+  }
+  points.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  chain();points.reverse();chain();
+  farMere.surface=new Float32Array(hull.flat());
 }
 // The enclosing rectangle includes dry land. Skip a reflection only if
 // one view plane excludes every corner of the water itself, allowing
@@ -1130,6 +1148,23 @@ function farMereInView(planes){
     if(i===p.length)return false;
   }
   return true;
+}
+// With positive w throughout, a projected triangle stays inside the
+// bounds of its projected corners. Otherwise keep the full rectangle.
+function farMereCover(vp){
+  const p=farMere.surface,y=Math.fround(farMere.level);
+  let u0=1,v0=1,u1=0,v1=0,near=Infinity;
+  for(let i=0;i<p.length;i+=2){
+    const x=p[i],z=p[i+1],w=vp[3]*x+vp[7]*y+vp[11]*z+vp[15];
+    if(w<=0)return null;
+    const u=.5+.5*(vp[0]*x+vp[4]*y+vp[8]*z+vp[12])/w,v=.5+.5*(vp[1]*x+vp[5]*y+vp[9]*z+vp[13])/w;
+    u0=min(u0,u);v0=min(v0,v);u1=max(u1,u);v1=max(v1,v);near=min(near,w);
+  }
+  // A visible x/w can move by at most (dx+dw)/w. Allow the same
+  // three millimetres as above, halved in texture coordinates.
+  const r=i=>abs(vp[i])+abs(vp[4+i])+abs(vp[8+i]);
+  const dx=.0015*(r(0)+r(3))/near,dy=.0015*(r(1)+r(3))/near;
+  return [u0-dx,v0-dy,u1+dx,v1+dy];
 }
 // How deep the water may be and still freeze from the edge: half a metre to a metre.
 const farMereIceLimit=(x,z)=>.56+.44*smooth(.3,.7,farFbm(x*.07+9,z*.07+2,3));
@@ -3085,5 +3120,6 @@ far.onFrame.push(({eye,forward,region})=>{
   if(want===far.waterLevel||(want===null&&far.waterLevel!==L))return false;
   far.waterLevel=want;far.waterBox=want===null?null:farMere.box;
   far.waterInView=want===null?null:farMereInView;
+  far.waterCover=want===null?null:farMereCover;
   return true;
 });

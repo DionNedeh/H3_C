@@ -54,27 +54,43 @@ function check(){
   // its tested footprint. Keep grazing edges and spanning triangles.
   {
     const {surface:p,level:L}=farMere,points=new Set();
-    let edge=-Infinity,touched=false;
-    for(let i=0;i<p.length;i+=2){
-      points.add(p[i]+','+p[i+1]);
-      edge=max(edge,p[i]);
-    }
+    const turn=(i,x,z)=>{
+      const j=(i+2)%p.length;
+      return (p[j]-p[i])*(z-p[i+1])-(p[j+1]-p[i+1])*(x-p[i]);
+    };
     for(const c of far.tiles.cells.values()){
       const a=c.stream.merged();
       for(let i=0;i<a.length;i+=36)if(a[i+11]===WATER){
         const y=[a[i+1],a[i+13],a[i+25]];
         if(min(...y)>L+.021||max(...y)<L-.021)continue;
-        touched=true;
         for(let k=i;k<i+36;k+=12){
           assert.equal(a[k+1],Math.fround(L));
-          assert(points.has(a[k]+','+a[k+2]));
+          points.add(a[k]+','+a[k+2]);
+          for(let j=0;j<p.length;j+=2)assert(turn(j,a[k],a[k+2])>=0,'Water outside mirror bounds');
         }
       }
     }
-    assert(touched);
+    // Bounds cannot extend past the mesh either. Each turn is strict
+    // and each hull point is a corner of an emitted water triangle.
+    assert(p.length>=6);
+    let edge=-Infinity;
+    for(let i=0;i<p.length;i+=2){
+      const k=(i+4)%p.length;
+      assert(points.has(p[i]+','+p[i+1]));
+      assert(turn(i,p[k],p[k+1])>0);
+      edge=max(edge,p[i]);
+    }
     assert(!farMereInView([[1,0,0,-edge-.01]]));
     assert(farMereInView([[1,0,0,-edge-.002]]));
     assert(farMereInView([[1,0,0,94.01],[-1,0,0,-93.99]]));
+    const looking=(eye,target)=>product(perspective(1,16/9,.08,700),view(eye,target));
+    const vp=looking([0,3,-30],[-94,L,-90]),b=farMereCover(vp);
+    for(let i=0;i<p.length;i+=2){
+      const x=p[i],z=p[i+1],w=vp[3]*x+vp[7]*L+vp[11]*z+vp[15];
+      const coord=k=>.5+.5*(vp[k]*x+vp[4+k]*L+vp[8+k]*z+vp[12+k])/w;
+      assert(coord(0)>=b[0]&&coord(0)<=b[2]&&coord(1)>=b[1]&&coord(1)<=b[3]);
+    }
+    assert.equal(farMereCover(looking([-94,0,-90],[-102,L,-85])),null);
   }
   // The contact map follows the terrain grid, with no projected smudge
   // under objects suspended above it. Overlapping feet do not stack.
