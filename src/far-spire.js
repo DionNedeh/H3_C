@@ -484,23 +484,20 @@ function spireStandard(F,side){
       return P(x,y,j===0?3.555:r+.113+.046*sin(t*TAU*3+.5*y)+.062*exp(-((y-3.42)**2)*19));
     });
     if(prev)for(let i=0;i<N;i++){
-      const normal=norm(cross(sub(prev[i+1],prev[i]),sub(row[i],prev[i])));
+      // Weave the remaining gold thread into the cloth itself. Follow
+      // each fold through the corners where the two bands cross.
+      const vertical=(i===1||i===10)&&j!==7;
+      const horizontal=j===1||j===8&&i!==4&&i!==9;
+      const xs=vertical?[0,i===1?.21:.79,1]:[0,1],ys=horizontal?[0,.075,1]:[0,1];
       const col=mul(cloth,.8+.23*sin(i*1.7+j*.39));
-      for(const [p,k] of [[prev[i],i],[row[i+1],i+1],[row[i],i],[prev[i],i],[prev[i+1],i+1],[row[i+1],i+1]])
-        V(p,normal,k/N,(bar+F-p[1])/(bar-ends[k]),col,BROCADE);
-      // Sew a tarnished border onto the folds, with gaps where the
-      // thread has gone. Keep the edging on the same cloth triangles.
-      const stitch=(a,b,c,d)=>{
-        const lift=q=>at(q,n,.004);
-        face(lift(a),lift(b),lift(c),lift(d),normal,brass,BRASS,.014,.2);
-      };
-      if((i===1||i===10)&&j!==7){
-        const f=i===1?0:1,k=i+f,inner=k+1-2*f;
-        stitch(prev[k],lerp(prev[k],prev[inner],.21),lerp(row[k],row[inner],.21),row[k]);
-      }
-      if(j===1||j===8&&i!==4&&i!==9){
-        const a=prev[i],b=prev[i+1];
-        stitch(a,b,lerp(b,row[i+1],.075),lerp(a,row[i],.075));
+      const point=(x,y)=>lerp(lerp(prev[i],prev[i+1],x),lerp(row[i],row[i+1],x),y);
+      for(let h=1;h<ys.length;h++)for(let k=1;k<xs.length;k++){
+        const x=xs[k-1],xx=xs[k],y=ys[h-1],yy=ys[h];
+        const a=point(x,y),b=point(xx,y),c=point(xx,yy),e=point(x,yy);
+        const n=norm(cross(sub(b,a),sub(e,a)));
+        const gold=(horizontal&&h===1)||(vertical&&k===(i===1?1:2));
+        for(const [p,t] of [[a,x],[c,xx],[e,x],[a,x],[b,xx],[c,xx]])
+          V(p,n,(i+t)/N,(bar+F-p[1])/(bar-mix(ends[i],ends[i+1],t)),gold?brass:col,gold?BRASS:BROCADE);
       }
     }
     prev=row;
@@ -725,11 +722,15 @@ function spireButtress(deg,F){
     }
   });
   stages.forEach(([y0,y1,out,w],i)=>{
+    // Recessed bedding fills the joints all the way to the back of
+    // the buttress. Stop below the uneven edge of the last course.
+    let head=y0;
     for(let y=y0;y<y1-.05;){
       let h=rnd(.3,.38);
       if(y1-(y+h)<.15)h=y1-y;
       // The topmost course is broken: one block left and that one short.
       const last=y+h>=y1-1e-3&&i===2,len=last?out*rnd(.35,.8):out;
+      if(!last)head=y+h;
       const split=len>1.1?[0,rnd(.4,.6)*len,len]:[0,len];
       for(let j=1;j<split.length;j++){
         const c=at(at(base,d,r0+(split[j-1]+split[j])/2),Y,y+h/2);
@@ -737,6 +738,10 @@ function spireButtress(deg,F){
       }
       y+=h;
     }
+    aside(seed,()=>{
+      const p=at(at(base,d,r0+out/2),Y,(y0+head)/2);
+      block(p,mul(d,out-.036),mul(Y,head-y0+.006),mul(t,w-.036),mul(T.mortar,.63),SLATE);
+    });
     if(i<2){
       // The weathering up to the next stage, frosted on its slope.
       const [ny0,,nout,nw]=stages[i+1];
@@ -824,15 +829,28 @@ function spireCourses(o,u,n,w0,w1,y0,y1,shade,course=.43){
 // A gable: a steep front with a pierced lozenge, raking copings and a bud on its point.
 function spireGable(o,u,n,w,h,deep,col,{bud=.1,leaves=2}={}){
   const P=(x,y,d=0)=>at(at(at(o,u,x),Y,y),n,d),mid=P(0,h*.3,-deep/2);
-  spireFacet(P(-w/2,0),P(0,h),P(w/2,0),n,mul(col,.8));
+  // Sink the dark lozenge below a bevel cut into the front of the
+  // coping. The return is visible from the gallery at a grazing angle.
+  const lower=P(0,h*.12),upper=P(0,h*.6),tip=P(0,h),foot=P(0,0),stone=mul(col,.8);
+  const recess=[P(0,h*.16,-.029),P(-w*.102,h*.34,-.029),P(0,h*.55,-.029),P(w*.102,h*.34,-.029)];
   for(const s of [-1,1]){
+    const corner=P(s*w/2,0),side=P(s*w*.13,h*.34),inner=recess[2+s];
+    spireFacet(foot,corner,lower,n,stone);
+    spireFacet(lower,corner,side,n,stone);
+    spireFacet(corner,tip,side,n,stone);
+    spireFacet(side,tip,upper,n,stone);
+    for(const [a,b,c] of [[lower,recess[0],.96],[upper,recess[2],.57]]){
+      const normal=norm(cross(sub(side,a),sub(b,a)));
+      const m=dot(normal,n)>0?normal:mul(normal,-1);
+      spireFacet(a,b,side,m,mul(col,c));
+      spireFacet(side,b,inner,m,mul(col,c));
+    }
+    spireFacet(recess[0],inner,recess[2],n,mul(spireTone.core,.5));
     spireQuad(P(s*w/2,0),P(0,h),P(0,h,-deep),P(s*w/2,0,-deep),mul(col,.95),SLATE,mid,true);
     const a=P(s*w*.55,-h*.05,.012),b=P(0,h+w*.03,.012);
     plumbBeam(a,b,w*.13,w*.2,col,SLATE);
     for(let i=0;i<leaves;i++)spireCrocket(lerp(a,b,(i+.9)/(leaves+.7)),norm(add(mul(u,s),mul(Y,.35))),w*.13,col);
   }
-  const e=[P(0,h*.12,.006),P(-w*.13,h*.34,.006),P(0,h*.6,.006),P(w*.13,h*.34,.006)];
-  spireFacet(e[0],e[1],e[2],n,mul(spireTone.core,.5));spireFacet(e[0],e[2],e[3],n,mul(spireTone.core,.5));
   if(bud)lathe(P(0,h+w*.03,.01),[[bud*.3,0],[bud*.8,bud],[bud*.35,bud*1.7],[0,bud*2.7]],5,col,SLATE);
 }
 // A stone leaf curling out from an edge.
@@ -1149,7 +1167,12 @@ function spireOpening(o,F,G){
           const a=rim[j],b=rim[(j+1)%4],tilt=norm(cross(sub(a,boss),sub(b,boss)));
           spireFacet(a,b,boss,dot(tilt,n)<0?mul(tilt,-1):tilt,j<2?dark:brass,BRASS);
         }
-        face(on(.01,.079,.003),on(.99,.079,.003),on(.99,.138,.003),on(.01,.138,.003),n,brass,BRASS,width,.015);
+        const line=[on(.01,.079,.003),on(.99,.079,.003),on(.99,.138,.003),on(.01,.138,.003)];
+        face(...line,n,brass,BRASS,width,.015);
+        for(let j=0;j<4;j++){
+          const a=line[j],b=line[(j+1)%4],v=at(a,n,-.006);
+          face(a,b,at(b,n,-.006),v,norm(cross(sub(b,a),sub(v,a))),dark,BRASS,hypot(...sub(b,a)),.006);
+        }
       }
       for(let j=0;j<4;j++){
         const A=p[j],B=p[(j+1)%4],across=norm(cross(sub(B,A),n));
@@ -1584,7 +1607,7 @@ function spireArmillary(G){
     tube(mark(radius+.013,0),mark(long?.348:.382,0),long?.014:.009,.004,brass,BRASS,5);
     if(long){
       tube(mark(radius,-.041),mark(radius,.039),.023,.025,iron,IRON,6,true);
-      tube(mark(radius,-.043),mark(radius,-.051),.019,.014,[.081,.24,.281],LAMP,6,true);
+      tube(mark(radius,-.039),mark(radius,-.051),.019,.014,[.081,.24,.281],LAMP,6,true);
     }
   }
   // Saddle let into the real slope of the parapet. Its two stays meet

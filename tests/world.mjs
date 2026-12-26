@@ -392,6 +392,26 @@ function check(){
       }
     }
   }
+  // A sightline across the cheeks of a buttress must meet stone
+  // even in the joints between courses. Test without the standards.
+  {
+    const saved=batch,F=farSpire.floor;
+    for(const deg of [67.5,112.5,247.5,292.5]){
+      const along=dir(deg*PI/180+PI/2);
+      let stone;
+      try{
+        batch=new Stream();
+        aside(farSeed('spire/bedding/'+deg),()=>spireButtress(deg,F));
+        stone=batch.merged();
+      }finally{batch=saved}
+      for(const [r,y0,y1] of [[3.73,.61,2.89],[3.18,3.55,6.1]]){
+        for(let y=y0;y<y1;y+=.01){
+          const p=spirePolar(r,deg,F+y);
+          assert(rayHit(at(p,along,-.53),at(p,along,.53),stone,SLATE),'Open joint through buttress at '+p);
+        }
+      }
+    }
+  }
   // The stones lining the Spire's two doorways run on through both faces
   // of the wall. Ending in the planes of its dark core, their ends used
   // to flicker against the fill above each arch as the viewer moved.
