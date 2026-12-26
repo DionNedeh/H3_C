@@ -278,6 +278,13 @@ class Stream {
     if(this.parts.length!==1)this.parts=[this.copyParts(new Float32Array(this.count*12))];
     return this.parts[0];
   }
+  // Tile pages already end on triangle boundaries. A mesh written
+  // vertex by vertex can split a triangle across two pages.
+  trianglePages(){
+    this.finishPage();
+    if(this.parts.some(p=>p.length%36))this.merged();
+    return this.parts;
+  }
   // Culling: a pass skips the parts of a stream that lie wholly outside its view. Two ways to
   // cut a stream into parts, both before upload; either leaves this.cells, runs of the buffer
   // each with a box [lo, hi], in buffer order.
@@ -313,15 +320,12 @@ class Stream {
   // reach(data, i, r) puts in r how far the vertex shader may move the vertex at float i,
   // along x, y and z: the wind in the plants, the draught in the curtains.
   chunk(limit,reach,margin=0,cap=256,pad=0){
-    // Tile pages end on triangle boundaries, so their boxes can be
-    // built before gathering any of the pages into a staging buffer.
-    this.finishPage();
-    if(this.parts.some(p=>p.length%36))this.merged();
+    const pages=this.trianglePages();
     const cells=[];
     let run=null;
     const lo=[0,0,0],hi=[0,0,0],r=[0,0,0];
     let first=0,dx=limit,dy=limit,dz=limit;
-    for(const src of this.parts)for(let b=0;b<src.length;b+=36,first+=3){
+    for(const src of pages)for(let b=0;b<src.length;b+=36,first+=3){
       // Seed the bounds with the first corner instead of clearing both
       // arrays and comparing that corner with six infinities per triangle.
       if(reach)reach(src,b,r);

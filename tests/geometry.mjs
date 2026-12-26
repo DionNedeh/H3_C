@@ -1000,6 +1000,46 @@ function check(){
     assert.deepEqual(clipped(1.004),[3,3]);
   }
 
+  // Two opaque faces either side of a gap. Each must hide only boxes
+  // behind that face, even if together they catch every sample ray.
+  {
+    const eye=[0,0,0],vp=perspective(PI/2,1,.08,700);
+    const camera={eye,vp,rays:[1,0,0,0,1,0,0,0,-1]};
+    function wall(x0,x1,reverse=false,m=ROCK){
+      const s=new Stream(),a=[x0,-2,-2],b=[x1,-2,-2],c=[x1,2,-2],d=[x0,2,-2];
+      s.vertex(a,Z,0,0,paint,m);
+      s.grow(); // Deliberately split the first triangle.
+      for(const p of reverse?[c,b,a,d,c]:[b,c,a,c,d])s.vertex(p,Z,0,0,paint,m);
+      s.cullable=true;
+      return s;
+    }
+    const screens=new Map();
+    farScreens(wall(-2,2,true),screens); // culled back face
+    farScreens(wall(-2,2,false,WINDOW),screens);
+    farScreens(wall(-2,2),screens,null,1); // beyond the near LOD
+    assert.equal(farBlockers(screens,camera),null);
+    farScreens(wall(-2,-.05),screens);
+    farScreens(wall(.05,2),screens);
+    const cuts=farBlockers(screens,camera);
+    assert.equal(cuts.length,2);
+    const left=[-2,-1,-5,-1,1,-4],right=[1,-1,-5,2,1,-4];
+    assert(farHidden(cuts,...left)&&farHidden(cuts,...right));
+    assert(!farHidden(cuts,-2,-1,-5,2,1,-4));
+    assert(!farHidden(cuts,-1,-1,-2,-.5,1,-1));
+    assert(!farHidden(cuts,-1,-1,-2.01,-.5,1,-2.005));
+    cullBy(farFrustum(vp).concat(...cuts));
+    const all=cullPlaneMask()&~63;
+    const parent=farBlockedMask([-3,-1,-5,3,1,-4],0,all);
+    assert(parent>0&&parent!==all);
+    const r=[];
+    visibleInstances(r,0,3,[...left,-.1,-1,-5,.1,1,-4,...right],0,null,null,parent);
+    assert.deepEqual(r,[1,1]);
+    // A tilted wall crossing the near plane cannot hide anything.
+    const tilted=new Map();
+    farScreens(wall(-2,2),tilted,[1,0,0,0,0,1,0,0,1,0,1,0]);
+    assert.equal(farBlockers(tilted,camera),null);
+  }
+
   // One triangle spans several local boxes. Each of its corners can
   // fail a different plane even while its middle is visible.
   {
