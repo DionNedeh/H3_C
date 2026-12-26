@@ -530,6 +530,50 @@ function check(){
     }
     assert.equal(ends.size,2,'Missing snow at the bridge nets');
   }
+  // The chapel's deeply recessed joints still have masonry behind
+  // them. Probe between the rolls, clear of both edge mouldings.
+  {
+    const arch=[-104.25,farMere.level+3.16,-97.8],u=dir(-.498),n=cross(u,Y);
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<-100&&c.hi[0]>-109&&c.lo[2]<-95&&c.hi[2]>-101);
+    const radius=4.08+.24;
+    for(const side of [-1,1])for(let i=1;i<11;i++){
+      const t=i/11*Math.acos(2.04/radius);
+      const p=at(at(arch,Y,radius*sin(t)),u,side*(radius*cos(t)-2.04));
+      assert(cells.some(c=>rayHit(at(p,n,-.38),at(p,n,.38),c.stream.merged(),ROCK)),'Open joint in the Mere arch');
+    }
+  }
+  // Root vertices in the Mere's unshadowed reed and sedge meshes.
+  // Test the actual banks under the spread of each clump, since
+  // seating its centre alone can leave its downhill blades in air.
+  {
+    let rooted=0;
+    const [x0,x1,z0,z1]=farMere.box;
+    const outside=({x,z})=>x<x0-2||x>x1+2||z<z0-2||z>z1+3;
+    for(const kit of far.kits){
+      if(kit.shadow||!kit.places.length||kit.places.some(outside))continue;
+      const a=kit.lods[0].stream.merged();
+      for(let i=0;i<a.length;i+=12){
+        if(a[i+11]!==GRASS||a[i+7]!==0||a[i+1]>.13)continue;
+        for(const {rows:r} of kit.places){
+          const world=j=>r[j]*a[i]+r[j+1]*a[i+1]+r[j+2]*a[i+2]+r[j+3];
+          assert(world(4)<=max(farMere.level,farGround(world(0),world(8)))+.003,'Floating blade at the Mere');
+          rooted++;
+        }
+      }
+    }
+    assert(rooted,'No roots at the Mere');
+  }
+  // The shawl must clear both edges of the back rail. Test the high
+  // fold and the hollow beside it from above.
+  {
+    const [x,,,z]=farMere.jetty,along=dir(.3),across=cross(along,Y);
+    const top=[x+.8,farMere.deck+.91,z+2.1],cells=[...far.tiles.cells.values()];
+    for(const d of [.14,.21,.28,.327])for(const t of [.184,.2,.216]){
+      const p=at(at(top,along,d),across,t);
+      assert(cells.some(c=>p[0]>=c.lo[0]&&p[0]<=c.hi[0]&&p[2]>=c.lo[2]&&p[2]<=c.hi[2]&&
+        rayHit(at(p,Y,.04),p,c.stream.merged(),BROCADE)),'Shawl clipped by the jetty bench');
+    }
+  }
   // The compass needle points at the island tree and is visible
   // from the workbench without looking through the hanging lantern.
   {
