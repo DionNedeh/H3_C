@@ -654,6 +654,19 @@ function farHullOutside(mask,B,R,o){
   }
   return false;
 }
+// A building placed just once can use the same range tests as a tile.
+// Pull the view into the building's local axes, allowing the same three
+// millimetres of clearance as the whole-instance test above.
+function farLocalPlanes(planes,R,out){
+  for(let i=0;i<planes.length;i++){
+    const p=planes[i],a=p[0],b=p[1],c=p[2],q=out[i];
+    q[0]=a*R[0]+b*R[4]+c*R[8];
+    q[1]=a*R[1]+b*R[5]+c*R[9];
+    q[2]=a*R[2]+b*R[6]+c*R[10];
+    q[3]=a*R[3]+b*R[7]+c*R[11]+p[3]+.003*(abs(a)+abs(b)+abs(c));
+  }
+  return out;
+}
 // Only descend to individual copies at a cell's visible edge. The parent
 // keeps its original LOD, mirror classification and submission order.
 function visibleInstances(r,first,count,boxes,mask=cullPlaneMask(),hull=null,data=null){
@@ -897,7 +910,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   // A large tile can contain a whole building. Keep its original order
   // and material classification, but skip parts outside the view.
   const cells=[...far.tiles.cells.values()],glassCells=[...far.glassTiles.cells.values()];
-  for(const c of cells)if(c.stream.count>12288)c.stream.chunk(6);
+  const split=s=>s.chunk(2.5,null,.08,128,.003);
+  for(const c of cells)if(c.stream.count>3072)split(c.stream);
   for(const c of [...cells,...glassCells]){
     c.full=[0,c.stream.count];
     c.stream.upload(gl);
@@ -909,7 +923,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     if(!c.stream.groupSpan||farInside(planes,c.lo,c.hi))return c.full;
     // These tiles already have separate draws. Only shorten the
     // joins for a plain view, leaving the water and door cuts alone.
-    const gap=planes.length>6?4096:min(4096,drawSome.maxGap);
+    const gap=planes.length>6?4096:drawSome.maxGap;
     const ranges=c.stream.visiblePass(planes,-1,-Infinity,null,gap)[0];
     return ranges.length?ranges:null;
   }
@@ -975,6 +989,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
     for(const lod of kit.lods){
       lod.hull=farLodHull(lod.stream);
+      if(k===1&&lod.stream.count>3072)split(lod.stream);
       lod.stream.upload(gl);
       gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);
       for(let i=0;i<3;i++){
@@ -985,9 +1000,13 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     }
   }
   const gather=farInstanceBatch(gl);
-  // Draws one of kitDraws' draws: [kit, level, buffer, first, count, crossMirror].
+  const localPlanes=Array.from({length:6},()=>[0,0,0,0]);
+  const buildingGap=drawSome.multi?drawSome.maxGap:8192;
   function drawRun(d){
     const lod=d[0].lods[d[1]],buffer=d[2],first=d[3];
+    // Only a single fixed copy can carry ranges. Its VAO always
+    // points at the first and only set of placement attributes.
+    if(d[6]){drawSome(lod.stream,d[6]);return}
     gl.bindVertexArray(lod.stream.vao);
     // The VAO remembers both the buffer and offset of each row. Depth
     // and colour usually consume the very same instance run.
@@ -1001,7 +1020,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   // The runs of copies a pass finds in a kit, by level of detail: those clear of the mirror
   // and those that cross it. Each kit keeps its own lists from one pass to the next.
   for(const kit of far.kits)kit.runs=[kit.lods.map(()=>[]),kit.lods.map(()=>[])];
-  // The kits' draws for one pass, each [kit, level, buffer, first, count, crossMirror].
+  // Draws hold [kit, level, buffer, first, count, crossMirror, optional index ranges].
   function kitDraws(eye,planes,shadow=false,mirrorY=null){
     const draws=[];
     let kit,lods,B,runsSafe,runsCross;
@@ -1058,7 +1077,16 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
         const l=farLod(lods,eye,B,root.at,false);
         if(l<0||!lods[l].stream.count)continue;
         if(mask&&farHullOutside(mask,lods[l].hull,kit.data,root.first*12))continue;
-        draws.push([kit,l,kit.instances,root.first,root.count,mirrorY!==null&&B[root.at+1]<mirrorY]);
+        const d=[kit,l,kit.instances,root.first,root.count,mirrorY!==null&&B[root.at+1]<mirrorY];
+        const s=lods[l].stream;
+        if(mask&&s.groupSpan&&!shadow&&planes.length===6){
+          const local=farLocalPlanes(planes,kit.data,localPlanes);
+          const ranges=s.visiblePass(local,-1,-Infinity,null,buildingGap)[0];
+          cullBy(planes); // resume the kit walk in world space
+          if(!ranges.length)continue;
+          if(ranges.length>2||ranges[1]!==s.count)d.push(ranges);
+        }
+        draws.push(d);
         continue;
       }
       runsSafe=kit.runs[0];runsCross=mirrorY!==null?kit.runs[1]:null;

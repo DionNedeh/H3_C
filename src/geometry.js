@@ -312,7 +312,7 @@ class Stream {
   // run so it cannot grow with every triangle.
   // reach(data, i, r) puts in r how far the vertex shader may move the vertex at float i,
   // along x, y and z: the wind in the plants, the draught in the curtains.
-  chunk(limit,reach,margin=0,cap=256){
+  chunk(limit,reach,margin=0,cap=256,pad=0){
     // Tile pages end on triangle boundaries, so their boxes can be
     // built before gathering any of the pages into a staging buffer.
     this.finishPage();
@@ -348,6 +348,9 @@ class Stream {
         }
       }
     }
+    // Static tile and building corners are later projected as floats.
+    // Round the culling boxes outwards after deciding the runs.
+    if(pad)for(const c of cells)for(let j=0;j<3;j++){c.lo[j]-=pad;c.hi[j]+=pad}
     this.cells=cells;
     this.group();
   }

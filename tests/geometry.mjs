@@ -921,6 +921,26 @@ function check(){
     assert(kept>2000);
   });
 
+  // Pull a clipping plane through the leaning, scaled instance above.
+  // The result at any point includes a 3 mm allowance on each world axis.
+  {
+    const planes=farFrustum(product(perspective(.9,1.4),view([3,2,1],[6,3,1])));
+    const local=farLocalPlanes(planes,rows,planes.map(()=>[]));
+    for(const p of [[1,2,0],[-1,8,2],[0,0,-1]]){
+      const world=[0,4,8].map(i=>p[0]*rows[i]+p[1]*rows[i+1]+p[2]*rows[i+2]+rows[i+3]);
+      planes.forEach((q,i)=>{
+        const expected=dot(q,world)+q[3]+.003*(abs(q[0])+abs(q[1])+abs(q[2]));
+        assert(abs(dot(local[i],p)+local[i][3]-expected)<1e-9);
+      });
+    }
+    const s=new Stream();
+    for(const x of [0,8])for(const p of [[x,0,0],[x+1,0,0],[x,1,0]])s.vertex(p,Z,0,0,paint,ROCK);
+    s.chunk(2.5,null,.08,128,.003);
+    const clipped=x=>s.visiblePass([[1,0,0,-x]],-1,-Infinity,null,0)[0];
+    assert.deepEqual(clipped(1.002),[0,6]);
+    assert.deepEqual(clipped(1.004),[3,3]);
+  }
+
   // One triangle spans several local boxes. Each of its corners can
   // fail a different plane even while its middle is visible.
   {
