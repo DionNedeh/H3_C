@@ -613,24 +613,6 @@ function appendInstances(r,first,count){
   if(last>=0&&r[last]+r[last+1]===first)r[last+1]+=count;
   else r.push(first,count);
 }
-// Main and shadow views have six planes. Door and water add five.
-// A larger future set can safely drop extras to fit a positive mask.
-function farPlaneMask(){return (1<<min(cull.n,30))-1}
-// Retain only the frustum planes that cut the current box. Its children
-// all clear the other planes. A box outside even one returns -1.
-function farCutMask(B,o,mask){
-  const P=cull.p,X=cull.x,Y=cull.y,Z=cull.z;
-  let cut=0;
-  while(mask){
-    const bit=mask&-mask,i=31-Math.clz32(bit),j=i*4;
-    if(P[j]*B[o+3-X[i]]+P[j+1]*B[o+5-Y[i]]+P[j+2]*B[o+7-Z[i]]+P[j+3]<0){
-      if(P[j]*B[o+X[i]]+P[j+1]*B[o+Y[i]]+P[j+2]*B[o+Z[i]]+P[j+3]<0)return -1;
-      cut|=bit;
-    }
-    mask-=bit;
-  }
-  return cut;
-}
 // Boxes around clusters of vertices, shared by all copies of this mesh.
 // They stay in local space and do not affect which level of detail a
 // cell uses. A triangle can span boxes, so reject only when every box
@@ -674,9 +656,9 @@ function farHullOutside(mask,B,R,o){
 }
 // Only descend to individual copies at a cell's visible edge. The parent
 // keeps its original LOD, mirror classification and submission order.
-function visibleInstances(r,first,count,boxes,mask=farPlaneMask(),hull=null,data=null){
+function visibleInstances(r,first,count,boxes,mask=cullPlaneMask(),hull=null,data=null){
   for(let i=first;i<first+count;i++){
-    const cut=farCutMask(boxes,i*6,mask);
+    const cut=cullCutMask(boxes,i*6,mask);
     if(cut>=0&&(!cut||!hull||!farHullOutside(cut,hull,data,i*12)))appendInstances(r,i,1);
   }
 }
@@ -1025,12 +1007,12 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     let kit,lods,B,runsSafe,runsCross;
     const ex=eye[0],ey=eye[1],ez=eye[2];
     if(planes)cullBy(planes);
-    const active=planes?farPlaneMask():0;
+    const active=planes?cullPlaneMask():0;
     // One walk and one tally serve every kit, working on whichever is current. The walk
     // works out farLod's two distances in place: it is the far side's busiest loop.
     const visit=(n,mask)=>{
       const o=n.at;
-      if(mask){mask=farCutMask(B,o,mask);if(mask<0)return}
+      if(mask){mask=cullCutMask(B,o,mask);if(mask<0)return}
       let dx=max(B[o]-ex,0,ex-B[o+3]),dy=max(B[o+1]-ey,0,ey-B[o+4]),dz=max(B[o+2]-ez,0,ez-B[o+5]);
       let d=sqrt(dx*dx+dy*dy+dz*dz),l=0;
       while(l<lods.length&&!(d<=lods[l].until))l++;
@@ -1071,7 +1053,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       lods=kit.lods;B=kit.nodeBox;
       // Fast path for single-cell kits (many unique buildings/props): one box test, no runs.
       if(!root.kids&&!kit.boxes){
-        const mask=farCutMask(B,root.at,active);
+        const mask=cullCutMask(B,root.at,active);
         if(mask<0)continue;
         const l=farLod(lods,eye,B,root.at,false);
         if(l<0||!lods[l].stream.count)continue;
@@ -1149,7 +1131,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       // keep lights reaching the camera ahead of more distant ones.
       const d=sqrt(dx*dx+dy*dy+dz*dz);
       const facing=clamp((dx*forward[0]+dy*forward[1]+dz*forward[2])/max(.001,d));
-      const energy=min(4,sqrt(max(...l.color)*l.gain));
+      const energy=min(4,sqrt(max(l.color[0],l.color[1],l.color[2])*l.gain));
       const weight=(1+.18*energy+.03*r)*(1+.52*facing);
       lightPick.offer(d<r?d-r:(d-r+2)/weight,i);
     }

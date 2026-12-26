@@ -610,6 +610,13 @@ function check(){
       }
       s.count=first;s.group();
       assert.equal(s.groups.length,Math.ceil(cells/16));
+      // Only the last plane cuts the geometry. Cover the high bit
+      // of the mask, the full-set fallback and the empty set.
+      for(const n of [0,30,31,67]){
+        const planes=Array(n).fill([0,0,0,1]);
+        if(n)planes[n-1]=[1,0,0,0];
+        for(const args of [[planes],[planes,1,0,[0,1,0],0]])assert.deepEqual(s.visiblePass(...args),plain(s,...args));
+      }
       for(let trial=0;trial<160;trial++){
         const eye=[rnd(-30,30),rnd(.5,5),rnd(-30,30)];
         const planes=farFrustum(product(perspective(rnd(.4,1.6),rnd(.6,2),.06,rnd(15,300)),
@@ -834,7 +841,7 @@ function check(){
     const selection=planes=>{
       cullBy(planes);
       const r=[];
-      visibleInstances(r,1,1,bounds,farPlaneMask(),hull,data);
+      visibleInstances(r,1,1,bounds,cullPlaneMask(),hull,data);
       return r;
     };
     assert.deepEqual(selection([[1,0,0,-6],[0,1,0,-4.1]]),[1,1]);
@@ -846,7 +853,7 @@ function check(){
     // Auxiliary water and doorway planes use the original world box.
     const planes=Array(10).fill([1,0,0,0]).concat([[1,1,1,-12.01]]);
     assert.deepEqual(selection(planes),[1,1]);
-    assert.equal(farCutMask(bounds,6,farPlaneMask()),1<<10);
+    assert.equal(cullCutMask(bounds,6,cullPlaneMask()),1<<10);
   }
 
   // A stationary main view can keep disjoint instance rows across a reflection.

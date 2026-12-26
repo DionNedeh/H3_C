@@ -72,8 +72,8 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       // which thins out over the ground's own colors instead.
       SNOW=42;
 let closedDepth=0;
-// Batch disjoint ranges from one VAO when supported. Both paths consume
-// the same ordered index ranges. Only the offsets are measured in bytes.
+// Batch disjoint ranges from one VAO when supported. Both paths keep
+// the supplied order. Only the offsets are measured in bytes.
 function rangeDrawer(gl){
   const multi=gl.getExtension('WEBGL_multi_draw');
   let counts=new Int32Array(32),offsets=new Int32Array(32);
@@ -127,6 +127,39 @@ function cullInside(B,o){
   for(let i=0,j=0,n=cull.n;i<n;i++,j+=4)
     if(P[j]*B[o+3-X[i]]+P[j+1]*B[o+5-Y[i]]+P[j+2]*B[o+7-Z[i]]+P[j+3]<0)return false;
   return true;
+}
+// Main and shadow views have six planes. Door and water add five.
+// The far side may conservatively drop excess planes. Stream uses
+// the full tests if the set would exceed a positive mask.
+function cullPlaneMask(){return (1<<min(cull.n,30))-1}
+// Retain only the frustum planes that cut the current box. Its children
+// all clear the other planes. A box outside even one returns -1.
+function cullCutMask(B,o,mask){
+  const P=cull.p,X=cull.x,Y=cull.y,Z=cull.z;
+  let cut=0;
+  while(mask){
+    const bit=mask&-mask,i=31-Math.clz32(bit),j=i*4;
+    if(P[j]*B[o+3-X[i]]+P[j+1]*B[o+5-Y[i]]+P[j+2]*B[o+7-Z[i]]+P[j+3]<0){
+      if(P[j]*B[o+X[i]]+P[j+1]*B[o+Y[i]]+P[j+2]*B[o+Z[i]]+P[j+3]<0)return -1;
+      cut|=bit;
+    }
+    mask-=bit;
+  }
+  return cut;
+}
+// For sets too large for a mask, 1 just means the box needs a closer look.
+function cullFullSet(B,o){
+  if(cullOutside(B,o))return -1;
+  return cullInside(B,o)?0:1;
+}
+function cullMaskedOutside(B,o,mask){
+  const P=cull.p,X=cull.x,Y=cull.y,Z=cull.z;
+  while(mask){
+    const bit=mask&-mask,i=31-Math.clz32(bit),j=i*4;
+    if(P[j]*B[o+X[i]]+P[j+1]*B[o+Y[i]]+P[j+2]*B[o+Z[i]]+P[j+3]<0)return true;
+    mask-=bit;
+  }
+  return false;
 }
 // WebGL copies each upload before returning. Successive streams can use
 // the same staging storage until the last mesh has gone up.
@@ -366,14 +399,18 @@ class Stream {
       }
     };
     cullBy(planes);
+    // Use only the planes that cut a group when testing its members.
+    const all=cullPlaneMask(),large=cull.n>30;
+    const testGroup=large?cullFullSet:cullCutMask,outside=large?cullOutside:cullMaskedOutside;
     const G=this.groupBox,C=this.cellBox,groupSpan=this.groupSpan,cellSpan=this.cellSpan,cells=cellSpan.length/2;
     for(let g=0,groups=groupSpan.length/2;g<groups;g++){
       const o=g*6,clear=axis<0||G[o+axis]>=minVal;
-      if(cullOutside(G,o)){if(!clear)blocked=true;continue}
-      if(clear&&cullInside(G,o)){take(G,o,groupSpan[2*g],groupSpan[2*g+1]);continue}
+      const cut=testGroup(G,o,all);
+      if(cut<0){if(!clear)blocked=true;continue}
+      if(clear&&!cut){take(G,o,groupSpan[2*g],groupSpan[2*g+1]);continue}
       for(let k=g*16,stop=min(cells,k+16);k<stop;k++){
         const q=k*6;
-        if(!cullOutside(C,q))take(C,q,cellSpan[2*k],cellSpan[2*k+1]);
+        if(!outside(C,q,cut))take(C,q,cellSpan[2*k],cellSpan[2*k+1]);
         else if(!clear&&C[q+axis]<minVal)blocked=true;
       }
     }

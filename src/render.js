@@ -522,13 +522,16 @@ function renderer(canvas,exact=false){
     // collecting any lights or rooms for a completely hidden far side.
     if(showFar)farSide.follow(eye,forward,side);
     const farValues=showFar?farSide.uniforms(eye,forward,mainFarPlanes,farMirror&&farMirror.planes):farSide.unlit;
-    const all={...base,...farValues,...driveLights,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
+    // Put the fixed fields first. This gives the engine a stable shape to copy
+    // when preparing the mirror and the view beyond the doorway.
+    const all={vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
       mirrorMap:mirror.color,mirrorMode:inside?2:1,mirrorLevel:0,region:0,side,portalOpen:portalActive,
       depthK:[near*farPlane,farPlane,farPlane-near],
       eyes:scene.eyes,guide:1-far.door,eclipse:scene.eclipse,
       breath:scene.breath,ring:scene.ring,
       rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,
-      dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse};
+      dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse,
+      ...base,...farValues,...driveLights};
     // Phase 8 (far-director.js): the far side's director adds its own, and puts the table
     // lamp out while the room shows empty.
     Object.assign(all,farDirectorUniforms(all.lampDim));
