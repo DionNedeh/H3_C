@@ -43,6 +43,12 @@ let sound=null,audible=false,cam,x,z,yaw,pitch,fov,eyeHeight,walk=0;
 let region=0,feet=0;
 let t=0,changed=true,cut=true,subframe=0,prevTime=performance.now();
 let scale=1,qualityCounter=0,interval=0;
+let framePending=false;
+function queueFrame(){
+  if(framePending)return;
+  framePending=true;
+  requestAnimationFrame(frame);
+}
 // A moment's closer look at something: the view turns toward it and narrows, then eases
 // back. w is how far it has turned (0..1); it holds for hold seconds, then lets go.
 let look=null;
@@ -349,7 +355,11 @@ function setPaused(value){
     viewChoice.hidden=!viewsUnlocked;viewChoice.value='';
     fullscreenLabel();
     pauseMenu.showModal();
-  }else if(pauseMenu.open)pauseMenu.close();
+  }else if(pauseMenu.open){
+    pauseMenu.close();
+    prevTime=performance.now();
+    queueFrame();
+  }
   syncAudio();
 }
 document.getElementById('pauseGame').addEventListener('click',()=>setPaused(true));
@@ -417,9 +427,12 @@ canvas.addEventListener('webglcontextlost',event=>{
 canvas.addEventListener('webglcontextrestored',()=>location.reload());
 
 function frame(now){
+  framePending=false;
+  // While the touch guide is open, keep the same frozen scene under it.
+  // Closing the dialog restarts the frame loop with a fresh timestamp.
+  if(pauseMenu.open)return;
   const delta=max(.0001,(now-prevTime)/1000),dt=min(.071,delta);
   prevTime=now;
-  if(pauseMenu.open){requestAnimationFrame(frame);return}
   applyMotion();
   const forward=stickY+Number(keys.has('w')||keys.has('arrowup'))-Number(keys.has('s')||keys.has('arrowdown'));
   const side=stickX+Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft'));
@@ -497,7 +510,7 @@ function frame(now){
     }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed),director.scene);
     subframe++;changed=false;cut=false;
   }
-  if(entered)requestAnimationFrame(frame);
+  if(entered)queueFrame();
 }
 // One static view behind the warning. No animation loop, director time,
 // sound or movement until the player makes an explicit choice.
@@ -514,7 +527,7 @@ else{
     document.getElementById('touchControls').hidden=false;
     document.body.classList.add('arrive');
     prevTime=performance.now();
-    requestAnimationFrame(frame);
+    queueFrame();
   }
   full.hidden=forceNoFlash;
   gentle.addEventListener('click',()=>begin(true));

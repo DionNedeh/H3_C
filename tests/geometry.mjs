@@ -57,9 +57,12 @@ function check(){
   // A row of the ground's noise is the same noise point by point.
   {
     const xs=Float64Array.from({length:240},(_,i)=>-60+i*.5);
-    for(const [z,scale,ox,oz,octaves] of [[-31.5,.011,0,0,4],[12,.07,3,-8,3],[-300,.19,0,0,2]])
-      farFbmRow(new Float64Array(xs.length),xs,z,scale,ox,oz,octaves)
-        .forEach((v,i)=>assert.equal(v,farFbm(xs[i]*scale+ox,z*scale+oz,octaves)));
+    const row=new Float64Array(xs.length);
+    for(const [scale,ox,oz,octaves] of [[.011,0,0,4],[.07,3,-8,3],[.19,0,0,2],[.0065,11,-4,4],[.013,-5,7,3]]){
+      const fill=farFbmRows(xs,scale,ox,oz,octaves);
+      for(const z of [-400,-31.5,-31,12,12.5,112,-300,-31.5])
+        fill(row,z).forEach((v,i)=>assert.equal(v,farFbm(xs[i]*scale+ox,z*scale+oz,octaves)));
+    }
   }
   // Tiles take the same corners as a stream of their own would, each triangle whole.
   {
@@ -219,7 +222,8 @@ function check(){
         return !lost&&p.shaders.every(s=>!s.text.includes('bad'));
       },
       getShaderParameter:s=>!s.text.includes('bad'),getShaderInfoLog:s=>'broken shader '+s.type,getProgramInfoLog:()=>'broken link',
-      getActiveUniform:(p,i)=>uniforms[i],getUniformLocation:(p,name)=>name,isContextLost:()=>lost,
+      getActiveUniform:(p,i)=>i===0&&p.shaders[1].text==='g'?{name:'map',type:gl.SAMPLER_2D_ARRAY}:uniforms[i],
+      getUniformLocation:(p,name)=>name,isContextLost:()=>lost,
       useProgram(p){log.push('use '+p.id)},uniform1i(loc,v){log.push(loc+'='+v)},uniform1f(loc,v){log.push(loc+'='+v)},
       activeTexture(unit){log.push('unit '+(unit-100))},bindTexture(target,texture){log.push('bind '+texture)}
     };
@@ -239,11 +243,26 @@ function check(){
       log.length=0;
     }
     a({map:'m',gain:2,shade:'s'});
-    assert.deepEqual(log,['wait 0','use 0','map=0','shade=1','unit 0','bind m','gain=2','unit 1','bind s']);
+    assert.deepEqual(log,['wait 0','use 0','map=0','shade=1','bind m','gain=2','unit 1','bind s']);
     log.length=0;
     // Linked and numbered once; an unchanged value is not sent again.
     a({map:'m',gain:2,shade:'t'});a.only({gain:3,absent:1});
-    assert.deepEqual(log,['use 0','unit 0','bind m','unit 1','bind t','gain=3']);
+    assert.deepEqual(log,['bind t','gain=3']);
+    log.length=0;
+    // Uploads use the active unit and are visible to the next sampler bind.
+    program.bindTexture(gl.TEXTURE_2D,'upload');
+    a({map:'m',gain:3,shade:'t'});
+    assert.deepEqual(log,['bind upload','bind t']);
+    log.length=0;
+    // A different target on the same unit needs its own binding. Both programs can
+    // reuse the shadow sampler on unit 1 even though the active unit changed to 0.
+    b({map:'m',gain:2,shade:'t'});
+    a({map:'m',gain:3,shade:'t'});
+    assert.deepEqual(log,[...(parallel?[]:['wait 1']),'use 1','map=0','shade=1','unit 0','bind m','gain=2','use 0']);
+    log.length=0;
+    program.forgetTextures();
+    a({map:'m',gain:3,shade:'t'});
+    assert.deepEqual(log,['bind m','unit 1','bind t']);
     assert.throws(()=>a({map:'m',gain:2}),/Missing shade/);
     for(let i=0;i<2;i++)assert.throws(()=>broken({map:'m',gain:1,shade:'s'}),/broken shader 2/);
     // A lost context reports nothing as linked. That is not a shader error.
@@ -259,7 +278,7 @@ function check(){
     }else{
       // Without the extension every program is waited for, the broken one included.
       assert.throws(()=>program.settle(),/broken shader 2/);
-      assert(log.includes('wait 1')&&log.includes('wait 2'));
+      assert(log.includes('wait 2'));
     }
   }
 

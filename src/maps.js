@@ -13,6 +13,11 @@ function foliageMaps(gl){
   // browsers answer with made-up pixels for privacy. There even a blank one reads as painted,
   // and the driver's own averages have to do.
   const legible=!ctx.getImageData(0,0,16,16).data.some(v=>v);
+  // The first mip is half the canvas width, and later levels fit in the same scratch space.
+  const averages=legible?new Uint8Array((s/2)**2*4):null;
+  const upload=averages&&new Uint8Array(averages.length);
+  const tally=legible?new Uint32Array(256):null;
+  const coverage=legible?new Uint8Array(256):null;
   function save(layer){
     const cutoff=255*(layer?.35:.222),put=(level,n,texels)=>
       gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,level,0,0,layer,n,n,1,gl.RGBA,gl.UNSIGNED_BYTE,texels);
@@ -22,15 +27,25 @@ function foliageMaps(gl){
     for(let i=3;i<from.length;i+=4)if(from[i]>=cutoff)share++;
     share/=s*s;
     for(let level=1,n=s/2;n;level++,n>>=1){
-      const to=new Uint8Array(n*n*4),out=new Uint8Array(n*n*4),tally=new Uint32Array(256),row=n*8;
-      for(let y=0,k=0;y<n;y++)for(let x=0,i=y*2*row;x<n;x++,i+=4)for(let c=0;c<4;c++,i++,k++)
-        to[k]=(from[i]+from[i+4]+from[i+row]+from[i+row+4]+2)>>2;
-      for(let k=3;k<to.length;k+=4)tally[to[k]]++;
+      const bytes=n*n*4,row=n*8;
+      tally.fill(0);
+      // Compact the preceding mip in place. Each output pixel lies at or before
+      // the first input pixel it samples, so no future samples are overwritten.
+      for(let y=0,k=0;y<n;y++)for(let x=0,i=y*2*row;x<n;x++,i+=8,k+=4){
+        for(let c=0;c<4;c++){
+          const j=i+c;
+          averages[k+c]=(from[j]+from[j+4]+from[j+row]+from[j+row+4]+2)>>2;
+        }
+        tally[averages[k+3]]++;
+      }
       let at=255,passed=0;
       while(at>1&&(passed+=tally[at])<share*n*n)at--;
       const thin=min(1.3,cutoff/at);
-      for(let k=0;k<to.length;k++)out[k]=k%4===3?min(255,Math.ceil(to[k]*thin)):to[k];
-      put(level,n,out);from=to;
+      for(let a=0;a<256;a++)coverage[a]=min(255,Math.ceil(a*thin));
+      const mip=averages.subarray(0,bytes);
+      upload.set(mip);
+      for(let k=3;k<bytes;k+=4)upload[k]=coverage[mip[k]];
+      put(level,n,upload.subarray(0,bytes));from=averages;
     }
     ctx.clearRect(0,0,s,s);
   }

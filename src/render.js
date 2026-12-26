@@ -74,6 +74,16 @@ function programMaker(gl){
   const parallel=gl.getExtension('KHR_parallel_shader_compile');
   const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY;
   const made=new Map(),linking=[];
+  // The current program and texture bindings belong to the context. In particular,
+  // two samplers on the same unit may bind different targets without replacing each other.
+  let currentProgram=null,activeUnit=0;
+  const bound2D=[],boundArray=[];
+  function bindTexture(target,texture,unit=activeUnit){
+    const bound=target===arr?boundArray:bound2D;
+    if(bound[unit]===texture)return;
+    if(activeUnit!==unit){gl.activeTexture(gl.TEXTURE0+unit);activeUnit=unit}
+    gl.bindTexture(target,texture);bound[unit]=texture;
+  }
   function shader(type,text){
     const s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);
     return s;
@@ -105,7 +115,7 @@ function programMaker(gl){
         const entry={name:u.name,loc,type,unit:-1,last:undefined};
         if(type===gl.SAMPLER_2D||type===gl.SAMPLER_2D_ARRAY||type===gl.SAMPLER_2D_SHADOW){
           // The sampler's unit never changes, even when its texture does.
-          entry.unit=gl.TEXTURE0+samplers.length;
+          entry.unit=samplers.length;
           samplers.push(entry);
         }
         names[u.name]=entry;entries.push(entry);
@@ -117,8 +127,7 @@ function programMaker(gl){
     function set(entry,val){
       const {loc,type,unit}=entry;
       if(unit>=0){
-        gl.activeTexture(unit);
-        gl.bindTexture(type===gl.SAMPLER_2D_ARRAY?arr:tex2,val);
+        bindTexture(type===gl.SAMPLER_2D_ARRAY?arr:tex2,val,unit);
         return;
       }
       if(!uniformChanged(entry,val))return;
@@ -136,9 +145,9 @@ function programMaker(gl){
     }
     const use=values=>{
       if(!settle())return;
-      gl.useProgram(prog);
+      if(currentProgram!==prog){gl.useProgram(prog);currentProgram=prog}
       if(!unitsSet){
-        for(const s of samplers)gl.uniform1i(s.loc,s.unit-gl.TEXTURE0);
+        for(const s of samplers)gl.uniform1i(s.loc,s.unit);
         unitsSet=true;
       }
       for(const entry of entries){
@@ -167,6 +176,9 @@ function programMaker(gl){
     return linking.length;
   };
   program.parallel=!!parallel;
+  program.bindTexture=bindTexture;
+  // The two atlas builders bind raw textures during startup, without selecting a unit.
+  program.forgetTextures=()=>{bound2D.length=boundArray.length=0};
   return program;
 }
 // exact is set for a still: every program is waited for before anything is drawn.
@@ -192,6 +204,14 @@ function renderer(canvas,exact=false){
   const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
   const useGlass=program(meshVS,glassFS),usePresence=program(meshVS,presenceFS);
   const drawQuad=()=>{gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3)};
+  // The particle shaders give vertices 3 and 4 the same corners as 0 and 2.
+  // Indexing those corners lets the GPU reuse their expensive vertex results.
+  const particleVAO=gl.createVertexArray(),particleIndices=gl.createBuffer();
+  gl.bindVertexArray(particleVAO);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,particleIndices);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array([0,1,2,0,2,5]),gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+  const drawParticles=count=>gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_BYTE,0,count);
   // No framebuffer is complete while the context is lost. That is an interruption the page
   // already reports and recovers from by itself, not an error in a target.
   function validate(){
@@ -200,7 +220,7 @@ function renderer(canvas,exact=false){
   }
   function texture(target,filter,wrap=gl.CLAMP_TO_EDGE){
     const t=gl.createTexture();
-    gl.bindTexture(target,t);
+    program.bindTexture(target,t);
     gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,filter);
     gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,filter===gl.NEAREST?gl.NEAREST:gl.LINEAR);
     gl.texParameteri(target,gl.TEXTURE_WRAP_S,wrap);
@@ -255,9 +275,10 @@ function renderer(canvas,exact=false){
   gl.bindFramebuffer(fb,bakeFB);gl.viewport(0,0,512,512);
   gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,tex2,fbmMap,0);
   validate();useFbmBake({randomMap});drawQuad();
-  gl.bindTexture(tex2,fbmMap);gl.generateMipmap(tex2);
+  program.bindTexture(tex2,fbmMap);gl.generateMipmap(tex2);
   if(maxAniso)gl.texParameterf(tex2,ext.TEXTURE_MAX_ANISOTROPY_EXT,maxAniso);
   const leaves=foliageMaps(gl),props=propAtlas(gl);
+  program.forgetTextures();
   // Bake each surface relief layer and immediately pack its 3x3 Sobel normal derivatives into .g and .a.
   const relief=texture(arr,gl.LINEAR_MIPMAP_LINEAR,gl.REPEAT);
   gl.texStorage3D(arr,11,gl.RGBA8,1024,1024,4);
@@ -276,7 +297,7 @@ function renderer(canvas,exact=false){
     validate();useNormalBake({rawLayer});drawQuad();
   }
   gl.deleteTexture(rawLayer);gl.deleteFramebuffer(rawFB);gl.deleteFramebuffer(bakeFB);
-  gl.bindTexture(arr,relief);gl.generateMipmap(arr);
+  program.bindTexture(arr,relief);gl.generateMipmap(arr);
   if(maxAniso)gl.texParameterf(arr,ext.TEXTURE_MAX_ANISOTROPY_EXT,maxAniso);
   const moon=norm([-.618,.313,-.807]);
   const center=[0,3,-1.6];
@@ -597,7 +618,7 @@ function renderer(canvas,exact=false){
     const frontPlanes=[...vpFrustum,...(side===1?farThroughDoor(eye):[])];
     world(main,all,{front:frontShows,far:showFar,planes:mainFarPlanes,frontPlanes});
     bind(null);gl.disable(gl.DEPTH_TEST);
-    gl.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
+    program.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
     // Project porch lantern once on CPU for finishFS halo check.
     let lampScreen=[0,0,0,0];
     if(side===0){
@@ -641,16 +662,14 @@ function renderer(canvas,exact=false){
     postParams.frame=main.color;postParams.history=prev.color;postParams.previous=previous||vp;postParams.settle=settle;
     useFinish(postParams);drawQuad();
     bind(null);useDisplay({resolved:next.color,scar:scene.scar});drawQuad();
-    gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
     if(side===0){
-      useRain(postParams);
-      gl.drawArraysInstanced(gl.TRIANGLES,0,6,36400);
+      gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+      gl.bindVertexArray(particleVAO);
+      useRain(postParams);drawParticles(36400);
+      if(hypot(eye[0],eye[2]+2.94)<8){useDust(postParams);drawParticles(650)}
+      gl.bindVertexArray(null);
+      gl.disable(gl.BLEND);
     }
-    if(side===0&&hypot(eye[0],eye[2]+2.94)<8){
-      useDust(postParams);
-      gl.drawArraysInstanced(gl.TRIANGLES,0,6,650);
-    }
-    gl.disable(gl.BLEND);
     [prev,next]=[next,prev];previous=vp;sample++;
   }
   return draw;
