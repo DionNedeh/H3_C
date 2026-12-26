@@ -49,6 +49,21 @@ function check(){
     assert(!rail.some((v,i)=>i%12===11&&v===END_GRAIN));
   }
 
+  // The first brass strip on each half of the arch ends just
+  // above the springing. Both undersides should face the sill.
+  {
+    const saved=batch,ends=new Set(),o=spireOpenings(0,23.4).find(o=>o.door&&o.y0===0);
+    try{
+      batch={vertex(p,n,u,v,c,m){
+        if(m!==BRASS||p[1]<o.ys||p[1]>o.ys+.05||abs(n[1])<.95)return;
+        assert(n[1]<0,'Inside-out brass return on the Spire arch');
+        ends.add(Math.sign(p[0]-farSpire.x));
+      }};
+      aside(4219,()=>spireOpening(o,0,23.4));
+    }finally{batch=saved}
+    assert(ends.has(-1)&&ends.has(1));
+  }
+
   // A broken plate can lie either way round in its local axes.
   // Its narrow faces must look out over the water.
   for(const v of [Z,mul(Z,-1)]){

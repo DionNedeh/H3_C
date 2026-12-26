@@ -1170,8 +1170,8 @@ function spireOpening(o,F,G){
         const line=[on(.01,.079,.003),on(.99,.079,.003),on(.99,.138,.003),on(.01,.138,.003)];
         face(...line,n,brass,BRASS,width,.015);
         for(let j=0;j<4;j++){
-          const a=line[j],b=line[(j+1)%4],v=at(a,n,-.006);
-          face(a,b,at(b,n,-.006),v,norm(cross(sub(b,a),sub(v,a))),dark,BRASS,hypot(...sub(b,a)),.006);
+          const a=line[j],b=line[(j+1)%4],across=norm(cross(sub(b,a),n));
+          face(a,b,at(b,n,-.006),at(a,n,-.006),mul(across,side),dark,BRASS,hypot(...sub(b,a)),.006);
         }
       }
       for(let j=0;j<4;j++){
