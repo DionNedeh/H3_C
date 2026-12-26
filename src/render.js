@@ -29,9 +29,11 @@ function uniformChanged(entry,value){
   return true;
 }
 // The part of the screen that flat polygons cover seen through vp, as [u0, v0, u1, v1]
-// from 0 to 1, or null when none of them shows. Each polygon is cut at the near plane.
+// from 0 to 1, or null when none of them shows. Cut surfaces at the near
+// plane. A doorway admits light even when the viewer is closer than
+// that, so clip its opening just in front of the eye instead.
 // Every frame asks this of each puddle, so it keeps its corners in plain numbers.
-function screenCover(vp,polys){
+function screenCover(vp,polys,opening=false){
   let u0=1,v0=1,u1=0,v1=0;
   for(let k=0;k<polys.length;k++){
     const poly=polys[k],n=poly.length;
@@ -48,7 +50,7 @@ function screenCover(vp,polys){
         bx=vp[0]*p[0]+vp[4]*p[1]+vp[8]*p[2]+vp[12];by=vp[1]*p[0]+vp[5]*p[1]+vp[9]*p[2]+vp[13];
         bz=vp[2]*p[0]+vp[6]*p[1]+vp[10]*p[2]+vp[14];bw=vp[3]*p[0]+vp[7]*p[1]+vp[11]*p[2]+vp[15];
       }
-      const da=az+aw,db=bz+bw;
+      const da=opening?aw-.000001:az+aw,db=opening?bw-.000001:bz+bw;
       if(da>=0){
         const u=(ax/aw+1)/2,v=(ay/aw+1)/2;
         u0=min(u0,u);v0=min(v0,v);u1=max(u1,u);v1=max(v1,v);
@@ -728,7 +730,7 @@ function renderer(canvas,exact=false){
       postParams.roomMist=abs(eye[0])<3.28?smooth(-5.81,-5.33,eye[2])*(1-smooth(-.36,.28,eye[2])):0;
       gl.colorMask(true,true,true,false);
       if(side===1&&portalActive){
-        const dc=screenCover(vp,doorQuad);
+        const dc=screenCover(vp,doorQuad,true);
         if(dc){
           const padX=4/aoVol.w,padY=4/aoVol.h;
           const x0=floor(max(0,dc[0]-padX)*aoVol.w),y0=floor(max(0,dc[1]-padY)*aoVol.h);

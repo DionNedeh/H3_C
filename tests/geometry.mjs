@@ -484,7 +484,7 @@ function check(){
     }
   }
 
-  // The screen cover of the puddles, the mirror and the doorway is worked out
+  // The screen cover of the puddles and the mirror is worked out
   // every frame. It must give the very numbers of the plain version, with
   // polygons in front of, across and behind the near plane.
   aside(60317,()=>{
@@ -537,6 +537,20 @@ function check(){
     assert(shown>300&&hidden>300&&cut>300);
     assert.equal(screenCover(perspective(1,1),[[]]),null);
   });
+  // From the far side the view through the door still reaches the
+  // cabin when the opening itself is closer than the near plane.
+  {
+    const {x0,x1,y0,y1,z}=PORTAL;
+    const door=[[[x0,y0,z],[x1,y0,z],[x1,y1,z],[x0,y1,z]]];
+    const eye=[-2.3,2.2,z-.015],proj=perspective(1,16/9,.08,700);
+    const through=product(proj,view(eye,add(eye,Z)));
+    assert.equal(screenCover(through,door),null);
+    assert.deepEqual(screenCover(through,door,true),[0,0,1,1]);
+    const oblique=product(proj,view(eye,add(eye,[.5,.2,1])));
+    assert.deepEqual(screenCover(oblique,door,true),[0,0,1,1]);
+    assert.equal(screenCover(product(proj,view(eye,sub(eye,Z))),door,true),null);
+  }
+
   // Puddles beyond opposite edges shouldn't open a full-width mirror.
   // A long cell can cover the trail even when all four corners miss.
   {
