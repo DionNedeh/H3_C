@@ -484,6 +484,16 @@ function check(){
       u0=max(u0,0);v0=max(v0,0);u1=min(u1,1);v1=min(v1,1);
       return u0<u1&&v0<v1?[u0,v0,u1,v1]:null;
     }
+    // Keep the same projector for the whole sweep. Check the eight
+    // padded corners directly, then project the surviving water quads.
+    const cells=[[-11,-10,1,2],[-1.5,-1,-4,-3],[.2,1,4,5],[5,6,3,3.5],[7,8,-8,-7]];
+    const puddles=puddleProjector(cells);
+    const patches=cells.map(([x0,x1,z0,z1])=>{
+      const corners=[];
+      for(const x of [x0-.003,x1+.003])for(const y of [-.003,.003])
+        for(const z of [z0-.003,z1+.003])corners.push([x,y,z]);
+      return {corners,quad:[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]};
+    });
     let shown=0,hidden=0,cut=0;
     for(let trial=0;trial<3000;trial++){
       const eye=[rnd(-9,9),rnd(.2,4),rnd(-9,9)];
@@ -498,6 +508,9 @@ function check(){
       }
       const want=plain(vp,polys);
       assert.deepEqual(screenCover(vp,polys),want);
+      const planes=farFrustum(vp);
+      const wet=patches.filter(({corners})=>planes.every(p=>corners.some(c=>dot(p,c)+p[3]>=0)));
+      assert.deepEqual(puddles(vp,planes),plain(vp,wet.map(p=>p.quad)));
       if(want)shown++;else hidden++;
     }
     assert(shown>300&&hidden>300&&cut>300);
