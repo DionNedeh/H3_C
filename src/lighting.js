@@ -1927,7 +1927,7 @@ vec3 film(vec3 x){
   return clamp(x*(2.51*x+.03)/(x*(2.43*x+.59)+.14),0.,1.);
 }
 vec3 seamAt(vec4 s,vec2 size,vec3 dir,float depth){
-  if(s.w<=0.)return vec3(0.);
+  if(s.w<=0.||(side==1&&portalOpen<.5))return vec3(0.);
   vec3 toward=vec3(eye.x-s.x,0.,eye.z-s.z);
   float l=length(toward);
   if(l<.3)return vec3(0.);
@@ -1939,7 +1939,9 @@ vec3 seamAt(vec4 s,vec2 size,vec3 dir,float depth){
   vec3 h=eye+dir*t-s.xyz;
   vec2 q=vec2(dot(h,sideV)/size.x,h.y/size.y);
   float mask=(1.-smoothstep(.55,1.,abs(q.x)))*(1.-smoothstep(.8,1.,abs(q.y)));
-  if(mask<=0.)return vec3(0.);
+  // Both seams belong to the cabin side. From the ruin the
+  // ray must pass through the doorway before it reaches the seam.
+  if(mask<=0.||(side==1&&!throughDoor(eye+dir*t)))return vec3(0.);
   float wave=sin(q.y*23.+clock*2.3)*.6+sin(q.y*57.-clock*3.7+q.x*2.)*.4;
   return vec3(mask*s.w,(wave*.6-q.x*.8)*mask*s.w/max(t,1.),q.y);
 }
