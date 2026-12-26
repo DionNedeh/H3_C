@@ -111,6 +111,19 @@ function check(){
   }
   // Reuse the solid cabin mesh for fittings, moving parts and sightlines.
   const timber=solid.merged();
+  // The receiver and its fork must disappear with the rest of the telephone
+  // during the empty-room event, even at their widest points.
+  {
+    const [lo,hi]=farBareBoxes.find(([a,b])=>HANDSET.every((q,j)=>q>a[j]&&q<b[j]));
+    let checked=0;
+    for(let i=0;i<timber.length;i+=12){
+      if(timber[i+11]!==IRON&&timber[i+11]!==BRASS)continue;
+      if(abs(timber[i]-HANDSET[0])>.2||abs(timber[i+1]-HANDSET[1])>.35||abs(timber[i+2]-HANDSET[2])>.2)continue;
+      for(let j=0;j<3;j++)assert(timber[i+j]>lo[j]+.0001&&timber[i+j]<hi[j]-.0001,'Telephone outside empty-room mask');
+      checked++;
+    }
+    assert(checked);
+  }
   // Check both boards of each porch tread, directly below each nail.
   // A plain diagonal missed the front halves of the top two steps.
   {
@@ -519,6 +532,8 @@ function check(){
       const p=[x+u,ceiling(d),z+d];
       assert(cells.some(c=>rayHit(p,at(p,Y,.044),c.stream.merged(),SHINGLE)),'Missing shelter roof');
     }
+    const lip=[x-1.8631,F+1.36,z+.374];
+    assert(cells.some(c=>rayHit(lip,at(lip,Y,.004),c.stream.merged(),IRON)),'Detached lid on the middle tin');
     for(const room of far.rooms)assert(room.pitch.length===3&&room.pitch.every(Number.isFinite));
   }
   // Sample the edge of the spring and confirm that the actual ice lip

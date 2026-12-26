@@ -2661,7 +2661,7 @@ function farMereWidowGifts(foot){
     lathe(base,[[0,-.116],[.036,-.068],[.028,-.044],[.144,.01],[.144,.032],[.082,.042]],8,brass,BRASS);
     lathe(base,[[.092,.036],[.112,.146],[.093,.245]],8,tint(0xc6e4f9,1.32),LAMP);
     lathe(base,[[.08,.236],[.137,.237],[.137,.258]],8,brass,BRASS);
-    lathe(base,[[.146,.252],[.079,.307],[.023,.347],[.014,.388]],8,T.iron);
+    lathe(base,[[.146,.248],[.079,.307],[.023,.347],[.009,.388]],8,T.iron);
     for(let j=0;j<4;j++){
       const post=at(base,dir(j*PI/2+PI/4),.122);
       tube(at(post,Y,.021),at(post,Y,.25),.012,.01,T.iron,IRON,4);
@@ -2670,7 +2670,7 @@ function farMereWidowGifts(foot){
     const bell=at(hook,Y,-.6);
     const rim=at(bell,Y,-.232);
     lathe(rim,[[0,.186],[.062,.117],[.121,.004]],8,mul(brass,.42),BRASS);
-    lathe(rim,[[.121,.004],[.139,0],[.14,.022],[.091,.082],[.07,.177],[.044,.208],[.016,.235]],8,brass,BRASS);
+    lathe(rim,[[.121,.004],[.139,0],[.14,.022],[.091,.082],[.07,.177],[.044,.208],[.009,.235]],8,brass,BRASS);
     tube(bell,at(bell,Y,-.26),.009,.012,T.iron,IRON,4);
     lathe(rim,[[0,-.055],[.028,-.039],[.025,-.013],[.01,-.002]],6,brass,BRASS);
     for(const [from,to,i] of [[tie,stem,0],[hook,bell,1]]){

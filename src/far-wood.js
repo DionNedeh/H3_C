@@ -1931,10 +1931,15 @@ function pwShelter(){
   for(let i=0;i<5;i++){
     const base=[X0+.191,F+1.265,cz-.05+i*.21];
     const r=[.048,.042,.054,.039,.047][i],h=[.105,.143,.097,.129,.16][i];
-    lathe(base,[[r,0],[r,h*.89],[r*.81,h],[r*.81,h+.014]],8,mul(pwTin,rnd(.7,1.3)),IRON);
+    // The paper and its gilt stripe share their edges with the tin.
+    // Turn the shoulder back out under the rolled lip of the lid.
+    const metal=mul(pwTin,rnd(.7,1.3)),paper=i%2?pwGrey:tint(0x681927);
+    lathe(base,[[r,0],[r,.018]],8,metal,IRON);
+    lathe(base,[[r,.018],[r+.001,h*.695]],8,paper,CLOTH);
+    lathe(base,[[r+.001,h*.695],[r+.001,h*.74]],8,brass,BRASS);
+    lathe(base,[[r+.001,h*.74],[r,h*.76]],8,paper,CLOTH);
+    lathe(base,[[r,h*.76],[r,h*.89],[r*.81,h],[r*.94,h]],8,metal,IRON);
     lathe(at(base,Y,h),[[r*.94,0],[r*.94,.019],[r*.63,.025],[.01,.025],[.009,.035],[0,.035]],8,brass,BRASS);
-    lathe(base,[[r+.001,.018],[r+.001,h*.76]],8,i%2?pwGrey:tint(0x681927),CLOTH);
-    lathe(base,[[r+.002,h*.695],[r+.002,h*.74]],8,brass,BRASS);
   }
   aside(farSeed('shelter/hearth'),()=>{
     // A cast frame around the glowing stove door, a brass latch and fire bars.
