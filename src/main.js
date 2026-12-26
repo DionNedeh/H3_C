@@ -496,7 +496,8 @@ function frame(now){
   guidance(shown,barredMoved);
   if(far.door>0)director.scene.seamB[3]=0;
   // The far side's own hooks (later phases: its sound and its quiet anomalies).
-  for(const hook of far.onFrame)if(hook({eye,forward:forwardDir,region,door:far.door,dt:paused?0:dt,t}))changed=true;
+  const frameState={eye,forward:forwardDir,region,door:far.door,dt:paused?0:dt,t};
+  for(const hook of far.onFrame)if(hook(frameState))changed=true;
   // Sound follows the director, so this frame's events (a tick, a creak) play now.
   if(sound)sound.update(listener(walking&&!paused),dt);
   if(changed)subframe=0;
@@ -505,8 +506,8 @@ function frame(now){
     const w=max(1,Math.round(innerWidth*ratio)),h=max(1,Math.round(innerHeight*ratio));
     const shot={eye,focus:add(eye,forwardDir),fov:viewAngle};
     if(still){
-      let samples=clamp(floor(+options.get('samples')||12),1,32);
-      for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0,director.scene);
+      const samples=clamp(floor(+options.get('samples')||12),1,32);
+      for(let i=0;i<samples;i++)draw(shot,0,w,h,true,i===0,director.scene,i===samples-1);
     }else draw(shot,t,w,h,paused&&!changed,cut||(paused&&changed),director.scene);
     subframe++;changed=false;cut=false;
   }

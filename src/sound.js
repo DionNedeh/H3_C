@@ -313,6 +313,7 @@ function ambience(){
 
   // Water drips outside, hearth pops and settling timber inside.
   let zones=acousticZones(0,10),nextDrip=0,nextPop=0,nextSettle=now()+18+Math.random()*17,nextRelay=now()+3;
+  let zoneX=0,zoneZ=10;
   // How near the viewer is to the telephone, and how far the storm is holding its breath.
   const near={handset:0,handsetPan:0};
   let hushed=0;
@@ -351,7 +352,10 @@ function ambience(){
   const birdsAt=birdCenters.length?mul(birdCenters.reduce(add,[0,0,0]),1/birdCenters.length):[-3,6.5,7];
   function update(state,dt){
     const {x,z,yaw}=state;
-    zones=acousticZones(x,z);
+    if(x!==zoneX||z!==zoneZ){
+      zones=acousticZones(x,z);
+      zoneX=x;zoneZ=z;
+    }
     // Phase 7: on the far side the steps are far-sound.js's ('far'), by its ground cover.
     surface=state.far?'far':state.surface||surfaceAt(x,z);
     // A step lands on each falling zero-crossing of the head bob, sin(walk * 9.84),
@@ -381,7 +385,8 @@ function ambience(){
     glide(roof.gain,(.45*porch+inside)*(1-.88*hush)*(1-away),away?.8:hushTime);
     glide(room.gain,inside*(1-away),.35);
     const dx=HEARTH[0]-x,dz=HEARTH[1]-z,dist=hypot(dx,dz)||1;
-    glide(hearthPan.pan,clamp((dx*cos(yaw)+dz*sin(yaw))/dist,-1,1)*.85,.08);
+    const rightX=cos(yaw),rightZ=sin(yaw);
+    glide(hearthPan.pan,clamp((dx*rightX+dz*rightZ)/dist,-1,1)*.85,.08);
     // Phase 7: from the far side the hearth is heard only through the doorway (far-sound.js).
     glide(hearth.gain,clamp(1.6/(.6+dist))*(1-away),.3);
     // Sounds from the room are muffled by its walls until the viewer is inside;
@@ -395,7 +400,7 @@ function ambience(){
     // pan from -1 (left) to 1 (right), and how far ahead of them it is.
     const bearing=p=>{
       const dx=p[0]-x,dz=p[2]-z,dist=hypot(dx,dz)||1e-3;
-      return {dist,pan:clamp((dx*cos(yaw)+dz*sin(yaw))/dist,-1,1)*.85,ahead:(dx*sin(yaw)-dz*cos(yaw))/dist};
+      return {dist,pan:clamp((dx*rightX+dz*rightZ)/dist,-1,1)*.85,ahead:(dx*rightZ-dz*rightX)/dist};
     };
     const place=(source,b,level)=>{glide(source.pan.pan,b.pan,.08);glide(source.amp.gain,level,.3)};
     // The telephone's line, audible only within 2.2 m.

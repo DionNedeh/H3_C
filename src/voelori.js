@@ -93,9 +93,17 @@ function wallEyes(gl,program){
     }
   });
   marks.upload(gl);
+  // The marks and their indices are in birth order. Compare at the same
+  // precision as the shader so only quads entirely clipped by age are skipped.
+  const births=Float32Array.from(list,a=>a.birth);
+  let active=0;
   return params=>{
     if(params.eyes<1||params.side!==0||params.reflected===1)return;
-    use(params);marks.draw(gl);
+    const age=Math.fround(params.eyes);
+    while(active<births.length&&births[active]<=age)active++;
+    while(active&&births[active-1]>age)active--;
+    use(params);gl.bindVertexArray(marks.vao);
+    gl.drawElements(gl.TRIANGLES,active*6,marks.indexType,0);
   };
 }
 const eyeVS=`#version 300 es

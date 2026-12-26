@@ -84,8 +84,9 @@ function segmentHitsCabinWall(a,b){
   const d=sub(b,a);
   outer:for(const solid of cabinSolids){
     let t0=1e-4,t1=1-1e-4;
-    for(const [n,k] of solid){
-      const den=dot(n,d),num=k-dot(n,a);
+    for(let i=0;i<solid.length;i++){
+      const plane=solid[i],n=plane[0];
+      const den=dot(n,d),num=plane[1]-dot(n,a);
       if(abs(den)<1e-9){if(num<0)continue outer;}
       else if(den>0)t1=min(t1,num/den);
       else t0=max(t0,num/den);
@@ -98,11 +99,12 @@ function segmentHitsCabinWall(a,b){
 // The camera as the renderer sees it this frame, with a margin round the frustum.
 function sightOf(eye,forward,fov,aspect){
   const right=norm(cross(forward,Y)),up=cross(right,forward),t=Math.tan(fov/2);
-  return {eye,forward,right,up,tv:t*1.1+.04,th:t*aspect*1.1+.04};
+  return {eye,forward,right,up,tv:t*1.1+.04,th:t*aspect*1.1+.04,inside:inRoom(eye[0],eye[2])};
 }
-function inView(p,s){
-  const r=sub(p,s.eye),z=dot(r,s.forward);
-  return z>.01&&abs(dot(r,s.right))<=z*s.th&&abs(dot(r,s.up))<=z*s.tv;
+function inView(p,s,height=p[1]){
+  const x=p[0]-s.eye[0],y=height-s.eye[1],z=p[2]-s.eye[2];
+  const f=s.forward,r=s.right,u=s.up,depth=x*f[0]+y*f[1]+z*f[2];
+  return depth>.01&&abs(x*r[0]+y*r[1]+z*r[2])<=depth*s.th&&abs(x*u[0]+y*u[1]+z*u[2])<=depth*s.tv;
 }
 // PLAN.md's sightline rule: a point counts as observed if it is in the frustum and no wall
 // stands between it and the eye. It is also observed if it could show in a reflection: the
@@ -112,14 +114,15 @@ const MAIN=1,PUDDLE=2,ROOM=4,EVERY=7;
 const seenDirect=(p,s)=>inView(p,s)&&!segmentHitsCabinWall(s.eye,p);
 function seenInRoomMirror(p,s){
   const e=s.eye;
-  if(!inRoom(e[0],e[2])||e[2]<=mirrorZ)return false;
-  const q=[p[0],p[1],2*mirrorZ-p[2]],m=lerp(e,q,(mirrorZ-e[2])/(q[2]-e[2]));
-  return abs(m[0]-mirrorAt[0])<.31&&abs(m[1]-mirrorAt[1])<.41&&inView(m,s);
+  if(!s.inside||e[2]<=mirrorZ)return false;
+  const z=2*mirrorZ-p[2],t=(mirrorZ-e[2])/(z-e[2]);
+  const x=mix(e[0],p[0],t),y=mix(e[1],p[1],t);
+  return abs(x-mirrorAt[0])<.31&&abs(y-mirrorAt[1])<.41&&inView([x,y,mix(e[2],z,t)],s);
 }
 function seenInPuddle(p,s){
   const e=s.eye;
-  if(inRoom(e[0],e[2])||e[1]<=0||p[1]<=0)return false;
-  const g=lerp(e,[p[0],-p[1],p[2]],e[1]/(e[1]+p[1]));
+  if(s.inside||e[1]<=0||p[1]<=0)return false;
+  const t=e[1]/(e[1]+p[1]),g=[mix(e[0],p[0],t),mix(e[1],-p[1],t),mix(e[2],p[2],t)];
   return g[0]>-12&&g[0]<13&&g[2]>-5&&g[2]<19&&inView(g,s)&&!segmentHitsCabinWall(e,g)&&!segmentHitsCabinWall(g,p);
 }
 function isPointObserved(p,s,passes=EVERY){
@@ -172,15 +175,24 @@ const figureSamples=(()=>{
   return figureParts.map(([c,r,head])=>[head,[c,...dirs.map(d=>add(c,[d[0]*r[0],d[1]*r[1],d[2]*r[2]]))]]);
 })();
 function watcherPose(spot,recede=0){
+  if(!recede&&spot.pose)return spot.pose;
   const body=product(translation(spot.at),product(rotation(1,spot.yaw),translation([0,0,-recede])));
   const turn=product(rotation(0,spot.pitch),rotation(2,spot.roll));
   const head=product(body,product(translation(figureNeck),product(turn,translation(mul(figureNeck,-1)))));
-  return {body,head};
+  const pose={body,head,samples:[]};
+  if(!recede)spot.pose=pose;
+  return pose;
 }
 function poseObserved(pose,s,passes=EVERY){
   if(!pose)return false;
-  for(const [head,points] of figureSamples)for(const p of points)
-    if(isPointObserved(transformPoint(head?pose.head:pose.body,p),s,passes))return true;
+  // A pose has fixed matrices. Transform only the points a sight test reaches,
+  // and keep them for later views of the same pose.
+  let i=0;
+  for(const [head,points] of figureSamples)for(const p of points){
+    pose.samples[i]??=transformPoint(head?pose.head:pose.body,p);
+    if(isPointObserved(pose.samples[i],s,passes))return true;
+    i++;
+  }
   return false;
 }
 // The point on a window's pane straight in front of a head.
@@ -252,7 +264,10 @@ function dreadDirector(){
     update
   };
   let side='out',settled=false,dwell=0,recede=0,ringSeen=false,ringAge=0,doorwayDismissed=false;
-  let pose=watcherPose(watcherSpots.WINDOW_1);
+  // Their positions are final once the renderer has built the scenery.
+  const presencePoints=presenceSamples(),presenceCenter=add(presenceAt,[0,1.3,0]);
+  const birdPoints=birdSamples(),spirePoints=spireSamples();
+  let pose;
   function show(){
     const spot=watcherSpots[d.watcherState];
     pose=spot?watcherPose(spot,recede):null;
@@ -322,22 +337,27 @@ function dreadDirector(){
       }
     }
     const spot=watcherSpots[d.watcherState];
-    const watched=!!pose&&poseObserved(pose,s,spot.draw);
-    if(watched&&side==='out'&&zone!=='THRESHOLD'&&spot.draw&MAIN)d.watcherSeenOutside=true;
+    // Once seen outside, only a close look or an existing retreat at the
+    // left window needs the full set of sight lines again.
+    const trackWindow=spot&&spot.pane===1&&(cam.zoom<.55||recede>0);
+    const trackOutside=spot&&!d.watcherSeenOutside&&side==='out'&&zone!=='THRESHOLD'&&(spot.draw&MAIN);
+    const watched=(trackWindow||trackOutside)&&poseObserved(pose,s,spot.draw);
+    if(watched&&trackOutside)d.watcherSeenOutside=true;
     // Zoomed straight in on it, it sinks a few centimetres further into the dark.
     // It comes forward again only while no one is looking.
-    if(spot&&spot.pane===1){
-      const head=transformPoint(pose.head,figureParts[0][0]);
-      const toward=dot(norm(sub(head,eye)),cam.forward)>cos(.09);
+    if(trackWindow){
       let next=recede;
-      if(watched&&cam.zoom<.55&&toward)next=recede+(.08-recede)*(1-exp(-dt/2.5));
+      if(watched&&cam.zoom<.55){
+        const head=transformPoint(pose.head,figureParts[0][0]);
+        if(dot(norm(sub(head,eye)),cam.forward)>cos(.09))next=recede+(.08-recede)*(1-exp(-dt/2.5));
+      }
       else if(!watched)next=0;
       if(abs(next-recede)>1e-5){recede=next;show();moved=true}
     }
     // The ring fades over eight seconds once it has been seen, or goes unseen in time.
     const ring=d.scene.ring;
     if(ring[3]>0){
-      const seen=isPointObserved(ring,s)&&side==='in';
+      const seen=side==='in'&&isPointObserved(ring,s);
       if(seen)ringSeen=true;
       ringAge+=dt;
       if(ringSeen)ring[3]=max(0,ring[3]-dt/8);
@@ -360,21 +380,23 @@ function dreadDirector(){
       doorLie=lie;actors.door.roomModel=lie?doorShut:null;moved=true;
     }
     // The far spire stands in the puddles from the first visit on.
-    if(d.interiorVisits>=1&&!spireOn&&unseen(spireSamples(),PUDDLE)){
+    if(d.interiorVisits>=1&&!spireOn&&unseen(spirePoints,PUDDLE)){
       spireOn=true;actors.reflectionSpire.drawInMirror=true;moved=true;
     }
 
     // The rocker. Once the viewer has been inside it rocks and turns toward the doorway
     // whenever it is well out of view; near the edge of view it settles in a moment, and
     // while it can be seen it does not move at all.
-    const nearView=!cam.cut&&anyObserved(rockerSamples,sightOf(eye,cam.forward,min(cam.fov+.35,2.6),cam.aspect));
-    const rockerSeen=!cam.cut&&anyObserved(rockerSamples,s);
-    if(cam.cut&&anyObserved(rockerSamples,s)){rock.amp=0}
+    // The rocker rests until the first visit. The wider view includes every
+    // point in the displayed view, so a miss there rules out both observations.
+    const nearView=d.interiorVisits>=1&&!cam.cut&&anyObserved(rockerSamples,sightOf(eye,cam.forward,min(cam.fov+.35,2.6),cam.aspect));
+    const rockerSeen=(nearView||cam.cut)&&anyObserved(rockerSamples,s);
+    if(cam.cut&&rockerSeen)rock.amp=0;
     const free=d.interiorVisits>=1&&!nearView;
     rock.amp+=((free?.085:0)-rock.amp)*(1-exp(-dt/(free?1.5:.05)));
     if(rock.amp<1e-4&&!free)rock.amp=0;
     if(free)rock.yaw+=(.244+.14*clamp(d.dread)-rock.yaw)*(1-exp(-dt/1.2));
-    if(!rockerSeen){
+    if(cam.cut||!rockerSeen){
       const before=cos(rock.phase);
       if(rock.amp>0)rock.phase+=dt*TAU/2.6;
       if(rock.amp>.02&&Math.sign(cos(rock.phase))!==Math.sign(before))d.events.push('creak');
@@ -395,9 +417,7 @@ function dreadDirector(){
     // The clock runs, a little unevenly, while no one looks at it. Looked at squarely,
     // its pendulum comes to rest and its hands stop; once it is out of sight again the
     // minute hand has jumped, and it runs on.
-    const faceSeen=isPointObserved(clockFace,s);
-    const toFace=norm(sub(clockFace,eye));
-    const gazing=faceSeen&&dot(toFace,cam.forward)>cos(.384);
+    const gazing=dot(norm(sub(clockFace,eye)),cam.forward)>cos(.384)&&isPointObserved(clockFace,s);
     if(gazing){clock.held=true;clock.watched=true}
     d.watchingClock=gazing;
     if(clock.watched&&!gazing&&unseen(clockSamples)){
@@ -448,7 +468,7 @@ function dreadDirector(){
     // The birds face the trail at first, turn to the cabin door after the first visit, and
     // after the second return they are gone.
     const birdsWant=d.exteriorReturns>=2?'gone':d.interiorVisits>=1?'door':'trail';
-    if(birdsWant!==birdState&&unseen(birdSamples())){
+    if(birdsWant!==birdState&&unseen(birdPoints)){
       setBirds(birdsWant);moved=true;
       if(birdsWant==='gone')d.events.push('birdsGone');
     }
@@ -456,13 +476,12 @@ function dreadDirector(){
     // The shape in the treeline stands there after the first return. A long look, a close
     // look or a walk toward it thins it into the fog; it forms again after the next return.
     const pd=hypot(x-presenceAt[0],z-presenceAt[2]);
-    if(presence.state==='hidden'&&d.exteriorReturns>=1&&d.exteriorReturns>presence.gone&&unseen(presenceSamples())){
+    if(presence.state==='hidden'&&d.exteriorReturns>=1&&d.exteriorReturns>presence.gone&&unseen(presencePoints)){
       presence.state='here';presence.level=1;presence.stare=0;d.events.push('presenceHere');
       actors.fogPresence.drawInMain=actors.fogPresence.drawInMirror=true;moved=true;
     }else if(presence.state==='here'){
-      const center=add(presenceAt,[0,1.3,0]);
-      const seen=anyObserved(presenceSamples(),s,MAIN);
-      const angle=Math.acos(clamp(dot(norm(sub(center,eye)),cam.forward),-1,1));
+      const seen=anyObserved(presencePoints,s,MAIN);
+      const angle=seen?Math.acos(clamp(dot(norm(sub(presenceCenter,eye)),cam.forward),-1,1)):0;
       presence.stare=seen&&angle<.21?presence.stare+dt:max(0,presence.stare-dt*.5);
       const nearing=seen&&dt>0&&(pd-presence.dist)/dt<-.3;
       if(seen&&(cam.zoom<.55&&angle<.14||presence.stare>2.5||nearing||pd<9)){presence.state='fading';d.events.push('presenceThins')}

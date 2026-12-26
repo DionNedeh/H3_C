@@ -185,6 +185,23 @@ function check(){
     assert(a.visible(planes,product(translation([0,0,-5]),rotation(1,PI))));
   }
 
+  // Terrain is already ordered by square. Build the spans in place, and
+  // keep culling with the packed bounds once the construction rows are gone.
+  {
+    const s=new Stream(),planes=farFrustum(perspective(1,1));
+    for(const x of [0,.5,9])for(const p of [[x,0,-3],[x+.1,0,-3],[x,.1,-3]])
+      s.vertex(p,Z,0,0,paint,SOIL);
+    const original=s.merged();
+    s.partition(4);
+    assert.equal(s.merged(),original);
+    assert.deepEqual([...s.cellSpan],[0,6,6,3]);
+    s.upload({
+      createVertexArray(){},createBuffer(){},bindVertexArray(){},bindBuffer(){},
+      vertexAttribPointer(){},enableVertexAttribArray(){},bufferData(){}
+    });
+    assert.deepEqual(s.visiblePass(planes)[0],[0,6]);
+  }
+
   // One program's cached state cannot suppress another's upload, nor
   // miss an in-place update in a reused light list or actor transform.
   {
@@ -208,12 +225,13 @@ function check(){
   // cannot report completion must be able to wait for them all at load.
   for(const parallel of [true,false]){
     const log=[],finished=new Set(),uniforms=[{name:'map',type:8},{name:'gain',type:11},{name:'shade',type:10}];
-    let made=0,lost=false;
+    let made=0,compiled=0,lost=false;
     const gl={
       VERTEX_SHADER:1,FRAGMENT_SHADER:2,LINK_STATUS:3,COMPILE_STATUS:4,ACTIVE_UNIFORMS:5,
       TEXTURE_2D:6,TEXTURE_2D_ARRAY:7,SAMPLER_2D:8,SAMPLER_2D_ARRAY:9,SAMPLER_2D_SHADOW:10,FLOAT:11,TEXTURE0:100,
       getExtension:name=>name==='KHR_parallel_shader_compile'&&parallel?{COMPLETION_STATUS_KHR:99}:null,
-      createShader:type=>({type}),shaderSource(s,text){s.text=text},compileShader(){},deleteShader(){},
+      createShader:type=>({type}),shaderSource(s,text){s.text=text},compileShader(){compiled++},deleteShader(){},
+      detachShader(){},
       createProgram:()=>({id:made++,shaders:[]}),attachShader(p,s){p.shaders.push(s)},linkProgram(p){log.push('link '+p.id)},
       getProgramParameter(p,what){
         if(what===99)return finished.has(p.id);
@@ -222,7 +240,7 @@ function check(){
         return !lost&&p.shaders.every(s=>!s.text.includes('bad'));
       },
       getShaderParameter:s=>!s.text.includes('bad'),getShaderInfoLog:s=>'broken shader '+s.type,getProgramInfoLog:()=>'broken link',
-      getActiveUniform:(p,i)=>i===0&&p.shaders[1].text==='g'?{name:'map',type:gl.SAMPLER_2D_ARRAY}:uniforms[i],
+      getActiveUniform:(p,i)=>i===0&&p.shaders[1].text==='g'?{name:'map',type:gl.SAMPLER_2D_ARRAY}:uniforms[p.id===2?2-i:i],
       getUniformLocation:(p,name)=>name,isContextLost:()=>lost,
       useProgram(p){log.push('use '+p.id)},uniform1i(loc,v){log.push(loc+'='+v)},uniform1f(loc,v){log.push(loc+'='+v)},
       activeTexture(unit){log.push('unit '+(unit-100))},bindTexture(target,texture){log.push('bind '+texture)}
@@ -230,6 +248,7 @@ function check(){
     const program=programMaker(gl);
     assert.equal(program.parallel,parallel);
     const a=program('v','f'),b=program('v','g'),c=program('w','f'),broken=program('v','bad');
+    assert.equal(compiled,5,'Compile each distinct shader stage once');
     assert.equal(program('v','f'),a);
     assert(a!==b&&a!==c&&b!==c);
     assert.deepEqual(log,['link 0','link 1','link 2','link 3']);
@@ -280,6 +299,13 @@ function check(){
       assert.throws(()=>program.settle(),/broken shader 2/);
       assert(log.includes('wait 2'));
     }
+    // Reversed uniform enumeration must reuse the same texture bindings.
+    log.length=0;
+    c({map:'m',gain:1,shade:'t'});
+    assert.deepEqual(log,['use 2','shade=1','map=0','gain=1']);
+    log.length=0;
+    program.bindTexture(gl.TEXTURE_2D,'m','map');
+    assert.deepEqual(log,['unit 0']);
   }
 
   // A single crossing must never be swallowed by an unclipped range,

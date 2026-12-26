@@ -185,6 +185,7 @@ function farSoundscape(engine){
     hum.frequency.value=120;lfo(hum.detune,.13,4);hum.connect(level);hum.start();
     return {amp,pan,lamp:null};
   });
+  const lampPick=farNearest(lampVoices.length),nearLamps=[];
 
   // ---- The creek, still running under the ravine's ice: a muffled trickle and bubbles.
   const creekTone=filter('lowpass',800,.5),creekAmp=gain(0),creekPan=panner(out);
@@ -283,9 +284,10 @@ function farSoundscape(engine){
   };
   const bank={};
   for(const kind in kinds)bank[kind]=Array.from({length:5},kinds[kind]);
-  // What lies under the viewer's feet, refreshed every frame on the far side: layers
-  // [kind, level] and how much of a low knock the ground gives.
-  let under={layers:[['frost',.09]],thump:1};
+  // The frame hook supplies the listener before sound.js triggers footsteps.
+  // Sample the floor and mix its layers only when a step actually lands.
+  let stepEye=null;
+  const defaultStep={layers:[['frost',.09]],thump:1};
   function underfoot(x,z,feet){
     const g=farGround(x,z),y=farFloorAt(x,z,feet);
     // Out on the Mere's ice, which lies over the water and not on the ground.
@@ -295,7 +297,7 @@ function farSoundscape(engine){
       return stone?{layers:[['stone',.11]],thump:.3}:{layers:[['timber',.12],['frost',.02]],thump:0};
     }
     const n=FIELD.n,C=far.cover;
-    if(!C)return {layers:[['frost',.09]],thump:1};
+    if(!C)return defaultStep;
     const i=clamp(Math.round((x-FIELD.x0)/FIELD.step),0,n-1),j=clamp(Math.round((z-FIELD.z0)/FIELD.step),0,n-1),k=(j*n+i)*4;
     // The cover map: frost and snow in red (snow from about 0.6 up), ash, stone and mud.
     const pale=C[k]/255,snow=smooth(.6,.95,pale),ashen=C[k+1]/255;
@@ -306,6 +308,7 @@ function farSoundscape(engine){
   }
   // sound.js plays this on each step while the viewer is on the far side.
   engine.voice('farStep',(t,pan,level)=>{
+    const under=stepEye?underfoot(stepEye[0],stepEye[2],stepEye[1]-1.42):defaultStep;
     const p=panner(gain(1.15*level,out),clamp(pan,-1,1));
     p.connect(gain(env.stepWet*level,wet));
     for(const [kind,w] of under.layers){
@@ -477,13 +480,13 @@ function farSoundscape(engine){
   function frame({eye,forward,region,door:open,dt}){
     L=eye;side=region;door=open;
     const fl=hypot(forward[0],forward[2]);
-    if(fl>1e-4)right=[-forward[2]/fl,forward[0]/fl];
+    if(fl>1e-4){right[0]=-forward[2]/fl;right[1]=forward[0]/fl}
     const [x,,z]=eye,feet=eye[1]-1.42;
     const D=farSoundAt.door;
     doorDist=hypot(x-D[0],eye[1]-D[1],z-D[2]);doorPan=panTo(D);
     farAir=side===1?1:door*opening(eye,0);
     warmth=side===1?door*opening(eye,1):0;
-    if(side===1&&far.built)under=underfoot(x,z,feet);
+    if(side===1&&far.built)stepEye=eye;
     // A visit begins each time the viewer crosses to the far side.
     if(side===1){
       if(lastSide!==1){visitTime=0;bellDue=35+R()*55}
@@ -495,17 +498,22 @@ function farSoundscape(engine){
     const t0=now(),soon=t0+.15;
 
     // The place: indoors, among the birches, down in the ravine, or high on the spire.
+    const [c0,c1]=farSoundAt.creekRun,cx=clamp(x,c0,c1),cz=farSoundAt.creek(cx);
+    const creekDistance=hypot(x-cx,z-cz);
     let room=0,wood=0,ravine=0,height=0;
     if(side===1&&far.built){
       for(const r of far.rooms){
         let k=1;
-        for(let a=0;a<3;a++){const v=eye[a];k*=smooth(r.lo[a]-.4,r.lo[a]+.4,v)*(1-smooth(r.hi[a]-.4,r.hi[a]+.4,v))}
+        for(let a=0;a<3&&k>room;a++){
+          const v=eye[a];
+          k*=smooth(r.lo[a]-.4,r.lo[a]+.4,v)*(1-smooth(r.hi[a]-.4,r.hi[a]+.4,v));
+        }
         room=max(room,k);
+        if(room===1)break;
       }
       const w=farSites.wood;
       wood=(1-smooth(.75,1.1,hypot((x-w[0])/32,(z-w[2])/30)))*(1-room);
-      const [c0,c1]=farSoundAt.creekRun,rx=clamp(x,c0,c1);
-      ravine=(1-smooth(7,15,hypot(x-rx,z-farSoundAt.creek(rx))))*(1-room);
+      ravine=(1-smooth(7,15,creekDistance))*(1-room);
       height=smooth(3,24,feet-farGround(x,z))*(1-room);
     }
     env.stepWet=.18*(1-.5*room);
@@ -529,15 +537,19 @@ function farSoundscape(engine){
     }
 
     // The lamps nearest the listener, each keeping its voice while it stays near.
-    const near=[];
-    if(side===1)for(const lamp of far.lights){
+    lampPick.count=0;
+    if(side===1)for(let i=0;i<far.lights.length;i++){
+      const lamp=far.lights[i];
       if(!(lamp.gain>0))continue;
-      const d=hypot(lamp.p[0]-x,lamp.p[1]-eye[1],lamp.p[2]-z);
-      if(d<8)near.push([d,lamp]);
+      const dx=lamp.p[0]-x,dz=lamp.p[2]-z;
+      if(abs(dx)>=8||abs(dz)>=8)continue;
+      const d=hypot(dx,lamp.p[1]-eye[1],dz);
+      if(d<8)lampPick.offer(d,i);
     }
-    near.sort((a,b)=>a[0]-b[0]);near.length=min(near.length,2);
-    for(const v of lampVoices)if(!near.some(([,l])=>l===v.lamp))v.lamp=null;
-    for(const [,lamp] of near)if(!lampVoices.some(v=>v.lamp===lamp)){
+    nearLamps.length=lampPick.count;
+    for(let i=0;i<lampPick.count;i++)nearLamps[i]=far.lights[lampPick.at[i]];
+    for(const v of lampVoices)if(!nearLamps.includes(v.lamp))v.lamp=null;
+    for(const lamp of nearLamps)if(!lampVoices.some(v=>v.lamp===lamp)){
       const free=lampVoices.find(v=>!v.lamp);
       if(free)free.lamp=lamp;
     }
@@ -548,8 +560,7 @@ function farSoundscape(engine){
     }
 
     // The creek under the ice, and the wires by the line.
-    const [c0,c1]=farSoundAt.creekRun,cx=clamp(x,c0,c1),cz=farSoundAt.creek(cx);
-    const creekNear=side===1?min(1,3/(2+hypot(x-cx,z-cz)))**1.3*(1-room):0;
+    const creekNear=side===1?min(1,3/(2+creekDistance))**1.3*(1-room):0;
     glide(creekAmp.gain,.7*creekNear,.4);
     glide(creekPan.pan,panTo([cx,0,cz]),.2);
     if(creekNear>.02&&t0>=nextBubble){

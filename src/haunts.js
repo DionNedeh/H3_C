@@ -104,6 +104,8 @@ function poseMourner(clock){
   // Her gaze is down toward the glass. Once in a long while she cocks
   // her head. Game time is constant while paused and during stills.
   const tilt=.075+.218*smooth(.56,.96,sin(clock*.391));
+  if(head.tilt===tilt)return;
+  head.tilt=tilt;
   const turn=product(rotation(0,.411),rotation(2,tilt));
   head.model=product(body.model,product(translation(at(figureNeck,Y,-mournerSeat)),
     product(turn,translation(mul(figureNeck,-1)))));
@@ -169,13 +171,15 @@ const spiderRuns=[
   [[1.35,2.562,-5.462],Y,Z,.323,.004,.51,7.2],
   [[.18,3.425,-2.03],X,[0,0,-1],.261,.008,.763,.23]
 ];
-function spiderPose(run,clock){
+function spiderPose(run,clock,previous){
   const [center,axis,n,a,b,size,start]=run;
   // Each long circuit has four short, unequal dashes with rests between.
   // Advance the alternating sets of feet by distance, not wall time.
   const time=(clock+start)/(12.6+start*.73),f=time-floor(time);
   const turn=.193*smooth(.01,.149,f)+.307*smooth(.222,.394,f)
     +.312*smooth(.492,.713,f)+.188*smooth(.832,.987,f);
+  // Both views see the same joints, and the pose holds between dashes.
+  if(previous&&previous.turn===turn)return previous;
   const theta=turn*TAU,s=sin(theta),c=cos(theta),side=cross(axis,n);
   const p=at(at(center,axis,a*s),side,b*c);
   // Start turning the body a little before the tip of a narrow run.
@@ -187,7 +191,7 @@ function spiderPose(run,clock){
   const steps=Math.round(4*(a+b*.5)/(.033*size));
   const phase=steps*(theta+.248*sin(2*theta));
   const pace=min(1,hypot(a*c,b*s)/.109);
-  return {p,forward,right,size,phase,pace};
+  return {p,forward,right,size,phase,pace,turn};
 }
 
 // Local +Y is forward, +Z away from the wood. The texture coordinates
@@ -371,7 +375,9 @@ function hearthFire(gl,program){
     gl.bindVertexArray(null);
     return ()=>{gl.bindVertexArray(vao);gl.drawArraysInstanced(gl.TRIANGLES,0,6,tongues.length)};
   };
-  const drawHearth=cards(hearthTongues),farFires=far.fires.map(f=>({...f,draw:cards(f.tongues)}));
+  const drawHearth=cards(hearthTongues),farFires=far.fires.map(f=>({
+    ...f,draw:cards(f.tongues),lo:f.p.map(v=>v-.7),hi:f.p.map(v=>v+.7)
+  }));
   // Added over the finished solid scene, with depth writing off; the light it gives is
   // already in the room's own.
   const [x,,z]=tableLamp;
@@ -379,8 +385,8 @@ function hearthFire(gl,program){
   const end=()=>gl.disable(gl.BLEND);
   return {
     front(params,planes){
-      const lamp=!farOutside(planes,[x-.46,1.56,z-.46],[x+.46,2.39,z+.46]);
-      if(!lamp&&farOutside(planes,[2.25,.9,-3.95],[2.94,1.5,-3.2]))return;
+      const lamp=!farBoxOutside(planes,x-.46,1.56,z-.46,x+.46,2.39,z+.46);
+      if(!lamp&&farBoxOutside(planes,2.25,.9,-3.95,2.94,1.5,-3.2))return;
       begin();use(params);drawHearth();
       if(lamp){useGlass(params);lampGlass.draw(gl)}
       end();
@@ -388,7 +394,7 @@ function hearthFire(gl,program){
     // The fires on the far side, for a viewer who is there and near enough to see one move.
     far(params,planes){
       for(const f of farFires){
-        if(hypot(params.eye[0]-f.p[0],params.eye[2]-f.p[2])>f.reach||farOutside(planes,f.p.map(v=>v-.7),f.p.map(v=>v+.7)))continue;
+        if(hypot(params.eye[0]-f.p[0],params.eye[2]-f.p[2])>f.reach||farOutside(planes,f.lo,f.hi))continue;
         begin();use(params);use.only({portalOpen:0});f.draw();end();
       }
     }
@@ -407,14 +413,19 @@ function houseSpiders(gl,program){
     gl.vertexAttribDivisor(i,1);
   }
   gl.bindVertexArray(null);
+  const patches=spiderRuns.map(run=>{
+    const center=run[0],pad=run[3]+.069;
+    return {run,lo:center.map(v=>v-pad),hi:center.map(v=>v+pad),pose:null};
+  });
   return (params,planes)=>{
     let count=0;
-    for(const run of spiderRuns){
-      const [center,,normal,a]=run,toEye=sub(params.eye,center);
-      if(dot(toEye,normal)<0||dot(toEye,toEye)>64)continue;
-      const pad=a+.069;
-      if(farOutside(planes,center.map(v=>v-pad),center.map(v=>v+pad)))continue;
-      const {p,right,forward,size,phase,pace}=spiderPose(run,params.clock);
+    for(const patch of patches){
+      const [center,,normal]=patch.run;
+      const dx=params.eye[0]-center[0],dy=params.eye[1]-center[1],dz=params.eye[2]-center[2];
+      if(dx*normal[0]+dy*normal[1]+dz*normal[2]<0||dx*dx+dy*dy+dz*dz>64)continue;
+      if(farOutside(planes,patch.lo,patch.hi))continue;
+      patch.pose=spiderPose(patch.run,params.clock,patch.pose);
+      const {p,right,forward,size,phase,pace}=patch.pose;
       const i=12*count++;
       data.set(p,i);data[i+3]=size;
       data.set(right,i+4);data[i+7]=phase;

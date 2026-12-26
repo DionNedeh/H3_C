@@ -649,7 +649,7 @@ function farBoxDistance(p,lo,hi){
 
 // Sets up the far side's drawing in the renderer's context. tools carries the renderer's
 // program(), target(), texture() and its depth-only program.
-function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
+function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowSize}){
   const n=FIELD.n,tex2=gl.TEXTURE_2D;
   const useField=program(fieldVS,farFieldFS),useFieldDepth=program(fieldPreVS,prepassPureFS);
   const useFieldPrePure=program(fieldPreVS,prepassPureFS),useFieldPreMirrorY=program(fieldPreVS,prepassMirrorYFS),useFieldPreClip=program(fieldPreVS,prepassClipFS);
@@ -686,8 +686,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(index),gl.STATIC_DRAW);
   gl.bindVertexArray(null);
   const tileCount=index.length;
-  // Every tile a pass draws is one copy of the grid, its place a row of a streaming buffer
-  // (as tileRun puts it there), so the pass draws all its tiles at once.
+  // Every visible tile is one instance of the same grid.
   const tileRows={buffer:gl.createBuffer(),size:1<<16,at:0};
   gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
   gl.bindVertexArray(tileVAO);
@@ -712,9 +711,15 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
       size=s2;lo=l2;hi=h2;pyramid.push({size,lo,hi});
     }
   }
-  // The tiles to draw: split while the eye is near, down to 16 m tiles of half-metre cells.
-  function tiles(eye,planes,detail=1.7,smallest=16,mirrorY=null,cross=null){
-    const out=[];
+  // Each pass visits at most 32 x 32 leaves. Pack instances directly into
+  // reusable rows, keeping the two sides of the reflection clip in visit order.
+  function tileBatch(){
+    const bytes=new Uint8Array(32*32*24);
+    return {bytes,floats:new Float32Array(bytes.buffer),ints:new Int32Array(bytes.buffer),count:0};
+  }
+  const safeTiles=tileBatch(),crossTiles=tileBatch();
+  function tiles(eye,planes,detail=1.7,smallest=16,mirrorY=null){
+    safeTiles.count=crossTiles.count=0;
     const [ex,ey,ez]=eye;
     (function visit(level,a,b){
       const p=pyramid[level],size=FIELD.size/p.size;
@@ -728,39 +733,39 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
           return;
         }
       }
-      (cross&&y0<mirrorY?cross:out).push([x0,z0,size]);
+      const batch=mirrorY!==null&&y0<mirrorY?crossTiles:safeTiles;
+      const k=batch.count++*6,cell=size/32;
+      batch.floats[k]=x0;batch.floats[k+1]=z0;
+      batch.floats[k+2]=cell;batch.floats[k+3]=cell/FIELD.step;
+      batch.ints[k+4]=Math.round((x0-FIELD.x0)/FIELD.step);
+      batch.ints[k+5]=Math.round((z0-FIELD.z0)/FIELD.step);
     })(pyramid.length-1,0,0);
-    return out;
-  }
-  // Writes the rows for a list of tiles: corner x and z, and the cell in metres and in
-  // texels, as floats; then the corner texel as two integers. Returns [byte offset, count].
-  let tileScratch=new ArrayBuffer(24*256),tileF32=new Float32Array(tileScratch),tileI32=new Int32Array(tileScratch),tileU8=new Uint8Array(tileScratch);
-  function tileRun(list){
-    const bytes=list.length*24;
-    if(!bytes)return [0,0];
-    if(bytes>tileScratch.byteLength){
-      tileScratch=new ArrayBuffer(bytes*2);tileF32=new Float32Array(tileScratch);
-      tileI32=new Int32Array(tileScratch);tileU8=new Uint8Array(tileScratch);
-    }
-    for(let k=0;k<list.length;k++){
-      const tile=list[k],x0=tile[0],z0=tile[1],cell=tile[2]/32;
-      tileF32[k*6]=x0;tileF32[k*6+1]=z0;tileF32[k*6+2]=cell;tileF32[k*6+3]=cell/FIELD.step;
-      tileI32[k*6+4]=Math.round((x0-FIELD.x0)/FIELD.step);tileI32[k*6+5]=Math.round((z0-FIELD.z0)/FIELD.step);
-    }
+    // Reserve both groups together so wrapping the buffer cannot orphan
+    // the first upload before the reflection uses it.
+    const bytes=(safeTiles.count+crossTiles.count)*24;
     gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
     if(tileRows.at+bytes>tileRows.size){
-      tileRows.size=max(tileRows.size,bytes*2);tileRows.at=0;
+      tileRows.at=0;
       gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
     }
-    gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,tileU8,0,bytes);
-    tileRows.at+=bytes;
-    return [tileRows.at-bytes,list.length];
+    return [uploadTiles(safeTiles),uploadTiles(crossTiles)];
   }
+  function uploadTiles(batch){
+    const offset=tileRows.at,bytes=batch.count*24;
+    if(bytes)gl.bufferSubData(gl.ARRAY_BUFFER,offset,batch.bytes,0,bytes);
+    tileRows.at+=bytes;
+    return [offset,batch.count];
+  }
+  let tileOffset=-1;
   function drawTiles([offset,count]){
     if(!count)return;
-    gl.bindVertexArray(tileVAO);gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
-    gl.vertexAttribPointer(1,4,gl.FLOAT,false,24,offset);
-    gl.vertexAttribIPointer(2,2,gl.INT,24,offset+16);
+    gl.bindVertexArray(tileVAO);
+    if(tileOffset!==offset){
+      gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
+      gl.vertexAttribPointer(1,4,gl.FLOAT,false,24,offset);
+      gl.vertexAttribIPointer(2,2,gl.INT,24,offset+16);
+      tileOffset=offset;
+    }
     gl.drawElementsInstanced(gl.TRIANGLES,tileCount,gl.UNSIGNED_SHORT,0,count);
   }
   // A large tile can contain a whole building. Keep its original order
@@ -775,7 +780,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
     if(!c.stream.count)return null;
     if(!planes)return c.full;
     if(farOutside(planes,c.lo,c.hi))return null;
-    if(!c.stream.groups||farInside(planes,c.lo,c.hi))return c.full;
+    if(!c.stream.groupSpan||farInside(planes,c.lo,c.hi))return c.full;
     const ranges=c.stream.visiblePass(planes)[0];
     return ranges.length?ranges:null;
   }
@@ -784,14 +789,14 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
   // buffer, and a quadtree over the cells finds the largest blocks that lie wholly in view
   // at one level of detail: each such block is one draw, and runs that meet are joined.
   // Every copy still shows at the level its own cell's distance picks, as cell by cell.
-  const spread=v=>{v&=0x3ff;v=(v|v<<8)&0x00ff00ff;v=(v|v<<4)&0x0f0f0f0f;v=(v|v<<2)&0x33333333;return (v|v<<1)&0x55555555};
   for(const kit of far.kits){
     const byCell=new Map();
     for(const pl of kit.places){
       // 16 m leaf cells keep frustum culling and LOD switching tight without dropping quality.
-      const i=floor(pl.x/16),j=floor(pl.z/16),key=i+','+j;
-      if(!byCell.has(key))byCell.set(key,{key:(spread(i+512)|spread(j+512)<<1)>>>0,list:[]});
-      byCell.get(key).list.push(pl);
+      const key=zOrder(floor(pl.x/16)+512,floor(pl.z/16)+512);
+      let cell=byCell.get(key);
+      if(!cell)byCell.set(key,cell={key,list:[]});
+      cell.list.push(pl);
     }
     const data=new Float32Array(max(1,kit.places.length)*12);
     const boxes=kit.boxes=kit.places.length>byCell.size?new Float32Array(kit.places.length*6):null;
@@ -817,13 +822,22 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
       }
       nodes=up;
     }
-    kit.root=nodes[0]||null;
-    // Every pass walks this tree. Lay its boxes out flat, six numbers a node from n.at, as
-    // the still streams lay out theirs.
+    // A one-child block has the exact bounds and instance range of its
+    // child. Skip such chains in the tree walked by every pass.
     const order=[];
-    if(kit.root)(function number(n){n.at=6*order.length;order.push(n);if(n.kids)for(const kid of n.kids)number(kid)})(kit.root);
+    function number(node){
+      while(node.kids&&node.kids.length===1)node=node.kids[0];
+      node.at=6*order.length;
+      order.push(node);
+      if(node.kids)node.kids=node.kids.map(number);
+      return node;
+    }
+    kit.root=nodes.length?number(nodes[0]):null;
     kit.nodeBox=new Float64Array(6*order.length);
-    for(const n of order){kit.nodeBox.set(n.lo,n.at);kit.nodeBox.set(n.hi,n.at+3)}
+    for(const node of order){
+      kit.nodeBox.set(node.lo,node.at);kit.nodeBox.set(node.hi,node.at+3);
+      node.lo=node.hi=null;
+    }
     kit.data=data;
     // All transforms now live in buffer order. Release the construction
     // objects and their individual 12-float arrays.
@@ -866,27 +880,26 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
     if(planes)cullBy(planes);
     // One walk and one tally serve every kit, working on whichever is current. The walk
     // works out farLod's two distances in place: it is the far side's busiest loop.
-    const visit=n=>{
+    const visit=(n,checkPlanes)=>{
       const o=n.at;
-      if(planes&&cullOutside(B,o))return;
+      if(checkPlanes&&cullOutside(B,o))return;
       let dx=max(B[o]-ex,0,ex-B[o+3]),dy=max(B[o+1]-ey,0,ey-B[o+4]),dz=max(B[o+2]-ez,0,ez-B[o+5]);
       let d=sqrt(dx*dx+dy*dy+dz*dz),l=0;
       while(l<lods.length&&!(d<=lods[l].until))l++;
       if(l===lods.length)return; // Even the nearest point of this subtree is out of range.
       const allSafe=mirrorY===null||B[o+1]>=mirrorY;
-      const partial=planes&&n.count>1&&!cullInside(B,o);
+      const partial=checkPlanes&&n.count>1&&!cullInside(B,o);
       let descend=n.kids&&(partial||!allSafe);
       if(n.kids&&!descend){
         // One level of detail for the whole of it only if its farthest corner agrees.
         dx=max(abs(ex-B[o]),abs(ex-B[o+3]));dy=max(abs(ey-B[o+1]),abs(ey-B[o+4]));dz=max(abs(ez-B[o+2]),abs(ez-B[o+5]));
         d=sqrt(dx*dx+dy*dy+dz*dz);
-        let outer=0;
-        while(outer<lods.length&&!(d<=lods[outer].until))outer++;
-        descend=outer!==l;
+        descend=d>lods[l].until;
       }
       if(descend){
         const kids=n.kids;
-        for(let c=0;c<kids.length;c++)visit(kids[c]);
+        // A split for distance or mirror height alone needs no more plane tests.
+        for(let c=0;c<kids.length;c++)visit(kids[c],partial);
         return;
       }
       const r=(allSafe?runsSafe:runsCross)[l];
@@ -919,7 +932,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
       }
       runsSafe=kit.runs[0];runsCross=mirrorY!==null?kit.runs[1]:null;
       for(let l=0;l<lods.length;l++){runsSafe[l].length=0;if(runsCross)runsCross[l].length=0}
-      visit(root);
+      visit(root,!!planes);
       emit(runsSafe,false);
       if(runsCross)emit(runsCross,true);
     }
@@ -966,7 +979,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
   let shadowMap=null,shadowAt=null,shadowVP=null;
   const ident=turnAbout([0,0,0],0);
   function bake(center){
-    if(!shadowMap){const size=min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE));shadowMap=target(size,size,true)}
+    if(!shadowMap)shadowMap=target(shadowSize,shadowSize,true);
     shadowAt=center;
     shadowVP=product(ortho(66,50,1,900),view(at(center,farMoon,420),center));
     // Keep the shadow texel grid fixed in world space when the map recentres.
@@ -974,13 +987,13 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
     gl.bindFramebuffer(gl.FRAMEBUFFER,shadowMap.buffer);gl.viewport(0,0,shadowMap.w,shadowMap.h);
     // Without the depth test nothing is written to the map, and the frame before left it off.
     gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
-    const planes=farFrustum(shadowVP),eye=at(center,farMoon,420);
+    const planes=farFrustum(shadowVP);
     useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap});
-    drawTiles(tileRun(tiles(center,planes,.9,32)));
+    drawTiles(tiles(center,planes,.9,32)[0]);
     useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:ident});
     drawCells(cells,planes);
     drawKits(center,planes,true);
-    for(const a of farActors)if(a.castShadow){useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:a.model});a.stream.draw(gl)}
+    for(const a of farActors)if(a.castShadow){useDepth.only({uModel:a.model});a.stream.draw(gl)}
     gl.bindVertexArray(null);
   }
   // The uniforms the far side adds to every scene pass.
@@ -1050,9 +1063,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
   // crossing, and back-face cullability so pure-opaque closed geometry stays at peak speed.
   function plan(params,planes){
     const mirrorY=params.reflected===1?params.mirrorLevel+.002:null;
-    const crossing=mirrorY===null?null:[];
-    const tilesSafe=tileRun(tiles(params.eye,planes,1.7,16,mirrorY,crossing));
-    const tilesCross=crossing?tileRun(crossing):[0,0];
+    const [tilesSafe,tilesCross]=tiles(params.eye,planes,1.7,16,mirrorY);
     const opSafeCull=[],opSafeOpen=[],opCrossCull=[],opCrossOpen=[],cutSafe=[],cutCross=[];
     for(const c of cells){
       const ranges=cellRanges(c,planes);

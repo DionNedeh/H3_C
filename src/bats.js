@@ -162,14 +162,31 @@ function batFlock(gl,program){
     gl.vertexAttribDivisor(i,1);
   }
   gl.bindVertexArray(null);
-  return params=>{
-    const {eye,side,clock:t,vp}=params;
-    const planes=farFrustum(vp);
-    for(const p of planes)p[3]+=.65*hypot(p[0],p[1],p[2]);
+  // The orbits share the same 23 sets of flight constants. Keep the
+  // time-dependent angles at full precision until the instance upload.
+  const paths=Array.from({length:23},(_,i)=>{
+    const phase=i*23.713,s=sin(phase);
+    return {phase,rate:.53+.095*s,rx:5.9+1.6*cos(phase),rz:4.6+1.34*s,
+      height:1.03*sin(phase*5),size:.91+.22*cos(phase*3),beat:27+4*s};
+  });
+  const padding=new Float64Array(6);
+  return (params,planes=farFrustum(params.vp))=>{
+    const {eye,side,clock:t}=params;
+    // Expand each plane by the wingspan without touching the main view's frustum.
+    for(let i=0;i<planes.length;i++){
+      const p=planes[i];
+      padding[i]=p[3]+.65*hypot(p[0],p[1],p[2]);
+    }
     let n=0;
+    function visible(x,y,z){
+      if((x-eye[0])**2+(z-eye[2])**2>36*36)return false;
+      for(let i=0;i<planes.length;i++){
+        const p=planes[i];
+        if(x*p[0]+y*p[1]+z*p[2]+padding[i]<0)return false;
+      }
+      return true;
+    }
     function place(x,y,z,size,yaw,open,beat,bank){
-      if((x-eye[0])**2+(z-eye[2])**2>36*36)return;
-      for(const p of planes)if(x*p[0]+y*p[1]+z*p[2]+p[3]<0)return;
       data[n++]=x;data[n++]=y;data[n++]=z;data[n++]=size;
       data[n++]=yaw;data[n++]=open;data[n++]=beat;data[n++]=bank;
     }
@@ -178,20 +195,20 @@ function batFlock(gl,program){
     const orbit=(cx,cy,cz,count)=>{
       if(hypot(eye[0]-cx,eye[2]-cz)>45)return;
       for(let i=0;i<count;i++){
-        const b=i*23.713,a=i*2.4+t*(.53+.095*sin(b))+.23*sin(t*1.34+b);
-        const rx=5.9+1.6*cos(b),rz=4.6+1.34*sin(b);
-        const x=cx+rx*cos(a),z=cz+rz*sin(a);
-        let y=cy+1.03*sin(b*5.)+.55*sin(a*3+b)-1.12*sin(a);
+        const {phase:b,rate,rx,rz,height,size,beat}=paths[i];
+        const a=i*2.4+t*rate+.23*sin(t*1.34+b),s=sin(a),c=cos(a);
+        const x=cx+rx*c,z=cz+rz*s,descent=sin(a*3+b);
+        let y=cy+height+.55*descent-1.12*s;
         if(!side&&z<1.)y=max(y,7.73-.62*abs(x));
+        if(!visible(x,y,z))continue;
         // Follow the tangent with a shallow bank. Carry the body into
         // each descent and open the turns out into the climb.
-        const descent=sin(a*3+b);
         const bank=-.364+.27*cos(a*3+b)+.092*sin(t*2.14+b);
-        const heading=atan2(-rx*sin(a),rz*cos(a))+.043*descent;
-        place(x,y,z,.91+.22*cos(b*3),heading,1,t*(27+4*sin(b))+b,bank);
+        const heading=atan2(-rx*s,rz*c)+.043*descent;
+        place(x,y,z,size,heading,1,t*beat+b,bank);
       }
     };
-    if(!side)orbit(0,7.71,-1.1,23);
+    if(!side)orbit(0,7.71,-1.1,paths.length);
     else{
       orbit(1.2,12,-36,12);
       orbit(74,11,-84,11);
@@ -220,7 +237,7 @@ function batFlock(gl,program){
           yaw=d;
         }
       }
-      place(x,y,z,b.size,yaw,open,s*32,.22*sin(7*s)*open);
+      if(visible(x,y,z))place(x,y,z,b.size,yaw,open,s*32,.22*sin(7*s)*open);
     }
     if(!n)return;
     use(params);
