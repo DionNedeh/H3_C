@@ -248,9 +248,21 @@ function votive(p,w,gem,detail=true,facing=1){
   // Preserve the seed consumed by the three old ellipsoids so that
   // changing a setting cannot move the candles or the rest of a site.
   skip(41+41+25);
-  votiveLens(p,[.167*w,.167*w,.043*w],tar,IRON,12,6);
-  votiveLens(point(0,0,.029),[.113*w,.113*w,.028*w],gem,GLOW,12,6);
-  votiveLens(point(0,0,.053),[.064*w,.07*w,.016*w],tar,IRON,10,6);
+  // On the great eyes of the lintel and the Ring you can see the
+  // scalloped brass setting holding the blue glass in its iron seat.
+  const large=w>.5;
+  votiveLens(p,[.167*w,.167*w,.043*w],tar,IRON,large?20:12,6);
+  if(large){
+    votiveLens(point(0,0,.024),[.127*w,.127*w,.02*w],brass,BRASS,20,6);
+    const n=[0,0,facing];
+    for(let i=0;i<10;i++){
+      const a=i*TAU/10,c=cos(a),s=sin(a);
+      carvedLeaf(point(.115*c,.115*s,.032),point(.16*c,.16*s,.01),
+        mul([-s,c,0],.011*w),.013*w,n,brass);
+    }
+  }
+  votiveLens(point(0,0,.029),[.113*w,.113*w,.028*w],gem,GLOW,large?20:12,6);
+  votiveLens(point(0,0,.053),[.064*w,.07*w,.016*w],tar,IRON,large?16:10,6);
   if(detail)for(let i=-2;i<=2;i++){
     const h=.205*(1-i*i*.116);
     const tip=point(i*.17,-h-.09-(2-abs(i))*.052);
@@ -276,7 +288,7 @@ function cabinTokens(){
     box(-2.3+dx,1.65,-5.43,.039,.15,.104,steel,IRON);
     for(const dy of [-.042,.042])lump([-2.3+dx,1.65+dy,-5.375],[.012,.012,.007],rust,BRASS,6,4,0);
   }
-  votive([-2.3,1.65,-5.377],.295,[.29,.048,.012],false);
+  votive([-2.3,1.65,-5.382],.295,[.29,.048,.012],false);
   batch=solid;
   // Strings, beads and old offerings caught in the porch braces.
   for(const d of [-1,1]){

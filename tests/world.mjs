@@ -322,6 +322,38 @@ function check(){
     }
     assert.equal(face,36);
   }
+  // The offerings at both portal stones used to stand in the grass.
+  // Probe the actual slate under each group, including the low side
+  // where drifting snow used to bury half the row.
+  for(const [x,z] of [[3.366,-21.773],[-3.262,-22.47]]){
+    const nearby=[...far.tiles.cells.values()].filter(c=>c.lo[0]<x+.51&&c.hi[0]>x-.51&&
+      c.lo[2]<z+.14&&c.hi[2]>z-.14&&c.lo[1]<.35&&c.hi[1]>-.4).map(c=>c.stream.merged());
+    const wax=Array(7).fill(Infinity);
+    for(const a of nearby)for(let i=0;i<a.length;i+=12){
+      if(a[i+11]!==CLOTH||abs(a[i]-x)>.458||abs(a[i+2]-z)>.124)continue;
+      const j=Math.round((a[i]-x)/.133)+3;
+      wax[j]=min(wax[j],a[i+1]);
+    }
+    for(let j=0;j<7;j++){
+      assert(Number.isFinite(wax[j]),'Missing votive candle');
+      const p=[x+(j-3)*.133,wax[j],z];
+      assert(nearby.some(a=>rayHit(p,at(p,Y,-.014),a,SLATE)),'Votive candle off its step');
+      for(const a of nearby)assert(!rayHit(at(p,Y,.31),p,a,SNOW),'Drift over the candles');
+    }
+    const low=min(...wax);
+    for(const kit of far.kits)for(const site of kit.places){
+      if(hypot(site.x-x,site.z-z)>2)continue;
+      const r=site.rows;
+      for(const lod of kit.lods){
+        const a=lod.stream.merged();
+        for(let i=0;i<a.length;i+=12)if(a[i+11]===GRASS){
+          const atRow=j=>a[i]*r[j]+a[i+1]*r[j+1]+a[i+2]*r[j+2]+r[j+3];
+          if(abs(atRow(0)-x)<.454&&abs(atRow(8)-z)<.125)
+            assert(atRow(4)<low,'Grass through a candle cup');
+        }
+      }
+    }
+  }
   // The stones lining the Spire's two doorways run on through both faces
   // of the wall. Ending in the planes of its dark core, their ends used
   // to flicker against the fill above each arch as the viewer moved.

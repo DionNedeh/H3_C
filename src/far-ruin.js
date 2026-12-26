@@ -3573,6 +3573,7 @@ function country(){
       }
     }
   });
+  const portals=spireStones.slice(0,2).map(([deg])=>spirePolar(13.5,deg,0));
   for(let i=0;i<160000;i++){
     const x=rnd(-185,185),z=rnd(-345,58),k=floor(rnd(0,3)),turn=rnd(0,TAU),size=rnd(.6,1.3),keep=rnd();
     const track=farTrackDistance(x,z),meadow=1-smooth(25,70,hypot(x-1,(z+34)*.8));
@@ -3587,6 +3588,13 @@ function country(){
     // Either lies on the slope it grows from.
     const lush=farNoise(x*.13+40,z*.13-7)*.65+farNoise(x*.4,z*.4+11)*.35;
     const form=track<1.15||lush<.4?k?1:0:lush>.58&&k===1?0:k;
-    farPlace(tufts[form],x,z,{turn,scale:size*(form===1?1.05:.62+.75*lush),lean:farLie(x,z,turn)});
+    let scale=size*(form===1?1.05:.62+.75*lush);
+    // Trampled grass at the foot of the two votive steps. Keep
+    // each tuft where it grew, but below the brass candle cups.
+    if(z>-24&&z<-20&&abs(x)<5){
+      const p=portals[x>0?0:1],r=hypot(x-p[0],z-p[2]-.55);
+      scale*=mix(.22,1,smooth(1.08,1.43,r));
+    }
+    farPlace(tufts[form],x,z,{turn,scale,lean:farLie(x,z,turn)});
   }
 }

@@ -178,7 +178,8 @@ function check(){
   // rim. Check all three corners, both faces and the pole fans of each
   // turned shape. Work away from the origin to include float rounding.
   for(const [r,k,bands] of [
-    [[.167,.167,.043],12,6],[[.113,.113,.028],12,6],[[.064,.07,.016],10,6]
+    [[.167,.167,.043],12,6],[[.113,.113,.028],12,6],[[.064,.07,.016],10,6],
+    [[.167,.167,.043],20,6],[[.127,.127,.02],20,6],[[.113,.113,.028],20,6],[[.064,.07,.016],16,6]
   ]){
     const center=[-3.7,1.96,-5.83],triangles=2*k*(bands-1);
     const data=mesh(()=>votiveLens(center,r,paint,IRON,k,bands),triangles);
