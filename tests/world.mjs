@@ -191,6 +191,70 @@ function check(){
     }
     assert(logs&&fringe&&clock);
   }
+  // The rear bar's shadow follows its center through the full release
+  // and closing path. A second shadow baked at the rest pose would linger.
+  {
+    const bar=actors.barredBar;
+    assert(!bar.castShadow);
+    for(const h of [0,.35,.5,.72,1,.72,.5,.35,0]){
+      swingBarred(0,h);
+      assert.deepEqual(barCenter,transformPoint(bar.model,barRest));
+    }
+  }
+
+  // Hanging bats on both sides of the portal share a single instance
+  // upload. The sign of the scale identifies each bat's home side.
+  {
+    let data,draws;
+    const oldUpload=Stream.prototype.upload,noop=()=>{};
+    const gl=new Proxy({
+      bufferSubData(_,o,a,i,n){assert(n<=a.length);data=a.slice(i,i+n)},
+      drawElementsInstanced(_,m,t,o,n){assert.equal(data.length,n*8);draws++}
+    },{get:(obj,k)=>obj[k]||noop});
+    let fly;
+    try{
+      Stream.prototype.upload=noop;
+      fly=batFlock(gl,()=>noop);
+    }finally{Stream.prototype.upload=oldUpload}
+    for(const side of [0,1]){
+      const eye=[-2.311,2.22,PORTAL.z+(side?-.003:.003)];
+      const vp=product(perspective(1.119,16/9,.08,700),view(eye,add(eye,[.2,-.1,side?1:-1])));
+      const planes=farFrustum(vp);
+      data=null;draws=0;
+      fly({eye,side,clock:1.3},planes,planes.concat(farThroughDoor(eye)));
+      assert.equal(draws,1);
+      assert(data.some((v,i)=>i%8===3&&Number(v<0)!==side),'No bats through the open portal');
+    }
+  }
+
+  // Compare the grain phase of the boards left of the barred door.
+  {
+    const phase=shut=>{
+      const a=threshold('backBoards',shut).stream.merged(),rows=[];
+      for(let i=0;i<a.length;i+=12){
+        if(a[i]>-2.9||a[i+1]>3||a[i+5]<.9||a[i+11]!==WOOD)continue;
+        rows.push([a[i+1],a[i]+a[i+6],a[i+7]]);
+      }
+      return rows;
+    };
+    const shut=phase(true),open=phase(false);
+    assert(shut.length&&open.length);
+    for(const [y,s,t] of open)
+      assert(shut.some(([h,u,v])=>h===y&&abs(u-s)<.00001&&v===t),'Back wall grain shifted on opening');
+  }
+
+  // The watcher through the boarded side window stops behind the
+  // siding, even on the step forward.
+  {
+    const body=watcherPose(watcherSpots.WINDOW_5).body;
+    const figure=actors.watcher.stream.merged();
+    let toe=-Infinity;
+    for(let i=0;i<figure.length;i+=12)if(figure[i+1]<.2){
+      const p=transformPoint(body,figure.subarray(i,i+3));
+      toe=max(toe,p[0]);
+    }
+    assert(toe>3.44&&toe<3.583,'Watcher shows through the siding under Window 5');
+  }
   // Check both boards of each porch tread, directly below each nail.
   // A plain diagonal missed the front halves of the top two steps.
   {

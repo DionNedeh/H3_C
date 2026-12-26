@@ -422,7 +422,7 @@ function renderer(canvas,exact=false){
   const bakers={lunar:()=>bake(lunar,lightVP),porch:()=>bake(porch,porchVP),room:bakeRoom};
   const baked={};
   for(const [k,f] of Object.entries(bakers)){f();baked[k]=0}
-  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,fbmMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,lightVP,porchVP};
+  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,fbmMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,barCenter,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
   // Reflection in the plane of the back-wall mirror.
   const back=[1,0,0,0,0,1,0,0,0,0,-1,0,0,0,2*mirrorZ,1];
@@ -478,7 +478,12 @@ function renderer(canvas,exact=false){
     if(reset)sample=0;
     // Which side of the barred door the viewer is on, and whether the open doorway faces
     // them. The far side's longer views need the far plane moved out to 700 m.
-    const side=far.region,portalOpen=far.door>0&&(side===0?eye[2]>PORTAL.z:eye[2]<PORTAL.z)?1:0;
+    const side=far.region;
+    // At the exact crossing (including Float32 rounding), the shader
+    // needs a nonzero eye-to-plane distance to see through the door.
+    if(far.door>0&&abs(eye[2]-PORTAL.z)<.00001&&eye[0]>=PORTAL.x0&&eye[0]<=PORTAL.x1)
+      eye=[eye[0],eye[1],PORTAL.z+(side?-.00001:.00001)];
+    const portalOpen=far.door>0&&(side===0?eye[2]>PORTAL.z:eye[2]<PORTAL.z)?1:0;
     const near=side===1?.08:.055,farPlane=side===1||portalOpen?700:135;
     const proj=perspective(cam.fov,aspect,near,farPlane),j=sample%32+1;
     proj[8]=(2*halton(j,2)-1)/w;proj[9]=(2*halton(j,3)-1)/h;
@@ -632,7 +637,7 @@ function renderer(canvas,exact=false){
       gl.depthFunc(gl.LEQUAL);
       gl.bindVertexArray(null);useSky(params);drawQuad();
       if(!r){
-        gl.depthMask(true);bats(params,vpFrustum);gl.depthMask(false);
+        gl.depthMask(true);bats(params,vpFrustum,portalPlanes);gl.depthMask(false);
       }
       if(show.front&&r!==1){
         // From the far side the open door still shows the fire, but no spider is near enough.

@@ -241,7 +241,9 @@ layout(location=6) in vec4 forward;
 uniform mat4 vp;
 uniform vec3 eye;
 out vec3 P,C;
+flat out highp int home;
 void main(){
+  home=0; // The shared animal shader sees spiders on the cabin side only.
   vec3 v=pos;
   float stride=forward.w;
   mat3 basis=mat3(right.xyz,forward.xyz,cross(right.xyz,forward.xyz));

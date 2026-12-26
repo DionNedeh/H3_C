@@ -227,7 +227,12 @@ function interior(){
           // it stops short at an opening.
           const shut=e=>e<.01||e>len-.01||abs(e-joint)<.01;
           const piece=()=>showing(f=>abs(f[1])<.5&&!(dot(f,u)<-.5&&shut(p))&&!(dot(f,u)>.5&&shut(q)),()=>block(at(at(at(a,u,(p+q)/2),Y,y),n,.009),mul(u,q-p-.005),mul(Y,.196),mul(n,.018),col));
+          // The left piece of a cut board keeps the grain it had while
+          // the door was shut. Only the sawn end gets fresh coordinates.
+          const target=batch,cut=p-s;
+          if(cut)batch={vertex(P,N,x,y,c,m){target.vertex(P,N,m===WOOD?x+cut:x,y,c,m)}};
           if(i)aside(start,piece);else piece();
+          batch=target;
         });
       }
     }
@@ -1596,7 +1601,7 @@ function furnish(soot){
   beam([-2.75,1.28,-5.495],[-1.85,2.42,-5.495],.1,.031,mul(oak,.33));
   for(const y of [1.15,2.55])box(-2.62,y,-5.48,.434,.04,.012,rust,IRON);
   batch=actors.barredBar.stream;
-  box(-2.3,1.65,-5.43,1.5,.14,.09,mul(oak,.5));
+  box(...barRest,...barSize,mul(oak,.5));
   batch=room;
   // The two outer knuckles belong to the jamb. The middle knuckle
   // follows the moving strap around the real axis of the door.
@@ -1884,7 +1889,9 @@ function watcherForm(head,emit,detailed=true){
   }
   // Boots are planted separately. The rear leg carries the weight.
   for(const s of [-1,1]){
-    const d=s*.035,x=s*.105;
+    // The figure in the windows stands with the front foot tucked
+    // in under the sill. The figures outside can take a longer stride.
+    const d=detailed&&s>0?-.005:s*.035,x=s*.105;
     form([[.002,.052,.108,d+.031,x],[.02,.056,.115,d+.031,x],
       [.053,.055,.112,d+.03,x],[.083,.047,.074,d+.008,x],[.131,.044,.056,d,x],
       [.245,.055,.066,d-.008,s*.1],[.34,.069,.079,d-.012,s*.094],
@@ -1942,9 +1949,12 @@ function watcherFigure(){
 // The barred door's moving parts. They are made when the room is built, after every other
 // actor, so the order the rest are drawn in stays as it was.
 const barredHinge=[-2.84,0,-5.5];
+const barRest=[-2.3,1.65,-5.43],barSize=[1.5,.14,.09],barCenter=barRest.slice();
 function barredActors(){
   for(const name of ['barredLeaf','barredBar','barredLight'])actors[name]=new Actor();
-  actors.barredLight.castShadow=false;
+  // lampVisibility follows the bar as it slides out of the keepers. A baked
+  // shadow here would stay across the shut leaf long after the bar fell.
+  actors.barredBar.castShadow=actors.barredLight.castShadow=false;
 }
 // angle turns the leaf into the room about its hinge; lift (0..1) carries the bar out of
 // its brackets and lays it on the floor against the wall to the right of the door.
@@ -1956,6 +1966,7 @@ function swingBarred(angle,lift){
   const dy=.24*up*(1-over)-.772*over+.24*sin(PI*over)*.5,dx=1.35*over;
   const dz=.047*up+.256*smooth(0,.32,over);
   actors.barredBar.model=new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, dx,dy,dz,1]);
+  for(let i=0;i<3;i++)barCenter[i]=barRest[i]+actors.barredBar.model[12+i];
   const shut=angle<.004;
   actors.barredLight.drawInMain=actors.barredLight.drawInMirror=actors.barredLight.drawInRoomMirror=shut;
   for(const a of thresholdParts)a.drawInMain=a.drawInMirror=a.drawInRoomMirror=a.shut===shut;

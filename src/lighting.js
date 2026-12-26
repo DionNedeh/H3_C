@@ -482,6 +482,8 @@ void metalFinish(inout vec3 base,inout float gloss,inout float spec,inout vec3 t
 // tiles across and two down. The hearth shines only through the mouth of its firebox.
 const roomGLSL=`
 uniform highp sampler2DShadow roomShadow;
+uniform vec3 barCenter;
+const vec3 barHalf=${v3(mul(barSize,.5))};
 uniform float hearth,lampDim,coldPulse;
 const vec3 tableLamp=${v3(tableLamp)},hearthPos=${v3(hearthPos)},coldSeam=${v3(coldSeam)},loftLamp=${v3(loftLamp)};
 // The cold windows leave a broad, soft reflection on curved fittings.
@@ -512,6 +514,14 @@ float lampVisibility(vec3 p){
   sum+=texture(roomShadow,vec3((tile+clamp(s+o1,1./512.,1.-1./512.))/vec2(3.,2.),depth));
   sum+=texture(roomShadow,vec3((tile+clamp(s+o2,1./512.,1.-1./512.))/vec2(3.,2.),depth));
   sum+=texture(roomShadow,vec3((tile+clamp(s+o3,1./512.,1.-1./512.))/vec2(3.,2.),depth));
+  // Behind the moving bar, project the lamp ray onto its midplane. Include
+  // the thickness seen edge-on and soften the edge to match the atlas.
+  if(p.z<barCenter.z-barHalf.z){
+    vec2 slope=r.xy/r.z;
+    vec2 miss=abs(tableLamp.xy+slope*(barCenter.z-tableLamp.z)-barCenter.xy)
+              -barHalf.xy-abs(slope)*barHalf.z;
+    sum*=smoothstep(-.017,.017,max(miss.x,miss.y));
+  }
   return sum*.25;
 }
 // Firelight leaves only through the opening on the room side, x = 2.25.
@@ -624,6 +634,10 @@ void main(){
     float fresnel=.072+.773*pow(1.-min(abs(dot(v,wn)),1.),4.);
     vec2 reflUV=clamp(gl_FragCoord.xy*pixel+ripple*vec2(.025,.064),pixel,1.-pixel);
     vec3 mirror=mirrorMode==1?texture(mirrorMap,reflUV).rgb:mistColor(reflect(-v,wn))*.7;
+    // At the front sill the reflection target changes hands. Let the puddles reach
+    // their fallback mist just before the silvered glass takes over (see inRoom).
+    if(mirrorMode==1&&abs(eye.x)<.55&&eye.z<-.07)
+      mirror=mix(mistColor(reflect(-v,wn))*.7,mirror,smoothstep(-.31,-.07,eye.z));
     float glint=pow(max(0.,dot(wn,normalize(moon+v))),160.)*.14;
     glint+=.034*sparkle*(1.+swell.x);
     // Tiny hills on the submerged mud stay fixed while the reflection moves.
@@ -636,6 +650,8 @@ void main(){
     vec4 t=texture(props,uv);
     float lost=clamp(t.r*1.7,0.,1.);
     vec3 back=mirrorMode==2&&reflected==0?texture(mirrorMap,gl_FragCoord.xy*pixel).rgb:vec3(0.);
+    // Bring back only the reflected scene, leaving the silvering in place throughout.
+    back*=smoothstep(.31,.55,-eye.z);
     // Single lampVisibility evaluation for both dull backing and fine silvering scratches.
     vec3 flame=vec3(1.,.42,.13);
     vec3 lE=flame*fire*3.4*(1.-lampDim)*lampVisibility(P+n*.01);

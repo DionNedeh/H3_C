@@ -499,6 +499,10 @@ function walls(){
     wallWithOpening([2.082*d,2.37,-.19],X,Z,2.984,3.34,.24,[open(d<0?1:2,2.082*d,0)],tar);
     wallWithOpening([3.39*d,2.37,-2.87],Z,X,5.65,3.34,.22,d<0?[open(6,-2.87,2)]:[open(4,-2.87,2),open(5,-2.87,2)],tar);
   }
+  // A dark lining behind the siding under the boarded window. Even
+  // through a split between boards the figure's boots stay concealed.
+  const x=3.583;
+  face([x,.74,-4.94],[x,.74,-3.84],[x,1.293,-3.84],[x,1.293,-4.94],X,tar,WOOD,1.1,.553);
 }
 // The floor nail heads need the exact surface height on either side of each joint.
 const roomPlanks=[],plankWidth=6.56/33;
