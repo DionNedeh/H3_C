@@ -87,7 +87,7 @@ function villageIn(f,build){const saved=batch;batch=new VillageMoved(saved,f);bu
 const villageAt=(W,a,y,k)=>[W.o[0]+W.u[0]*a+W.n[0]*k,W.o[1]+y,W.o[2]+W.u[2]*a+W.n[2]*k];
 // A flat plate: poly lists [along, up] points, filled as a fan from the first, between k0
 // (its outer face) and k1 along n.
-function villagePlate(W,poly,k0,k1,col,m,uvScale=1){
+function villagePlate(W,poly,k0,k1,col,m,uvScale=1,edges=poly.length){
   let area=0;
   for(let i=0;i<poly.length;i++){const a=poly[i],b=poly[(i+1)%poly.length];area+=a[0]*b[1]-b[0]*a[1]}
   const sign=area>=0?1:-1,out=k0>=k1?W.n:mul(W.n,-1),back=mul(out,-1);
@@ -100,7 +100,7 @@ function villagePlate(W,poly,k0,k1,col,m,uvScale=1){
       for(const q of [poly[0],poly[a],poly[b]])V(villageAt(W,q[0],q[1],k),n,q[0]*uvScale,q[1]*uvScale,col,m);
     }
   }
-  for(let i=0;i<poly.length;i++){
+  for(let i=0;i<edges;i++){
     const a=poly[i],b=poly[(i+1)%poly.length],dx=b[0]-a[0],dy=b[1]-a[1],l=hypot(dx,dy);
     if(l<1e-5)continue;
     const nx=sign*dy/l,ny=-sign*dx/l,n=[W.u[0]*nx,ny,W.u[2]*nx];
@@ -484,12 +484,13 @@ function villageRoofDepth(o,r,s){
   const hot=(o.chimneys||[]).map(c=>c.side?[c.side*(hw+c.out/2),c.z,c.out/2,c.w*.35]:[clamp(c.x,-hw+c.w/2,hw-c.w/2),c.z,c.w/2,c.d/2]);
   return (x,t)=>{
     const z=s*(r.eaveZ-t*cp);
+    if(s>0)for(const dm of r.dormers)
+      if(abs(x-dm.xd)<dm.dw+.1&&z>dm.ze+(dm.zr-dm.ze)*(1-min(1,abs(x-dm.xd)/dm.dw))-.16)return -.035;
     let d=(farFbm(x*.47+k,t*.6-k,3)-bare)*.5;
     d=min(d,.075+d*.22);
-    d-=.32*smooth(.55,.66,farNoise(x*.45+k,3.1))*(1-smooth(.35,1.1+1.1*farNoise(x*1.9,k),t));
+    // The deepest slip at the eaves reaches 2.2 metres up the slope.
+    if(t<2.2)d-=.32*smooth(.55,.66,farNoise(x*.45+k,3.1))*(1-smooth(.35,1.1+1.1*farNoise(x*1.9,k),t));
     for(const [cx,cz,a,b] of hot)d-=.3*exp(-((max(0,abs(x-cx)-a)**2+(max(0,abs(z-cz)-b)*1.1)**2)/.09));
-    for(const dm of s>0?r.dormers:[])
-      if(abs(x-dm.xd)<dm.dw+.1&&z>dm.ze+(dm.zr-dm.ze)*(1-min(1,abs(x-dm.xd)/dm.dw))-.16)return -.035;
     return max(-.035,min(d,villageVerge(hw+r.vx-abs(x))));
   };
 }
@@ -566,12 +567,17 @@ function villageSpared(o,lod,build){
     return {n:w.n,u:w.u,k:dot(w.o,w.n)+T/2,o:dot(w.o,w.u),reach:w.face-.01,top:side?a=>max(o.E,r.at(a))-.12:()=>o.E-.12,
       cuts:o.openings.filter(p=>p.wall===k).map(p=>[p.a-p.w/2-.03,p.a+p.w/2+.03,p.y0-.03,p.y1+.04+(p.rise||0)+(o.name==='chapel'?p.w*1.3:0)])};
   });
+  // While the house is still axis-aligned, dismiss triangles whose
+  // first corner misses every wall. Allow 1 cm beyond the test below.
+  const hw=o.w/2,hd=o.d/2;
   villageWithout(q=>{
+    const x=abs(q[0][0][0]),z=abs(q[0][0][2]);
+    if((x<hw-T-.06||x>hw+.06)&&(z<hd-T-.06||z>hd+.06))return false;
     for(const w of walls){
       let d0=9,d1=-9,a0=99,a1=-99,y0=99,y1=-99;
       // Most triangles lie nowhere near this wall, and their first corner tells.
-      for(const [p] of q){
-        const d=dot(p,w.n)-w.k;
+      for(let i=0;i<3;i++){
+        const p=q[i][0],d=dot(p,w.n)-w.k;
         d0=min(d0,d);d1=max(d1,d);
         if(d1>.05||d0<-T-.05)break;
         const a=dot(p,w.u)-w.o;
@@ -807,7 +813,10 @@ function villageRoof(o,lod,same=()=>{}){
           const gone=rnd()<(o.decay??.01),slip=rnd()<.012?rnd(.05,.14):0,c=mul(roofCol,rnd(.72,1.22));
           if(gone||(slip&&t0<.1))continue;
           // No slate where the snow would hide the whole of it.
-          if(t1<L-.2&&min(deep(xa-.1,t0-.05),deep(xb+.1,t0-.05),deep(xa-.1,t1+.05),deep(xb+.1,t1+.05),deep(xc,(t0+t1)/2))>.032){skip(2);continue}
+          if(t1<L-.2&&deep(xa-.1,t0-.05)>.032&&deep(xb+.1,t0-.05)>.032&&
+              deep(xa-.1,t1+.05)>.032&&deep(xb+.1,t1+.05)>.032&&deep(xc,(t0+t1)/2)>.032){
+            skip(2);continue;
+          }
           const za=s*(zE-(t0+slip)*cp),zb=s*(zE-(t1+slip)*cp),lift=deck+.014+(i%2)*.002;
           const [p,q]=s>0?[xa,xb]:[xb,xa];
           const A=pt(p,za,lift),B=pt(q,za,lift),C=pt(q,zb,deck+.004),D=pt(p,zb,deck+.004);
@@ -1158,7 +1167,7 @@ function villageLanternBody(c,lit,far=0){
     return tube([c[0],c[1]+.112,c[2]],[c[0],c[1]+.22,c[2]],.132,.02,iron,IRON,4,true,PI/4);
   }
   aside(farSeed('village/lantern'),()=>{
-    for(const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,1]])box(c[0]+i*.07,c[1],c[2]+j*.07,.018,.25,.018,iron,IRON);
+    for(const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,1]])box(c[0]+i*.07,c[1],c[2]+j*.07,.018,.25,.018,iron,IRON,JOINT.v0|JOINT.v1);
     box(c[0],c[1]-.13,c[2],.178,.032,.178,iron,IRON);
     box(c[0],c[1]+.122,c[2],.196,.022,.196,iron,IRON);
     tube([c[0],c[1]+.13,c[2]],[c[0],c[1]+.196,c[2]],.132,.05,iron,IRON,4,true,PI/4);
@@ -1959,8 +1968,9 @@ function villageGable(o,W,side,lod){
     if(lod){villageMember(W,s*x,y-.05,0,R-.116,.21,.08,dep,c);continue}
     villageMember(W,s*x,y,0,R-.066,.137,.08,dep,c);
     for(let j=1;j<9;j++){
+      // The third edge, across the top, is inside the bargeboard.
       const u=x*j/9;
-      villagePlate(W,[[s*(u-.112),R-(u-.112)*tp-.082],[s*u,R-u*tp-.329],[s*(u+.112),R-(u+.112)*tp-.082]],dep+.054,dep+.022,mul(c,.95),WOOD);
+      villagePlate(W,[[s*(u-.112),R-(u-.112)*tp-.082],[s*u,R-u*tp-.329],[s*(u+.112),R-(u+.112)*tp-.082]],dep+.054,dep+.022,mul(c,.95),WOOD,1,2);
     }
     lathe(villageAt(W,s*x,y-.356,dep+.04),[[0,0],[.062,.126],[.035,.17],[.063,.224],[.055,.36]],6,c,WOOD);
   }
@@ -2116,8 +2126,9 @@ function villageChair(col,back=true){
     const tall=back&&sz<0;
     post(sx*.18,tall?.47:.22,sz*.17,.035,tall?.94:.44,.035,col,WOOD);
   }
-  for(const sx of [-1,1])box(sx*.18,.16,0,.02,.02,.34,col,WOOD);
-  if(back){for(const y of [.62,.76,.88])box(0,y,-.17,.34,y>.8?.07:.04,.02,col,WOOD)}
+  // The stretchers and back rails end inside the legs.
+  for(const sx of [-1,1])box(sx*.18,.16,0,.02,.02,.34,col,WOOD,JOINT.w0|JOINT.w1);
+  if(back)for(const y of [.62,.76,.88])box(0,y,-.17,.34,y>.8?.07:.04,.02,col,WOOD,JOINT.ends);
 }
 function villageBench(len,col=villageWood.oak()){
   box(0,.44,0,len,.05,.3,col,WOOD);
@@ -6923,7 +6934,8 @@ function villagePicket(pts,ground,lod,col=mul(villageWood.scrubbed(),.7)){
     for(let i=0;i<=bays;i++){
       const p=end(i);
       if(i||k===1)post(p[0],p[1]+.45,p[2],.073,1,.073,col);
-      if(i)for(const y of [.28,.72])beam(at(end(i-1),Y,y),at(p,Y,y),.06,.025,col);
+      // Both rails run to the centres of the posts.
+      if(i)for(const y of [.28,.72])beam(at(end(i-1),Y,y),at(p,Y,y),.06,.025,col,WOOD,Y,0,JOINT.ends);
     }
     if(lod)continue;
     aside(seed,()=>{

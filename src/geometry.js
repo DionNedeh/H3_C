@@ -512,7 +512,10 @@ function face(a,b,c,d,n,col,m,u=1,v=1,s=0,t=0){
   }
 }
 // Boards run with the first axis. The two end faces are cut across the grain.
-function block(p,u,v,w,col,m=WOOD){
+// Omit only faces buried inside an adjoining solid. Leave flush
+// faces in place. A 0 marks the start of a local axis and 1 its end.
+const JOINT={u0:1,u1:2,ends:3,v0:4,v1:8,w0:16,w1:32};
+function block(p,u,v,w,col,m=WOOD,joined=0){
   const a=mul(u,.5),b=mul(v,.5),c=mul(w,.5);
   const A=sub(sub(sub(p,a),b),c),B=add(A,u),C=add(B,v),D=add(A,v);
   const E=add(A,w),F=add(B,w),G=add(C,w),H=add(D,w);
@@ -525,26 +528,26 @@ function block(p,u,v,w,col,m=WOOD){
   const nv=norm(flipped?cross(u,w):cross(w,u));
   const nw=norm(flipped?cross(v,u):front);
   closedDepth++;
-  face(E,F,G,H,nw,col,m,x,y,s,t);
-  face(A,B,C,D,mul(nw,-1),col,m,x,y,s+1,t);
-  face(D,C,G,H,nv,col,m,x,z,s,t+3);
-  face(A,B,F,E,mul(nv,-1),col,m,x,z,s,t+2);
+  if(!(joined&JOINT.w1))face(E,F,G,H,nw,col,m,x,y,s,t);
+  if(!(joined&JOINT.w0))face(A,B,C,D,mul(nw,-1),col,m,x,y,s+1,t);
+  if(!(joined&JOINT.v1))face(D,C,G,H,nv,col,m,x,z,s,t+3);
+  if(!(joined&JOINT.v0))face(A,B,F,E,mul(nv,-1),col,m,x,z,s,t+2);
   // Both sawn ends share the same pith, usually off-centre on a plank.
   const end=m===WOOD?END_GRAIN:m;
   const U=m===WOOD?(s-4)*.035-y*.5:s,T=m===WOOD?(t-4)*.035-z*.5:t;
   const endColor=mul(col,.83);
-  face(A,D,H,E,mul(nu,-1),endColor,end,y,z,U,m===WOOD?T:T+.7);
-  face(B,C,G,F,nu,endColor,end,y,z,U,m===WOOD?T:T+.2);
+  if(!(joined&JOINT.u0))face(A,D,H,E,mul(nu,-1),endColor,end,y,z,U,m===WOOD?T:T+.7);
+  if(!(joined&JOINT.u1))face(B,C,G,F,nu,endColor,end,y,z,U,m===WOOD?T:T+.2);
   closedDepth--;
 }
-function box(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m)}
+function box(x,y,z,a,b,c,col,m=WOOD,joined=0){block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m,joined)}
 function post(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[0,b,0],[a,0,0],[0,0,c],col,m)}
-function beam(a,b,w,h,col,m=WOOD,up=Y,roll=0){
+function beam(a,b,w,h,col,m=WOOD,up=Y,roll=0,joined=0){
   const u=sub(b,a),axis=norm(u);
   if(abs(dot(axis,up))>.998)up=abs(axis[0])>.85?Z:X;
   let r=norm(cross(axis,up)),v=cross(r,axis);
   if(roll){r=add(mul(r,cos(roll)),mul(v,sin(roll)));v=cross(r,axis)}
-  block(lerp(a,b,.5),u,mul(v,w),mul(r,h),col,m);
+  block(lerp(a,b,.5),u,mul(v,w),mul(r,h),col,m,joined);
 }
 // A pitched member with plumb cuts at both ends. Opposing slopes
 // share a vertical joint at the ridge, even on a very steep gable.

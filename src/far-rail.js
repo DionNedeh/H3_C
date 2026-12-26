@@ -283,11 +283,11 @@ const farRail=(()=>{
   }
   // Timber and slate lie with the grain along their longest side, where the shared box would
   // always run it along x. Both draw the same two numbers.
-  function box(x,y,z,a,b,c,col,m=WOOD){
+  function box(x,y,z,a,b,c,col,m=WOOD,joined=0){
     const make=()=>{
-      if(b>a&&b>=c)block([x,y,z],[0,b,0],[a,0,0],[0,0,c],col,m);
-      else if(c>a)block([x,y,z],[0,0,c],[a,0,0],[0,b,0],col,m);
-      else block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m);
+      if(b>a&&b>=c)block([x,y,z],[0,b,0],[a,0,0],[0,0,c],col,m,joined);
+      else if(c>a)block([x,y,z],[0,0,c],[a,0,0],[0,b,0],col,m,joined);
+      else block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m,joined);
     };
     if(m===PAINT)flaked(make);else make();
   }
@@ -338,15 +338,21 @@ const farRail=(()=>{
       const n=norm(cross(sub(q(i+1,j),q(i-1,j)),sub(q(i,j+1),q(i,j-1))));
       nrm.push(dot(n,up)<0?mul(n,-1):hypot(...n)<.5?up:n);
     }
+    const put=k=>{
+      if(ice)V(at2[k],nrm[k],at2[k][0],at2[k][2],ice,ICE);
+      else V(at2[k],nrm[k],deep[k],ground,under,SNOW);
+    };
+    const tri=(a,b,c)=>{
+      if(max(deep[a],deep[b],deep[c])<.03)return;
+      const w=cross(sub(at2[b],at2[a]),sub(at2[c],at2[a]));
+      if(hypot(...w)<2e-4)return;
+      put(a);
+      if(dot(w,up)<0){put(c);put(b)}
+      else{put(b);put(c)}
+    };
     for(let i=0;i<nu;i++)for(let j=0;j<nv;j++){
       const a=at3(i,j),b=at3(i+1,j),c=b+1,d=a+1;
-      for(const t of [[a,b,c],[a,c,d]]){
-        if(max(...t.map(k=>deep[k]))<.03)continue;
-        const w=cross(sub(at2[t[1]],at2[t[0]]),sub(at2[t[2]],at2[t[0]]));
-        if(hypot(...w)<2e-4)continue;
-        for(const k of dot(w,up)<0?[t[0],t[2],t[1]]:t)
-          if(ice)V(at2[k],nrm[k],at2[k][0],at2[k][2],ice,ICE);else V(at2[k],nrm[k],deep[k],ground,under,SNOW);
-      }
+      tri(a,b,c);tri(a,c,d);
     }
   }
   // Runs build, which makes stones, with snow on whatever faces up where the wind has left it:
@@ -374,25 +380,25 @@ const farRail=(()=>{
     const len=hypot(b[0]-a[0],b[1]-a[1]),pitch=min(.42,w*.3),count=max(5,Math.ceil(len/pitch)),off=rnd(0,90);
     const across=[[0,.86,1],[.17,1,1],[.4,.68,1],[.62,.3,.86],[.82,.07,.4],[1,-.03,0]];
     const taper=min(2.2,len*.3);
-    const row=l=>{
-      const end=smooth(0,taper,min(l,len-l)),k=farFbm(l*.36+off,off,2)*1.33,lobe=farNoise(l*.95,off+9)-.5;
+    const rows=Array.from({length:count+1},(_,i)=>{
+      const l=i/count*len,end=smooth(0,taper,min(l,len-l)),k=farFbm(l*.36+off,off,2)*1.33,lobe=farNoise(l*.95,off+9)-.5;
       return [end*(.75+.5*farNoise(l*.7,off+30)),w*(.28+.72*sqrt(end))*(.5+.75*k+.34*lobe)];
-    };
+    });
     snowSheet(count,across.length-1,(i,j)=>{
-      const l=i/count*len,[f,reach]=row(l),[o,rise]=across[j];
+      const l=i/count*len,[f,reach]=rows[i],[o,rise]=across[j];
       const x=mix(a[0],b[0],i/count)+n[0]*o*reach,z=mix(a[1],b[1],i/count)+n[1]*o*reach;
       return [x,farGround(x,z)+(rise>0?.012+h*rise*f*(.85+.3*farNoise(l*1.3,j*2.1+off)):-.015),z];
-    },(i,j)=>i%count?across[j][2]*min(1,.35+1.5*row(i/count*len)[0])*(across[j][2]===1?1:.55+.8*farNoise(i*pitch*1.1+off,j*1.7)):0,{ground:1});
+    },(i,j)=>i%count?across[j][2]*min(1,.35+1.5*rows[i][0])*(across[j][2]===1?1:.55+.8*farNoise(i*pitch*1.1+off,j*1.7)):0,{ground:1});
   }
   // Snow lying along the top of something narrow: p(t, s) is its upper surface t along and s
   // to one side, w the width covered and h the depth. It comes and goes with the wind.
   function snowcap(p,len,w,h,{pitch=.42,bare=.4}={}){
     const n=max(2,Math.ceil(len/pitch)),off=rnd(0,90);
-    const lies=i=>smooth(bare,bare+.2,farFbm(i/n*len*.8+off,off,3)+(i%n?0:-.12));
+    const lies=Array.from({length:n+1},(_,i)=>smooth(bare,bare+.2,farFbm(i/n*len*.8+off,off,3)+(i%n?0:-.12)));
     snowSheet(n,3,(i,j)=>{
-      const t=i/n*len,k=lies(i),o=[-.5,-.24,.2,.5][j];
+      const t=i/n*len,k=lies[i],o=[-.5,-.24,.2,.5][j];
       return at(p(t,o*w*(.6+.4*k)*(1+.24*(farNoise(t*3.1,j*5+off)-.5))),Y,j%3?.004+h*k*(.7+.6*farNoise(t*2.3,j+off)):-.008);
-    },(i,j)=>lies(i)*(j%3?1:.08));
+    },(i,j)=>lies[i]*(j%3?1:.08));
   }
   // A railway wheel's tyre about an axle along Z: the tread of radius r on the rail and the
   // flange that keeps it there, on the side away from out.
@@ -3914,12 +3920,16 @@ const farRail=(()=>{
     for(const dz of [-1.5,-.5,.5,1.5])box(cx,base+height+.15,cz+dz,4.9,.3,.3,vary(T(0x2e261f),.8,1),WOOD);
     for(const [nx,nz] of SIDES){
       const along=nz?X:Z;
+      // The angle iron hides the tops of the rivets. Only the plates
+      // standing proud of their neighbours cover the backs as well.
+      const back=nx>0?JOINT.u0:nx<0?JOINT.u1:nz>0?JOINT.w0:JOINT.w1;
       for(let i=0;i<4;i++)for(let j=0;j<3;j++){
+        const seated=JOINT.v1|(i%2?back:0);
         const t=-tw+(i+.5)*tw/2,y=ty+(j+.5)*th/3,c=[cx+nx*tw+along[0]*t,y,cz+nz*tw+along[2]*t];
         block(add(c,[nx*.01*(i%2),0,nz*.01*(i%2)]),mul(along,tw/2-.01),[0,th/3-.01,0],[abs(nx)*.03,0,abs(nz)*.03],vary(T(0x3a2c24),.75,1.2),IRON);
         for(let r=0;r<6;r++){
           const q=add(c,add(mul(along,-tw/4+(r+.5)*tw/12),[nx*.03,th/6-.04,nz*.03]));
-          box(q[0],q[1],q[2],.03,.03,.03,T(0x2f2520),IRON);
+          box(q[0],q[1],q[2],.03,.03,.03,T(0x2f2520),IRON,seated);
         }
         if(nx===1&&i===1&&j===0){
           // The split, with ice bulging out of it and hanging down the stone.

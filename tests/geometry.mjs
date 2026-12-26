@@ -32,6 +32,23 @@ function check(){
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
 
+  // A hidden end has no effect on the UV seed or the other faces.
+  {
+    const start=seed;
+    const whole=mesh(()=>box(0,0,0,1,2,3,paint),12),after=seed;
+    seed=start;
+    const joined=mesh(()=>box(0,0,0,1,2,3,paint,WOOD,JOINT.v1|JOINT.w0),8);
+    assert.equal(seed,after);
+    let j=0;
+    for(let i=0;i<whole.length;i+=12)if(whole[i+4]!==1&&whole[i+5]!==-1){
+      assert.deepEqual(joined.slice(j,j+12),whole.slice(i,i+12));
+      j+=12;
+    }
+    assert.equal(j,joined.length);
+    const rail=mesh(()=>beam([0,0,0],[1,.03,.1],.06,.025,paint,WOOD,Y,0,JOINT.ends),8);
+    assert(!rail.some((v,i)=>i%12===11&&v===END_GRAIN));
+  }
+
   // A broken plate can lie either way round in its local axes.
   // Its narrow faces must look out over the water.
   for(const v of [Z,mul(Z,-1)]){
