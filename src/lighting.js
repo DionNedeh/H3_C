@@ -290,6 +290,9 @@ vec3 farSky(vec3 v){
     float radius=.053+.031*seed.b;
     float gap=length(f-(seed.rg-.5)*.58);
     float star=(1.-smoothstep(0.,radius+spread,gap))*min(1.,.012/(radius*radius+spread*spread));
+    // On small screens a halo can reach the next cell. Fade its
+    // outer edge so it never cuts off abruptly during a pan.
+    star*=1.-smoothstep(.43,.5,max(abs(f.x),abs(f.y)));
     vec3 tint=mix(vec3(.68,.79,1.),vec3(1.,.87,.72),smoothstep(.59,.93,seed.a));
     c+=tint*star*(.56+2.65*pow(seed.b,4.))*smoothstep(.02,.25,h);
   }

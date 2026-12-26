@@ -825,6 +825,9 @@ function check(){
     shape.vertex([0,0,0],Z,0,0,paint,ROCK);shape.grow();
     shape.vertex([2,0,0],Z,0,0,paint,ROCK);
     shape.vertex([0,2,0],Z,0,0,paint,ROCK);
+    // Give the first cluster real width on both axes. A negative
+    // plane must test its low corner, even with the tilted placement.
+    for(const p of [[0,0,0],[.4,0,0],[0,.4,0]])shape.vertex(p,Z,0,0,paint,ROCK);
     const hull=farLodHull(shape);
     data.set([2,0,0,5,.5,1,0,3,0,.5,1,-1],12);
     includePlacement({lo:[5,3,-1],hi:[5,3,-1]},shape,data.subarray(12),bounds,6);
@@ -835,6 +838,7 @@ function check(){
       return r;
     };
     assert.deepEqual(selection([[1,0,0,-6],[0,1,0,-4.1]]),[1,1]);
+    assert.deepEqual(selection([[-1,-1,0,8]]),[1,1]);
     // The transformed triangle reaches x+y+z=12. The world box
     // reaches 15. Respect the clearance along all three axes.
     assert.deepEqual(selection([[1,1,1,-12.008]]),[1,1]);

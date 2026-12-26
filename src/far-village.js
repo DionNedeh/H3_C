@@ -5152,7 +5152,7 @@ function villageWell(lod){
   wire([[.95,1.3,0],[1.05,1.3,0],[1.05,1.3,-.35],[1.2,1.3,-.35]],.02,iron,IRON,4);
   const bucket=[.45,.92,.55];
   lathe(bucket,[[0,0],[.15,0],[.18,.3],[.17,.3],[.14,.02],[0,.02]],10,mul(oak,.8),WOOD);
-  for(const y of [.05,.25])lathe(add(bucket,[0,y,0]),[[.155+y*.1,0],[.16+y*.1,.025]],10,iron,IRON);
+  for(const y of [.05,.25])lathe(add(bucket,[0,y,0]),[[.149+y*.1,0],[.156+y*.1,.003],[.151+y*.1,.025]],10,iron,IRON);
   // The rope reaches the crown of the bail from above the lip. Do not
   // let its slack cut through the staves or vanish inside the drum.
   const bail=i=>add(bucket,[.185*cos(i*PI/8),.274+.206*sin(i*PI/8),0]);

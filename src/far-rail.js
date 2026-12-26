@@ -2849,7 +2849,7 @@ const farRail=(()=>{
     // original light centre and the full headroom beneath the shoe.
     const lamp=[lx,ly,lz],bronze=T(0x846746);
     lathe(lamp,[[0,-.5],[.068,-.491],[.112,-.447],[.095,-.432]],8,iron);
-    lathe(lamp,[[.102,-.466],[.116,-.454],[.113,-.444]],8,bronze,BRASS);
+    lathe(lamp,[[.091,-.466],[.116,-.454],[.106,-.444]],8,bronze,BRASS);
     lathe(lamp,[[0,-.149],[.15,-.149],[.163,-.133],[.05,-.081],[.038,-.047],[0,-.047]],8,iron);
     const pane=(i,h)=>{
       const d=.097+h*.054;
