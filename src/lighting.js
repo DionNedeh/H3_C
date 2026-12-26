@@ -172,6 +172,8 @@ const air=portalGLSL+`
 uniform vec3 moon,bulb,farMoon;
 uniform vec3 orchardFlame,gateFlame;
 uniform float clock,fire;
+// Moving drops and puddle impacts slow with the falling rain during a hush.
+uniform float rainClock;
 // The cabin's single room, from the inside face of the walls up under the roof.
 bool indoors(vec3 p){return p.z<-.04&&p.z>-5.57&&abs(p.x)<3.28&&p.y<7.18-abs(p.x)*.866;}
 vec3 mistColor(vec3 d){
@@ -591,23 +593,39 @@ void main(){
   }
   if(mat==8){
     vec2 q=P.xz;
-    vec2 ripple=(valueNoise(q*27.+vec2(clock*1.852,clock*2.)).rg-.5)*.18+(valueNoise(q*5.-clock*.644).ba-.5)*.2;
+    // A fine chop over a longer swell. Lose the small ripples as
+    // they approach the width of a pixel at grazing angles.
+    vec2 footprint=fwidth(q);
+    float detail=1.-smoothstep(.008,.036,max(footprint.x,footprint.y));
+    vec2 chop=valueNoise(q*27.+vec2(rainClock*1.852,rainClock*2.)).rg-.5;
+    vec2 swell=valueNoise(q*5.-rainClock*.644).ba-.5;
+    vec2 ripple=chop*(.047+.102*detail)+swell*.168;
+    // Each impact sends out a ring and a smaller echo. The spreading
+    // crest wavers in the chop and fades before reaching a cell edge.
+    float sparkle=0.;
     for(int i=0;i<2;i++){
-      vec2 u=q*3.+float(i)*.5;
-      vec3 r=nt(floor(u)).xyz;
-      float t=fract(clock*1.16+r.x+float(i)*.42);
-      vec2 f=fract(u)-.17-.66*r.yz;
-      float x=length(f)-t*.344;
-      float wave=sin(x*102.)*exp(-abs(x)*28.);
+      vec2 u=q*(2.7+float(i)*.73)+float(i)*.517;
+      vec4 r=nt(floor(u)+float(i)*97.);
+      float t=fract(rainClock*(.96+r.w*.35)+r.x);
+      vec2 p=fract(u),f=p-.212-.576*r.yz+chop*.023;
+      float radial=length(f);
+      float x=radial-t*(.291+.073*r.x);
+      float wave=sin(x*83.)*exp(-abs(x)*23.);
       float echo=x+.087;
-      wave+=.29*sin(echo*93.)*exp(-abs(echo)*37.)*smoothstep(.21,.41,t);
-      ripple+=f*inversesqrt(max(dot(f,f),.00001))*wave*(1.-t)*.56;
+      wave+=.29*sin(echo*93.)*exp(-abs(echo)*32.)*smoothstep(.21,.41,t);
+      vec2 edge=min(p,1.-p);
+      float amp=detail*smoothstep(.0,.068,min(edge.x,edge.y))*smoothstep(.0,.085,t)*(1.-t);
+      ripple+=f/max(radial,.003)*wave*amp*.43;
+      sparkle+=max(.0,wave)*amp;
     }
+    // Each component stays below .159+2*.43*1.29, inside the padding
+    // reserved for the reflection pass even when two rings coincide.
     vec3 wn=normalize(vec3(ripple.x*.22,1.,ripple.y*.22));
-    float fresnel=.072+.773*pow(1.-max(abs(v.y),0.),4.);
+    float fresnel=.072+.773*pow(1.-min(abs(dot(v,wn)),1.),4.);
     vec2 reflUV=clamp(gl_FragCoord.xy*pixel+ripple*vec2(.025,.064),pixel,1.-pixel);
     vec3 mirror=mirrorMode==1?texture(mirrorMap,reflUV).rgb:mistColor(reflect(-v,wn))*.7;
     float glint=pow(max(0.,dot(wn,normalize(moon+v))),160.)*.14;
+    glint+=.034*sparkle*(1.+swell.x);
     // Tiny hills on the submerged mud stay fixed while the reflection moves.
     vec4 floorData=texture(relief,vec3((q+.022*ripple)*.427,3.));
     vec3 bed=C*(.093+.36*floorData.r)*vec3(1.09,1.,.8);
@@ -1452,6 +1470,16 @@ float beyond(float id,vec3 d,vec3 n){
   float shape=step(.72,r)*(1.-smoothstep(.04,.09,abs(f-.5)))*(1.-smoothstep(1.6,2.1+.4*r,y))*step(-.5,y);
   return max(max(spire,prong),shape*.8);
 }
+// Drops pick up a soft line of sky and a pin of lamplight. Fade
+// the glint with the drop as the whole lens becomes subpixel.
+vec2 lens(vec2 p,float pixel){
+  float w=min(pixel,.83);
+  float body=(1.-smoothstep(.55-w,1.+w,dot(p,p)))*(1.-smoothstep(.42,1.18,pixel));
+  vec2 l=p+vec2(.21,.38);
+  float glint=1.-smoothstep(.015,.18+.26*w,dot(l,l));
+  float sky=smoothstep(.1,.79,p.y+p.x*.32);
+  return vec2(body,body*(sky*.86+glint));
+}
 void main(){
   enter(P);
   if(region==1){
@@ -1477,20 +1505,36 @@ void main(){
   vec3 n=normalize(Nw);
   bool outside=dot(n,v)>0.;
   float stain=fb1(q*6.34+id);
-  float grime=texture(props,.5+.5*fract(q+id*.29)).g*.55+.45*fb(q*vec2(34.,8.)+57.+id);
-  // Rain on the outer face: beads and the trails they leave, running down in columns.
+  // Keep each pane within the painted patch. Its stronger soot belongs
+  // at the sill and mustn't wrap across the middle of the glass.
+  vec2 dirt=vec2(.8*mix(q.x,1.-q.x,mod(id,2.))+.2*fract(id*.29),q.y);
+  float grime=texture(props,.504+.492*dirt).g*.55+.45*fb(q*vec2(34.,8.)+57.+id);
+  vec2 footprint=fwidth(q);
+  float pixel=max(footprint.x,footprint.y);
+  // Pinpricks of rain clinging to the glass between the moving runs.
+  vec2 g=q*vec2(47.,56.);
+  vec4 seed=nt(floor(g)+vec2(id*27.,id*9.));
+  float radius=.036+.142*seed.b*seed.b;
+  vec2 drop=(fract(g)-mix(vec2(.5),seed.rg,1.-3.52*radius))/radius;
+  drop.y*=.79+.39*seed.g;
+  vec2 beads=lens(drop,pixel*39./radius)*smoothstep(.31,.88,seed.a);
   float wet=0.;
+  // Heads enter above the frame and their trails fade below the sill.
   for(int i=0;i<2;i++){
     float cols=26.+float(i)*15.,cx=floor(q.x*cols);
     float r=hash(vec2(cx*1.7+float(i)*31.,id*7.));
-    float head=fract(r*5.3-clock*(.05+.16*r));
-    float x=fract(q.x*cols)-.5+.18*sin(q.y*19.+r*6.);
+    float head=1.34*fract(r*5.3-rainClock*(.038+.119*r))-.306;
+    float x=fract(q.x*cols)-.5+.17*sin(q.y*(16.+11.*r)+r*6.);
     float d=q.y-head;
-    float trail=d>0.?exp(-d*6.)*.45:0.;
-    float bead=1.-smoothstep(0.,.16,length(vec2(x,d*cols*.6)));
-    wet+=(1.-smoothstep(.05,.22,abs(x)))*trail+bead;
+    float trail=smoothstep(-.001,.018,d)*exp(-max(d,0.)*6.)*smoothstep(-.305,-.19,head);
+    wet+=(1.-smoothstep(.019,.14,abs(x)))*trail*.59;
+    float size=.082+.071*r;
+    vec2 h=vec2(x,d*cols*(.93-.36*r))/size;
+    h.x*=1.+.31*clamp(h.y,0.,1.);
+    beads+=lens(h,pixel*cols*.68/size);
   }
-  wet=min(wet,1.)*(.6+.4*stain);
+  beads=min(beads,1.);
+  wet=min(wet+.63*beads.x,1.)*(.6+.4*stain);
   float alpha=clamp(.14+.4*grime+.22*stain+.18*wet,0.,.8);
   float fresnel=.04+.5*pow(1.-abs(dot(n,v)),5.);
   vec3 r=reflect(-v,outside?n:-n);
@@ -1514,6 +1558,8 @@ void main(){
     c+=(C*fire*.35+mistColor(-v)*.15)*b;
     alpha=min(.97,alpha+.25*b);
   }
+  c*=1.-.43*beads.x;
+  c+=(vec3(.089,.146,.172)+C*fire*.179)*beads.y;
   c=mist(c,P,-v,dist);
   color=vec4(c*alpha+mistColor(r)*fresnel*(outside?.6:.15),alpha);
 }`;
