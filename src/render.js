@@ -352,9 +352,10 @@ function renderer(canvas,exact=false){
   const puddles=terrain.below(.004,1,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
   // Cut the still streams into visible runs, using the ground's existing 4 m squares.
   terrain.partition(4);
-  // Tighter bounds for the cabin's densely furnished rooms.
+  // Tighter bounds for the furnished rooms and trail undergrowth.
   solid.chunk(4,swayReach);
-  for(const s of [plants,woods])s.chunk(6,swayReach);
+  plants.chunk(4,swayReach);
+  woods.chunk(6,swayReach);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   // The front's moving parts; the far side keeps its own.
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
@@ -532,7 +533,7 @@ function renderer(canvas,exact=false){
       const mirrorSplit=show.front&&r>0&&!clipFront;
       const mAxis=r===1?1:2,mMin=r===1?.002:-5.53;
       const runs=(stream,eye)=>show.front&&stream?
-        stream.visiblePass(show.frontPlanes,mirrorSplit?mAxis:-1,mMin,eye):[[],[],[]];
+        stream.visiblePass(show.frontPlanes,mirrorSplit?mAxis:-1,mMin,eye,drawSome.maxGap):[[],[],[]];
       const [solidColour,solidPreSafe,solidPreCross]=runs(solid,params.eye);
       const [terrColour,terrSafe,terrCross]=runs(r===1?null:terrain);
       const [plantsColour,plantsSafe,plantsCross]=runs(plants);

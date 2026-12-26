@@ -925,7 +925,10 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     if(!planes)return c.full;
     if(farOutside(planes,c.lo,c.hi))return null;
     if(!c.stream.groupSpan||farInside(planes,c.lo,c.hi))return c.full;
-    const ranges=c.stream.visiblePass(planes)[0];
+    // These tiles already have separate draws. Only shorten the
+    // joins for a plain view, leaving the water and door cuts alone.
+    const gap=planes.length>6?4096:min(4096,drawSome.maxGap);
+    const ranges=c.stream.visiblePass(planes,-1,-Infinity,null,gap)[0];
     return ranges.length?ranges:null;
   }
   // Kits: each level of detail shares the kit's instance buffer. The copies are sorted by

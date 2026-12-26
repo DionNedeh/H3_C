@@ -265,6 +265,7 @@ function check(){
       }};
     };
     const draw=rangeDrawer(gl);
+    assert(draw.maxGap<fallback.maxGap);
     draw(s,[]);draw(s,runs);draw(s,runs.slice(0,4));
     assert.deepEqual(batched,[...calls,...calls.slice(0,2)]);
     assert.equal(calls.length,40);
@@ -286,8 +287,11 @@ function check(){
       s.triangle(tri);
     }
     s.chunk(2);
-    assert.deepEqual([...s.cellSpan],[0,513,513,count*3-513]);
-    assert.deepEqual([...s.cellBox],[0,0,-3,1,1,-3,9,0,-3,10,1,-3]);
+    // Dense triangles at the second site split without changing their
+    // order, and both parts must have their own accurate box.
+    const right=[9,0,-3,10,1,-3];
+    assert.deepEqual([...s.cellSpan],count===520?[0,513,513,768,1281,279]:[0,513,513,9]);
+    assert.deepEqual([...s.cellBox],[0,0,-3,1,1,-3,...right,...(count===520?right:[])]);
     s.upload({
       createVertexArray(){},createBuffer(){},bindVertexArray(){},bindBuffer(){},
       vertexAttribPointer(){},enableVertexAttribArray(){},bufferData(target,data){buffers.push(data.slice())}

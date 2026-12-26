@@ -77,7 +77,7 @@ let closedDepth=0;
 function rangeDrawer(gl){
   const multi=gl.getExtension('WEBGL_multi_draw');
   let counts=new Int32Array(32),offsets=new Int32Array(32);
-  return function drawSome(stream,list){
+  function drawSome(stream,list){
     const n=list.length/2;
     if(!n)return;
     const {vao,indexType,indexBytes}=stream;
@@ -92,7 +92,11 @@ function rangeDrawer(gl){
       counts[i]=list[2*i+1];
     }
     multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,indexType,offsets,0,n);
-  };
+  }
+  // With multi-draw, a gap between visible ranges costs a pair of
+  // integers. Keep the longer joins when it costs a full WebGL call.
+  drawSome.maxGap=multi?1536:4608;
+  return drawSome;
 }
 // Culling many boxes by one set of planes. The planes of the pass are laid out flat with,
 // for each, which corner of a box reaches farthest along it; a box is six numbers at o in
@@ -265,7 +269,8 @@ class Stream {
   }
   // chunk leaves the triangles in the order they were built and cuts that order into runs,
   // starting a new run whenever the next triangle would stretch the run's box past limit
-  // metres on any axis. The builders make one thing at a time, so the runs come out compact.
+  // metres on any axis. Also cut after 256 triangles, so a sliver of
+  // one box can't bring in thousands of faces in a furnished room.
   // reach(data, i, r) puts in r how far the vertex shader may move the vertex at float i,
   // along x, y and z: the wind in the plants, the draught in the curtains.
   chunk(limit,reach){
@@ -291,7 +296,7 @@ class Stream {
           if(q-d<lo[a])lo[a]=q-d;if(q+d>hi[a])hi[a]=q+d;
         }
       }
-      if(run&&max(hi[0],run.hi[0])-min(lo[0],run.lo[0])<=limit&&max(hi[1],run.hi[1])-min(lo[1],run.lo[1])<=limit
+      if(run&&run.count<256*3&&max(hi[0],run.hi[0])-min(lo[0],run.lo[0])<=limit&&max(hi[1],run.hi[1])-min(lo[1],run.lo[1])<=limit
         &&max(hi[2],run.hi[2])-min(lo[2],run.lo[2])<=limit){
         for(let a=0;a<3;a++){run.lo[a]=min(run.lo[a],lo[a]);run.hi[a]=max(run.hi[a],hi[a])}
         run.count+=3;
