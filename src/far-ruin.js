@@ -1029,13 +1029,20 @@ function weatheredTurn(o,profile,k,col,m,{lobes=0,wear=0,phase=0,crease=.72}={})
   };
   for(let j=1;j<profile.length;j++){
     const lo=bend(j-1,j-2),hi=bend(j-1,j),level=abs(S[j-1][0])>.94;
+    // Keep the edge we just drew. Each panel still shades its own
+    // four corners in order, including the closing edge at a full turn.
+    const corner=(q,a,d)=>{
+      const g=P(q,a);
+      return [g,normal(q,a,d),level?g[0]:a*wide,level?g[2]:L[q],null,m];
+    };
+    let A=corner(j-1,0,lo),B=corner(j,0,hi);
     for(let i=0;i<k;i++){
-      const a0=i/k*TAU,a1=(i+1)/k*TAU,p=[[j-1,a0,lo],[j,a0,hi],[j,a1,hi],[j-1,a1,lo]].map(([q,a,d])=>{
-        const g=P(q,a);
-        return [g,normal(q,a,d),level?g[0]:a*wide,level?g[2]:L[q],tone(q,i,g),m];
-      });
-      if(profile[j][0])V(...p[0]),V(...p[1]),V(...p[2]);
-      if(profile[j-1][0])V(...p[0]),V(...p[2]),V(...p[3]);
+      const a=(i+1)/k*TAU,C=corner(j,a,hi),D=corner(j-1,a,lo);
+      A[4]=tone(j-1,i,A[0]);B[4]=tone(j,i,B[0]);
+      C[4]=tone(j,i,C[0]);D[4]=tone(j-1,i,D[0]);
+      if(profile[j][0])V(...A),V(...B),V(...C);
+      if(profile[j-1][0])V(...A),V(...C),V(...D);
+      A=D;B=C;
     }
   }
 }
