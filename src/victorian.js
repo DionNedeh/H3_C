@@ -299,7 +299,8 @@ function victorianCabin(){
       const rise=.106*t+.042*(1-cos(t*PI));
       points.push([.25+s*.327*(1-t),2.59+rise,-5.49]);
     }
-    wire(points,.016,agedGold,BRASS,5);
+    roomPipe(points,.016,agedGold,BRASS,5);
+    skip(24); // twelve lengths of wire
     lump([x,2.63,-5.49],[.029,.053,.029],claret,GARNET,7,4,0);
     // Inlaid edging on the entry to the far side.
     const jamb=s<0?-2.914:-1.7,pitch=s<0?.027:.034;
@@ -621,7 +622,7 @@ function sashJewels(){
       // A cushion-cut centre and the gilded tips of the two leaves.
       carvedLeaf(q(x,-b*.77,.042),q(x,b*.77,.042),mul(right,a*.67),
         .014,out,mul(color,1.58),GARNET);
-      tube(q(x,0,.046),q(x,0,.062),.023,.016,agedGold,BRASS,7,true);
+      tube(q(x,0,.046),q(x,0,color===lapis?.064:.062),.023,.016,agedGold,BRASS,7,true);
     };
     // The edge of each pane fits inside its own lead channel. The side
     // window has no central diamond, so the two lights need their own ties.
@@ -642,7 +643,11 @@ function sashJewels(){
         for(const s of [-1,1])
           tube(q(x+s*wedge,0,.045),q(s===d?d*.25*w:0,0,.045),.009,.009,lead,IRON,5);
       }else{
-        tube(q(x,-height,.05),q(x,height,.05),.005,.005,agedGold,BRASS,4);
+        // Rise over the cut face of the lapis, then tuck both
+        // strips under the boss. A straight wire sank into the glass.
+        roomPipe([q(x,-height,.047),q(x,-height*.135,.0585),q(x,0,.056),
+          q(x,height*.165,.056),q(x,height,.047)],.005,agedGold,BRASS,5);
+        skip(2);
       }
     }
   }
