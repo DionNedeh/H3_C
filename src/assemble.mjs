@@ -22,17 +22,19 @@ function glsl(text,atLine){
   }).join('\n').replace(/\n{2,}/g,'\n');
 }
 export function compact(js){
-  let out='',i=0,prev='',space=false,line=false;
+  let out='',last='',i=0,prev='',space=false,line=false;
   // prev is the last token kept, to tell a regular expression from a division. Each open
   // template literal counts how many braces deep its current ${} expression is.
   const templates=[];
+  // Remember the last character without indexing into the growing output string.
+  const append=tok=>{out+=tok;last=tok[tok.length-1]};
   const emit=tok=>{
-    const a=out[out.length-1]||'',b=tok[0];
+    const a=last,b=tok[0];
     // A line break stays unless the token before or after makes it unneeded,
     // so automatic semicolon insertion sees exactly what it saw before.
     if(line&&out&&!';{,(['.includes(a)&&!')]},.'.includes(b))out+='\n';
     else if((space||line)&&(isWord(a)&&isWord(b)||a===b&&'+-'.includes(a)||a==='/'&&b==='/'))out+=' ';
-    out+=tok;space=line=false;
+    append(tok);space=line=false;
   };
   // Template text, from just after a backtick or a ${}'s closing brace, to the next ${ or
   // the closing backtick.
@@ -42,10 +44,10 @@ export function compact(js){
     while(i<js.length){
       const c=js[i];
       if(c==='\\'){t+=js.slice(i,i+2);i+=2;continue}
-      if(c==='`'){out+=glsl(t,atLine)+'`';i++;templates.pop();prev='`';return}
+      if(c==='`'){append(glsl(t,atLine)+'`');i++;templates.pop();prev='`';return}
       if(c==='$'&&js[i+1]==='{'){
         // A // comment must not swallow the expression after it: keep such a piece as written.
-        out+=(/\/\/[^\n]*$/.test(t)?t:glsl(t,atLine))+'${';
+        append((/\/\/[^\n]*$/.test(t)?t:glsl(t,atLine))+'${');
         i+=2;templates[templates.length-1]=0;prev='{';space=line=false;return;
       }
       t+=c;i++;
@@ -72,7 +74,7 @@ export function compact(js){
     const depth=templates.length-1;
     if(depth>=0&&templates[depth]>=0){
       if(c==='{')templates[depth]++;
-      else if(c==='}'&&templates[depth]--===0){out+='}';space=line=false;i++;text();continue}
+      else if(c==='}'&&templates[depth]--===0){append('}');space=line=false;i++;text();continue}
     }
     if(c==='/'&&!(isWord(prev[prev.length-1]||'')&&!keyword.test(prev)||')]}"`'.includes(prev)&&prev)){
       // A regular expression literal.

@@ -46,23 +46,41 @@ function farFbm(x,z,octaves=5){
   for(let k=0;k<octaves;k++){sum+=amp*farNoise(x*f+k*17.3,z*f-k*9.1);f*=2.03;amp*=.5}
   return sum;
 }
-// farFbm(x*scale+ox, z*scale+oz, octaves) along one row of the field, for every x in xs. The
-// lattice under a row changes only every few steps, so its corners are hashed once a cell.
-function farFbmRow(row,xs,z,scale,ox,oz,octaves){
-  row.fill(0);
+// Evaluates the same noise as farFbm over the terrain grid. Reuse each octave's
+// horizontal samples for every row, and rehash the lattice only when z enters a new cell.
+function farFbmRows(xs,scale,ox,oz,octaves){
+  const layers=[];
   let amp=.5,f=1;
   for(let k=0;k<octaves;k++){
-    const zf=(z*scale+oz)*f-k*9.1,j=floor(zf),fz=zf-j,v=fz*fz*(3-2*fz);
-    let cell=NaN,a=0,b=0,c=0,d=0;
-    for(let n=0;n<row.length;n++){
-      const xf=(xs[n]*scale+ox)*f+k*17.3,i=floor(xf);
-      if(i!==cell){cell=i;a=farHash(i,j);b=farHash(i+1,j);c=farHash(i,j+1);d=farHash(i+1,j+1)}
-      const fx=xf-i,u=fx*fx*(3-2*fx);
-      row[n]+=amp*(a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v);
+    const shift=k*17.3,base=floor((xs[0]*scale+ox)*f+shift);
+    const width=floor((xs[xs.length-1]*scale+ox)*f+shift)-base+2;
+    const cells=new Int32Array(xs.length),blend=new Float64Array(xs.length);
+    for(let i=0;i<xs.length;i++){
+      const x=(xs[i]*scale+ox)*f+shift,cell=floor(x),u=x-cell;
+      cells[i]=cell-base;blend[i]=u*u*(3-2*u);
     }
+    layers.push({base,cells,blend,f,amp,offset:k*9.1,zCell:NaN,
+      lower:new Float64Array(width),upper:new Float64Array(width)});
     f*=2.03;amp*=.5;
   }
-  return row;
+  return (row,z)=>{
+    row.fill(0);
+    for(const layer of layers){
+      const {base,cells,blend,f,amp,offset,lower,upper}=layer;
+      const zf=(z*scale+oz)*f-offset,j=floor(zf),fz=zf-j,v=fz*fz*(3-2*fz);
+      if(j!==layer.zCell){
+        for(let i=0;i<lower.length;i++){
+          lower[i]=farHash(base+i,j);upper[i]=farHash(base+i,j+1);
+        }
+        layer.zCell=j;
+      }
+      for(let i=0;i<row.length;i++){
+        const k=cells[i],u=blend[i],a=lower[k],b=lower[k+1],c=upper[k],d=upper[k+1];
+        row[i]+=amp*(a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v);
+      }
+    }
+    return row;
+  };
 }
 // A seed from a name, so each area draws the same numbers whatever else is built.
 function farSeed(name){
@@ -74,7 +92,7 @@ function farSeed(name){
 // ---- The open ground before any area shapes it: low rolling land, rising into a ring
 // of hills beyond the edge of where one may walk.
 // roll, swell and bump are its noise at 90, 23 and 5 m: farFbm at scales .011, .043 and .19.
-function farBase(x,z,roll,swell,bump){
+function farBase(x,z,roll,swell,bump,ridge,peakNoise){
   let h=(roll-.5)*8+(swell-.5)*1.6+(bump-.5)*.25;
   // The land falls away gently southward, toward the ravine and the line.
   h-=smooth(-20,-260,z)*3;
@@ -89,7 +107,7 @@ function farBase(x,z,roll,swell,bump){
   const rim=side+end-side*end;
   // The crest rises and dips along its length, in shoulders and a few peaks, so the skyline
   // is never a level line.
-  const ridge=farFbm(x*.0065+11,z*.0065-4,4),peaks=smooth(.35,.72,farFbm(x*.013-5,z*.013+7,3));
+  const peaks=smooth(.35,.72,peakNoise);
   const fold=abs(farFbm(x*.042+ridge,z*.051,3)-.44);
   // The ridge behind the ruin is much closer. Break up that face with
   // shorter foothills so it leaves some sky above the chimney.
@@ -348,25 +366,35 @@ class BoundStream extends Stream {
 function farBuild(){
   const n=FIELD.n,H=far.height=new Float32Array(n*n),C=far.cover=new Uint8Array(n*n*4);
   const xs=new Float64Array(n).map((_,i)=>FIELD.x0+i*FIELD.step),row=()=>new Float64Array(n);
-  // The broad roll of the land shapes the ground and gathers the frost, so keep it.
-  const roll=new Float64Array(n*n),swell=row(),bump=row(),drift=row();
-  for(let j=0;j<n;j++){
-    const z=FIELD.z0+j*FIELD.step,broad=farFbmRow(roll.subarray(j*n,j*n+n),xs,z,.011,0,0,4);
-    farFbmRow(swell,xs,z,.043,0,0,3);farFbmRow(bump,xs,z,.19,0,0,2);
-    for(let i=0;i<n;i++)H[j*n+i]=farBase(xs[i],z,broad[i],swell[i],bump[i]);
+  const rollAt=farFbmRows(xs,.011,0,0,4),swellAt=farFbmRows(xs,.043,0,0,3);
+  const bumpAt=farFbmRows(xs,.19,0,0,2),driftAt=farFbmRows(xs,.07,3,-8,3);
+  const ridgeAt=farFbmRows(xs,.0065,11,-4,4),peaksAt=farFbmRows(xs,.013,-5,7,3);
+  const swell=row(),bump=row(),drift=row(),ridge=row(),peaks=row();
+  function heightRow(j,broad){
+    const z=FIELD.z0+j*FIELD.step;
+    rollAt(broad,z);
+    swellAt(swell,z);bumpAt(bump,z);ridgeAt(ridge,z);peaksAt(peaks,z);
+    for(let i=0;i<n;i++)H[j*n+i]=farBase(xs[i],z,broad[i],swell[i],bump[i],ridge[i],peaks[i]);
   }
-  // Hoarfrost lies thicker in the hollows and on the open ground, in drifts.
-  for(let j=0;j<n;j++)for(let i=0;i<n;i++){
-    const x=xs[i],z=FIELD.z0+j*FIELD.step;
-    if(!i)farFbmRow(drift,xs,z,.07,3,-8,3);
-    const hollow=clamp((roll[j*n+i]-.5)*-3+.2);
-    // Frost will not lie on the steep faces of the hills; bare rock shows there instead.
-    const il=max(i-1,0),ir=min(i+1,n-1),jd=max(j-1,0),ju=min(j+1,n-1);
-    const slope=hypot((H[j*n+ir]-H[j*n+il])/((ir-il)*FIELD.step),(H[ju*n+i]-H[jd*n+i])/((ju-jd)*FIELD.step));
-    // Three octaves of noise stay under .875, so on gentler ground than this it cannot matter.
-    const bare=slope<.237?0:smooth(.5,1.05,slope+(farFbm(x*.05-6,z*.05+2,3)-.5)*.7);
-    C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift[i])+.35*hollow,0,.62)*(1-.85*bare));
-    C[(j*n+i)*4+2]=floor(255*.9*bare);
+  // Hoarfrost needs the broad roll and the slope, so paint each row once its
+  // neighbour has been built. Only two rows of the broad noise need to stay live.
+  let broad=row(),nextBroad=row();
+  heightRow(0,broad);
+  for(let j=0;j<n;j++){
+    const z=FIELD.z0+j*FIELD.step,jd=max(j-1,0),ju=min(j+1,n-1);
+    if(ju>j)heightRow(ju,nextBroad);
+    driftAt(drift,z);
+    for(let i=0;i<n;i++){
+      const hollow=clamp((broad[i]-.5)*-3+.2);
+      // Frost will not lie on the steep faces of the hills; bare rock shows there instead.
+      const il=max(i-1,0),ir=min(i+1,n-1);
+      const slope=hypot((H[j*n+ir]-H[j*n+il])/((ir-il)*FIELD.step),(H[ju*n+i]-H[jd*n+i])/((ju-jd)*FIELD.step));
+      // Three octaves of noise stay under .875, so on gentler ground than this it cannot matter.
+      const bare=slope<.237?0:smooth(.5,1.05,slope+(farFbm(xs[i]*.05-6,z*.05+2,3)-.5)*.7);
+      C[(j*n+i)*4]=floor(255*clamp(.18+.5*smooth(.45,.75,drift[i])+.35*hollow,0,.62)*(1-.85*bare));
+      C[(j*n+i)*4+2]=floor(255*.9*bare);
+    }
+    const previous=broad;broad=nextBroad;nextBroad=previous;
   }
   for(const area of far.areas)if(area.shape)aside(farSeed(area.name),()=>area.shape(field));
   far.tiles=new FarTiles(32);far.glassTiles=new FarTiles(32);
@@ -685,18 +713,22 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
     }
   }
   // The tiles to draw: split while the eye is near, down to 16 m tiles of half-metre cells.
-  function tiles(eye,planes,detail=1.7,smallest=16){
+  function tiles(eye,planes,detail=1.7,smallest=16,mirrorY=null,cross=null){
     const out=[];
+    const [ex,ey,ez]=eye;
     (function visit(level,a,b){
       const p=pyramid[level],size=FIELD.size/p.size;
       const x0=FIELD.x0+a*size,z0=FIELD.z0+b*size,idx=b*p.size+a;
-      const yLo=p.lo[idx],lo=[x0,yLo-2,z0],hi=[x0+size,p.hi[idx]+.5,z0+size];
-      if(planes&&farOutside(planes,lo,hi))return;
-      if(size>smallest&&farBoxDistance(eye,lo,hi)<size*detail){
-        visit(level-1,a*2,b*2);visit(level-1,a*2+1,b*2);visit(level-1,a*2,b*2+1);visit(level-1,a*2+1,b*2+1);
-        return;
+      const x1=x0+size,z1=z0+size,y0=p.lo[idx]-2,y1=p.hi[idx]+.5;
+      if(planes&&farBoxOutside(planes,x0,y0,z0,x1,y1,z1))return;
+      if(size>smallest){
+        const dx=max(x0-ex,0,ex-x1),dy=max(y0-ey,0,ey-y1),dz=max(z0-ez,0,ez-z1);
+        if(sqrt(dx*dx+dy*dy+dz*dz)<size*detail){
+          visit(level-1,a*2,b*2);visit(level-1,a*2+1,b*2);visit(level-1,a*2,b*2+1);visit(level-1,a*2+1,b*2+1);
+          return;
+        }
       }
-      out.push([x0,z0,size,yLo-2]);
+      (cross&&y0<mirrorY?cross:out).push([x0,z0,size]);
     })(pyramid.length-1,0,0);
     return out;
   }
@@ -720,7 +752,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
       tileRows.size=max(tileRows.size,bytes*2);tileRows.at=0;
       gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
     }
-    gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,tileU8.subarray(0,bytes));
+    gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,tileU8,0,bytes);
     tileRows.at+=bytes;
     return [tileRows.at-bytes,list.length];
   }
@@ -1018,13 +1050,9 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome}){
   // crossing, and back-face cullability so pure-opaque closed geometry stays at peak speed.
   function plan(params,planes){
     const mirrorY=params.reflected===1?params.mirrorLevel+.002:null;
-    const rawTiles=tiles(params.eye,planes);
-    let tilesSafe,tilesCross;
-    if(mirrorY!==null){
-      const s=[],x=[];
-      for(const t of rawTiles)(t[3]>=mirrorY?s:x).push(t);
-      tilesSafe=tileRun(s);tilesCross=tileRun(x);
-    }else{tilesSafe=tileRun(rawTiles);tilesCross=[0,0]}
+    const crossing=mirrorY===null?null:[];
+    const tilesSafe=tileRun(tiles(params.eye,planes,1.7,16,mirrorY,crossing));
+    const tilesCross=crossing?tileRun(crossing):[0,0];
     const opSafeCull=[],opSafeOpen=[],opCrossCull=[],opCrossOpen=[],cutSafe=[],cutCross=[];
     for(const c of cells){
       const ranges=cellRanges(c,planes);

@@ -9,8 +9,8 @@ function noise(x,y){
 }
 function trail(z){return max(0,z-3.1)*.365+sin(z*.91)*.29}
 function road(x,z){return abs(x-trail(z))+.28*noise(x*1.7,z*1.31)+.1*noise(x*4,z*5)}
-function ground(x,z){
-  let dist=road(x,z),side=smooth(1.25,2.84,dist),hills=smooth(4.2,13,hypot(x,z*.73));
+function ground(x,z,dist=road(x,z)){
+  const side=smooth(1.25,2.84,dist),hills=smooth(4.2,13,hypot(x,z*.73));
   let h=.036+.053*noise(x*1.43,z*1.92)+.076*noise(.64*x+.92,.87*z+10)+.015*noise(x*6,z*6);
   h+=side*(.21+.25*noise(x*.51,z*.397)+.089*noise(x*2,z*2));
   const banks=smooth(2.7,7.6,dist);
@@ -39,21 +39,26 @@ function land(){
   const column=(i,j)=>farRow(j)?farColumn(i):westColumn(i);
   const bank=(i,j)=>abs(xs[i])>13.8?outerRow(j):abs(xs[i])>10.2?bankRow(j):j;
   // Every other row and column is enough under the growth away from the walks, and out where
-  // the woods stand between. i and j are the even corner of a square of four points.
-  const loose=(i,j)=>{
+  // the woods stand between. Decide once for each square and share it across both passes.
+  const squaresWide=Math.ceil(xs.length/2);
+  const looseSquares=new Uint8Array(squaresWide*Math.ceil(zs.length/2));
+  const square=(i,j)=>(j>>1)*squaresWide+(i>>1);
+  for(let j=0;j+2<zs.length;j+=2)for(let i=0;i+2<xs.length;i+=2){
     const x=xs[i],z=zs[j];
-    return i+2<xs.length&&j+2<zs.length&&(x>-4.7&&x<7.7&&z>-1.7&&z<14.7?fromPath(x,z)>2.7:abs(x)>15&&(z<-11||z>17)&&hypot(x,z)>22);
-  };
+    looseSquares[square(i,j)]=x>-4.7&&x<7.7&&z>-1.7&&z<14.7?fromPath(x,z)>2.7:abs(x)>15&&(z<-11||z>17)&&hypot(x,z)>22;
+  }
   const stride=xs.length,stand=new Int32Array(stride*zs.length);
   // Keep a temporary copy of the sampled heights while dressing the trail.
   // A second ground() lookup misses the coarse triangles on the outer banks.
   const heights=new Float32Array(stand.length),points=new Array(stand.length);
+  const trailTint=tint(0x665342),bankTint=tint(0x424126);
   zs.forEach((z,j)=>xs.forEach((x,i)=>{
     const k=i+stride*j,a=i-i%2,b=j-j%2;
-    stand[k]=loose(a,b)?a+stride*b:column(i,j)+stride*bank(i,j);
+    stand[k]=looseSquares[square(i,j)]?a+stride*b:column(i,j)+stride*bank(i,j);
     if(stand[k]!==k)return;
-    const y=heights[k]=ground(x,z),n=norm([ground(x-.058,z)-ground(x+.058,z),.116,ground(x,z-.058)-ground(x,z+.058)]);
-    const c=lerp(tint(0x665342),tint(0x424126),smooth(1.1,2.68,road(x,z)));
+    const dist=road(x,z),y=heights[k]=ground(x,z,dist);
+    const n=norm([ground(x-.058,z)-ground(x+.058,z),.116,ground(x,z-.058)-ground(x,z+.058)]);
+    const c=lerp(trailTint,bankTint,smooth(1.1,2.68,dist));
     points[k]=[[x,y,z],n,mul(c,(.89+.22*noise(x*2,z*2))*mix(.46,1,smooth(-.015,.113,y)))];
   }));
   // The points left out lie on the line between the two kept on either side of them.
@@ -67,7 +72,7 @@ function land(){
   for(let j=0;j<zs.length;j++)for(let i=0;i<stride;i++){
     const k=i+stride*j,a=i%2,b=j%2;
     // The middle of a loose square lies on its diagonal.
-    if(loose(i-a,j-b)){if(a||b)heights[k]=mix(heights[stand[k]+(b?2*stride:0)],heights[stand[k]+(a?2:0)],.5)}
+    if(looseSquares[square(i,j)]){if(a||b)heights[k]=mix(heights[stand[k]+(b?2*stride:0)],heights[stand[k]+(a?2:0)],.5)}
     else if(column(i,j)!==i||farRow(j))between(k,1,xs,i);else between(k,stride,zs,j);
   }
   // Nothing is laid under the cabin, where the footing stands on it.
@@ -849,7 +854,7 @@ function brush(surface){
   for(let i=0;i<3050;i++){
     let z=rnd(2.28,13.3),x=trail(z)+rnd(-6.58,6.58),r=rnd(.012,.098),d=road(x,z);
     if(rnd()>.18+d*.263||d<1.234&&r>.058)continue;
-    let h=ground(x,z);if(h<0)continue;
+    let h=ground(x,z,d);if(h<0)continue;
     const n=dir(rnd(0,TAU));
     // The smallest crumbs only move the numbers on.
     if(r<.028)skip(i%4===0?13:2);
@@ -870,13 +875,14 @@ function brush(surface){
   }
   // Clumps of bent blades with dark roots.
   batch=plants;
+  const grassTints=[tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)];
   for(let i=0;i<8100;i++){
     let z=rnd(-5,13.55),x=trail(z)+rnd(-10,10);
     if(z<2.289&&abs(x)<3.72||road(x,z)<rnd(1.04,2.171))continue;
     let h=ground(x,z);if(h<.045)continue;
     let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*growth(x,z);
     if(z<-4.36)size*=frameClearance(x,z);
-    let base=[x,surface(x,z)-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
+    let base=[x,surface(x,z)-.028,z],col=mul(pick(grassTints),rnd(.418,1.197));
     // Behind the cabin nothing is grown, for no walk leads there; the numbers still move on.
     const away=fromPath(x,z),behind=x>-6&&x<4&&z<-1.8;
     if(i%7===0&&behind)continue;

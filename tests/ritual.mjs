@@ -57,14 +57,18 @@ function test(){
     const pad=button('stride');
     pad.pointerdown({pointerId:3,clientX:49,clientY:11});
     assert(stickY>0);
+    const beforePause=frames;
     button('pauseGame').click();advance(.2);
     assert(paused&&pauseMenu.open&&viewChoice.hidden&&t===0);
     assert(!stickY&&finger===null&&hint.hidden);
+    assert.equal(frames,beforePause,'No frames scheduled behind the touch guide');
     key('w');key('8');viewChoice.value='8';
     button('resumeGame').click();
     assert(!paused&&!pauseMenu.open&&!keys.size&&cam===cameras[0]);
+    assert.equal(frames,beforePause+1,'Resume restarts the loop');
     key('p');assert(pauseMenu.open);
     button('hideControls').click();assert(!paused&&classes.has('clean'));
+    assert.equal(frames,beforePause+1,'Resume reuses a frame that is already pending');
     const tap={pointerType:'touch',pointerId:7,button:0,clientX:52,clientY:85,timeStamp:100};
     canvas.pointerdown(tap);canvas.pointerup(tap);
     assert(!classes.has('clean')&&!touches.size);
