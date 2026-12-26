@@ -2421,7 +2421,8 @@ function deadUmbel(x,z,scale){
   farSweep([bend(0),bend(.5),bend(1)],[.0075,.006,.0035],3,stem);
   wheel(bend(1),norm(sub(bend(1),bend(.9))),.1*scale);
   for(let i=0;i<2;i++){
-    const o=bend(.45+.22*i),a=v+(i?2.3:-1.1)+rnd(-.4,.4),d=norm(dir(a,rnd(1.3,2.2))),tip=at(o,d,rnd(.16,.3)*scale);
+    const o=i?lerp(bend(.5),bend(1),.34):lerp(bend(0),bend(.5),.9);
+    const a=v+(i?2.3:-1.1)+rnd(-.4,.4),d=norm(dir(a,rnd(1.3,2.2))),tip=at(o,d,rnd(.16,.3)*scale);
     farSweep([o,tip],[.0045,.0025],3,stem);
     wheel(tip,d,.062*scale);
     // The dry sheath of a leaf, curled back where the fork leaves the stem.
@@ -2622,7 +2623,7 @@ function waysideVigil(site,clear,reserve){
     const arch=[p(.377*s,1.98,.427),p(.311*s,2.116,.431),
       p(.16*s,2.278,.434),p(0,2.357,.434)];
     for(let j=1;j<arch.length;j++)plumbBeam(arch[j-1],arch[j],.068,.08,mortar,ROCK);
-    wire(arch.map(v=>at(v,n,.047)),.013,gilt,BRASS,4);
+    farMoulding(arch.map(v=>at(v,n,.047)),.013,gilt,BRASS,5);
     for(const v of arch.slice(0,-1))nail(at(v,n,.044),.024);
     aside(seed,()=>{
       // Corbels carry the projecting shafts beyond the narrow sill.
@@ -2652,7 +2653,7 @@ function waysideVigil(site,clear,reserve){
   // The bronze device and the coloured border are independent of the
   // arch, so the same stonework can shelter four very different silhouettes.
   const badge=(x,y,d=.232)=>p(x,y+1.794,d);
-  const disk=(r,z,col,m)=>tube(badge(0,0,z),badge(0,0,z+.023),r,r,col,m,16,true,PI/16);
+  const disk=(r,z,col,m)=>tube(badge(0,0,z),badge(0,0,z+.023),r,r,col,m,32,true,PI/32);
   disk(.314,.034,mortar,ROCK);disk(.286,.056,gilt,BRASS);
   disk(.261,.078,iron,IRON);disk(.232,.1,glow,LAMP);
   disk(.207,.122,iron,IRON);
@@ -2661,12 +2662,29 @@ function waysideVigil(site,clear,reserve){
     nail(badge(.28*cos(a),.28*sin(a),.077),.014);
   }
   const motif=(x,y)=>badge(x,y,.144);
-  // A hairline of enamel catches a trace of the votive glow, including
-  // on the two shrines whose faces are turned away from the moon.
+  // A continuous strip of enamel between the two bevels of a brass
+  // channel. Mitre the corners in the plane of the badge so light
+  // follows the stroke even at the pointed bow of the boat.
   const line=(points,r=.012)=>{
-    const ridge=points.map(([a,b])=>motif(a,b));
-    wire(ridge,r,gilt,BRASS,4);
-    wire(ridge.map(q=>at(q,n,.87*r)),.61*r,mul(glow,.58),LAMP,3);
+    const count=points.length-1,pt=points.map(([x,y])=>motif(x,y));
+    const loop=hypot(...sub(pt[count],pt[0]))<1e-5;
+    const across=i=>norm(cross(n,sub(pt[i+1],pt[i])));
+    const row=pt.map((q,i)=>{
+      const a=across(i?i-1:loop?count-1:0),b=across(i<count?i:loop?0:count-1);
+      const turn=norm(add(a,b)),width=mul(turn,r/max(.48,dot(a,turn)));
+      return [[-1,0],[-.52,.89],[.52,.89],[1,0]].map(([w,d])=>at(at(q,width,w),n,r*d));
+    });
+    const enamel=mul(glow,.72);
+    for(let i=0;i<count;i++){
+      const a=row[i],b=row[i+1],out=across(i),length=hypot(...sub(pt[i],pt[i+1]));
+      for(let j=0;j<3;j++)face(a[j],b[j],b[j+1],a[j+1],norm(at(n,out,(j-1)*1.85)),
+        j===1?enamel:gilt,j===1?LAMP:BRASS,length,r);
+    }
+    if(!loop)for(const i of [0,count]){
+      const outward=norm(sub(pt[i],pt[i?i-1:1]));
+      face(...row[i],outward,gilt,BRASS,r*2,r);
+    }
+    skip(count*4); // the two round wires
   };
   if(sign==='sail'){
     line([[-.182,-.063],[-.113,-.127],[.086,-.127],[.173,-.063],[-.182,-.063]],.016);
@@ -2691,35 +2709,43 @@ function waysideVigil(site,clear,reserve){
     line([[-.038,.043],[.081,.117]]);
   }else{
     const rim=[];
-    for(let j=0;j<=16;j++){
-      const a=TAU*j/16;
+    for(let j=0;j<=32;j++){
+      const a=TAU*j/32;
       rim.push([.163*cos(a),.163*sin(a)]);
-      if(j%2)line([[0,0],rim[j]],.009);
+      if(j%4===2)line([[0,0],rim[j]],.009);
     }
-    line(rim,.018);nail(motif(0,0),.041);
+    aside(seed,()=>line(rim,.018));skip(4*16);
+    nail(motif(0,0),.041);
     for(const d of [-1,1])line([[.095*d,-.116],[.184*d,-.103],[.216*d,-.056]]);
   }
-  // Old wax and the ends of mourning ribbons collect on the sill.
+  // Two candles are still alight. The enamel and the flames both
+  // belong to the night lighting on this side of the glass.
   for(let i=0;i<5;i++){
-    const foot=p(-.239+.112*i,1.263,rnd(.169,.301));
-    const h=rnd(.058,.164);
-    tube(foot,at(foot,Y,h),.032,.03,tint(0xe2c69d),CLOTH,7,true);
-    const wick=at(foot,Y,h);
-    tube(wick,at(wick,Y,.018),.005,.003,iron,CHAR,4);
-    if(i===1||i===4)tube(wick,at(at(wick,Y,.059),u,-.009),.013,0,[1.24,.52,.12],LAMP,6);
+    const foot=p(-.239+.112*i,1.265,rnd(.169,.301)),h=rnd(.058,.164),lit=i===1||i===4;
+    aside(seed,()=>{
+      lathe(foot,[[.048,-.002],[.046,.007],[.039,.008],[.036,.003],[0,.003]],10,gilt,BRASS);
+      taper(...at(foot,Y,.003),h,lit?[1.38,.48,.091]:null,LAMP);
+    });
+    skip(lit?6:4);
   }
+  // Pinned strips of mourning silk, with a woven border that
+  // follows the folds and a little fork in the cut ends.
   for(const d of [-1,1]){
-    let last;
-    for(let j=0;j<=8;j++){
-      const t=j/8,f=.421*d+sin(t*4)*.097*d;
-      const w=.049-.019*t;
-      const h=1.127-t*(d>0?.574:.311);
-      const depth=.485+.026*sin(9*t);
-      const next=[p(f-w,h,depth),p(f+w,h,depth+.022)];
-      if(j)face(last[0],last[1],next[1],next[0],n,tint(0x651f34),CLOTH);
-      else nail(at(p(f,h,depth),n,-.005),.037);
-      last=next;
-    }
+    const cloth=(s,t)=>{
+      const f=(.421+sin(t*4)*.097)*d,w=.049-.019*t;
+      const cut=t>.93?(1-abs(s))*(t-.93)*.31:0;
+      return p(f+w*s,1.127-t*(d>0?.574:.311)+cut,
+        .497+.026*sin(9*t)+.011*s+.009*sin(6*t+4*s)*smooth(0,.3,t));
+    };
+    const red=tint(0x771935),hem=tint(0xc2885d,.73);
+    roomSheet(cloth,[-1,-.92,-.81,-.4,0,.46,.81,.92,1],Array.from({length:13},(_,i)=>i/12),n,
+      (s,t,i)=>i===1||i===2||i===6||i===7?hem:mul(red,.8+.37*sin(t*6+4*s)),CLOTH,.04,.58);
+    const head=p(.421*d,1.127,.479);
+    nail(head,.043);
+    aside(seed,()=>{
+      nail(at(head,n,.034),.028,iron);
+      nail(at(head,n,.05),.016,gilt);
+    });
   }
   // A low fieldstone wall, two staggered courses, each block set into
   // the actual hillside. Serve the same ground line to the collision grid.
@@ -2743,7 +2769,7 @@ function waysideVigil(site,clear,reserve){
       // Bring the core right under the tilted caps, even on the
       // downhill side. Keep it lower where the coping is gone.
       const core=capped?H-.003:H-.06;
-      block(span(.5,core*.5-.17),mul(sub(b,a),.985),mul(Y,core+.34),mul(out,.27),mul(mortar,.6),ROCK);
+      block(span(.5,core*.5-.17),mul(sub(b,a),.985),mul(Y,core+.34),mul(out,.32),mul(mortar,.6),ROCK);
       while(H-beds[beds.length-1]>.24)beds.push(beds[beds.length-1]+rnd(.11,.21));
       beds.push(H);
       for(let k=1;k<beds.length;k++)for(let t=0,skew=0;t<.99;){
@@ -2753,12 +2779,13 @@ function waysideVigil(site,clear,reserve){
           const g=[.007,.007,.007+rnd(0,.02),.007+rnd(0,.02)],deep=rnd(.18,.222),c=mul(stone,rnd(.48,1.12));
           const rim=[[t-skew+.01,beds[k-1]+g[0]],[end-lean-.01,beds[k-1]+g[1]],[end+lean-.01,beds[k]-g[2]],[t+skew+.01,beds[k]-g[3]]];
           const mt=(t+end)/2,my=(beds[k]+beds[k-1])/2,wide=(end-t)*.716,high=beds[k]-beds[k-1];
-          const back=(j,e)=>at(span(...rim[j]),out,e*(deep-.014));
+          // Bed both faces in the core, including the proudest blocks.
+          const back=(j,e)=>at(span(...rim[j]),out,e*.153);
           for(const e of [-1,1]){
             const n=mul(out,e),F=rim.map(([x,y])=>at(span(mix(x,mt,rnd(.1,.34)),mix(y,my,rnd(.16,.52))),out,e*(deep+rnd(.012,.034))));
             face(...F,n,c,ROCK,wide*1.4,high*1.4,t*3,beds[k]);
             for(let j=0;j<4;j++){
-              const h=(j+1)%4,A=back(j,e),B=back(h,e),away=sub(lerp(A,B,.5),at(span(mt,my),out,e*(deep-.014)));
+              const h=(j+1)%4,A=back(j,e),B=back(h,e),away=sub(lerp(A,B,.5),at(span(mt,my),out,e*.153));
               face(A,B,F[h],F[j],norm(add(n,mul(norm(away),.8))),mul(c,.8),ROCK,.2,.05,t*3+j,beds[k]);
             }
           }
@@ -3699,13 +3726,23 @@ function country(){
           const a=x+c*u-s*v,b=z+s*u+c*v;
           return [a,farGround(a,b)+h,b];
         };
-        const base=point(-1,0,.002),tip=point(1,0,r*.31),spine=point(.08,0,.007);
-        const col=mul(leaf,rnd(.38,1.05));
-        for(const side of [-1,1]){
-          const edge=point(-.16,side*.48,r*rnd(.13,.35)),tone=side<0?col:mul(col,.68);
-          const points=side>0?[base,edge,spine,spine,edge,tip]:[base,spine,edge,spine,tip,edge];
-          for(const p of points)V(p,Y,p[0],p[2],tone,CLOTH);
-        }
+        // The heel lies in the dirt. Both edges curl up
+        // independently, leaving a worn vein along the fold.
+        const col=mul(leaf,rnd(.38,1.05)),dry=lerp(col,shale,.28);
+        const left=r*rnd(.13,.35),right=r*rnd(.13,.35),lean=.153*sin(angle*4.1);
+        const leafRow=(a,w,bend,h,curl)=>[1,.037,-.037,-1].map(side=>{
+          const rim=abs(side)===1;
+          const j=rim?lean*w*side:0;
+          return point(a+j,bend+side*w*(1+2*j),h+curl*(rim?side<0?left:right:r*.047));
+        });
+        weatheredSkin([
+          leafRow(-.827,.046,0,.001,0),leafRow(-.58,.338,0,.003,.63),
+          leafRow(-.155,.45,lean*.28,.002,1),leafRow(.371,.319,lean*.52,.047*r,.66),
+          leafRow(1,0,lean,r*(.31+.116*sin(angle)),0)
+        ],(j,i)=>i===1||i===2?dry:mul(col,i?.65:1),CLOTH,{facet:.16});
+        const stem=point(-1,-lean*.47,-.002);
+        for(const p of [stem,point(-.827,.046,.001),point(-.827,-.046,.001)])
+          V(p,Y,p[0],p[2],dry,CLOTH);
       }
     }
   });

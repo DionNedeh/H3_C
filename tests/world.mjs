@@ -784,10 +784,28 @@ function check(){
     assert.equal(source[2]>11,name==='gateFlame');
   }
   for(const site of vigilSites){
-    const {o,point}=vigilFrame(...site);
+    const {o,point,across,front:normal}=vigilFrame(...site);
     assert(farBlocked(o[0],o[2],o[1]),'Missing shrine collision on '+site[0]);
     const [x,,z]=point(0,0,1.65);
     assert(farStandable(x,z,farGround(x,z)),'Cannot approach '+site[0]+' shrine');
+    // Keep the enamel visible around the entire device. In the
+    // wheel, two fine strokes cross the outer band near the rim.
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<o[0]+1&&c.hi[0]>o[0]-1&&
+      c.lo[2]<o[2]+1&&c.hi[2]>o[2]-1).map(c=>c.stream.merged());
+    for(let j=0;j<24;j++){
+      const a=(j+.5)*TAU/24,x=.219*cos(a),y=1.794+.219*sin(a);
+      assert(cells.some(c=>rayHit(point(x,y,.137),point(x,y,.111),c,LAMP)),'Broken shrine ring at '+site[3]);
+    }
+    // Both votive flames still use the mist and lamp response of
+    // the far country. No light should appear on the spent wicks.
+    const burning=new Set();
+    for(const a of cells)for(let i=0;i<a.length;i+=12){
+      if(a[i+11]!==LAMP)continue;
+      const q=sub(a.subarray(i,i+3),o),k=dot(q,normal);
+      if(k>.149&&k<.339&&q[1]>1.264&&q[1]<1.53)
+        burning.add(Math.round((dot(q,across)+.239)/.112));
+    }
+    assert.deepEqual([...burning].sort(),[1,4],'Wrong votive flames on '+site[3]);
   }
   for(const [name,index,side,build] of roadScenes){
     const f=roadFrame(name,index,side);

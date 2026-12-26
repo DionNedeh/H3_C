@@ -330,11 +330,11 @@ function cabinTokens(){
 // A candle of old tallow: a spilled foot, a burned-down cup with a softened lip, and runs that
 // have set down its sides. Light sinks into wax, so the cup glows and the foot stays dull. A
 // flame, if it has one, is a colour. The draws are those of the plain cylinder it replaced.
-function taper(x,y,z,h,flame){
+function taper(x,y,z,h,flame,material=GLOW,r=.0335){
   aside(seed,()=>{
     // On the front the unpatterned plaster surface has just enough shine for wax.
     const m=batch===solid?PLASTER:CLOTH,tallow=m===PLASTER&&z>0?tint(0xa89678,flame?.5:.42):tint(0xc9ad84,.8);
-    const low=rnd(0,TAU),swell=rnd(0,TAU),foot=rnd(1.18,1.36),r=.0335,k=m===CLOTH?8:11,lit=flame?1:.62;
+    const low=rnd(0,TAU),swell=rnd(0,TAU),foot=rnd(1.18,1.36),k=m===CLOTH?8:11,lit=flame?1:.62;
     // Out in the dark the wax under a flame shows its light far more.
     const wax=flame&&m===PLASTER?1:0;
     const lip=a=>-.0085*pow(max(0,cos(a-low)),3);
@@ -355,17 +355,17 @@ function taper(x,y,z,h,flame){
     }
     const tip=[x+.004,y+h+.0125,z+.002],root=[x,y+h-.01,z],knee=[x-.001,y+h+.003,z];
     tube(root,knee,.0022,.002,tar,IRON,4);tube(knee,tip,.002,.0014,tar,IRON,4,true);
-    if(flame)candleFlame([x+.001,y+h+.0035,z+.001],rnd(.07,.084),.0145,flame,rnd(-1,1));
+    if(flame)candleFlame([x+.001,y+h+.0035,z+.001],rnd(.07,.084),.0145,flame,rnd(-1,1),8,material);
   });
   skip(flame?46:31);
 }
 // A still flame: round, widest a quarter of the way up and drawn out to a wandering tip. It is
 // dim and a little blue at the wick, white hot above that, and reddens as it thins.
-function candleFlame(p,h,r,col,lean=0,k=8){
+function candleFlame(p,h,r,col,lean=0,k=8,material=GLOW){
   const hot=[col[0],col[1]*1.55,col[2]*2.1],at2=(t,c)=>c.map(v=>v*t);
   const rows=[[0,0,at2(.16,[col[0]*.6,col[1],col[2]*2.6])],[.62,.07,at2(.3,hot)],[1,.23,at2(.95,hot)],[.9,.4,at2(1.2,hot)],
     [.58,.62,at2(1,hot)],[.26,.83,at2(.8,col)],[0,1,at2(.55,col)]];
-  turned(p,rows.map(([a,b,c])=>[a*r,b*h,c]),k,col,GLOW,q=>{
+  turned(p,rows.map(([a,b,c])=>[a*r,b*h,c]),k,col,material,q=>{
     const t=(q[1]-p[1])/h;
     return [q[0]+lean*r*.7*t*t,q[1],q[2]+r*.35*sin(t*4)*t];
   });
