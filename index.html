@@ -999,43 +999,43 @@ const fieldVS=`#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-layout(location=0) in vec3 grid;
+layout(location=0) in ivec3 grid;
 uniform mat4 vp;
 uniform sampler2D farHeight;
-layout(location=1) in vec4 tile;
-layout(location=2) in ivec2 tileTexel;
+layout(location=1) in ivec4 tile;
 out vec3 P,Nw,C;
 out vec2 uv;
 flat out int mat;
 invariant gl_Position;
-float height(ivec2 t){return texelFetch(farHeight,clamp(t,ivec2(0),ivec2(${FIELD.n-1})),0).r;}
+float height(ivec2 t){return texelFetch(farHeight,t,0).r;}
 void main(){
-int s=int(tile.w+.5);
-ivec2 t=tileTexel+ivec2(grid.xy+.5)*s;
-int e=min(s,4);
-float dx=height(t+ivec2(e,0))-height(t-ivec2(e,0)),dz=height(t+ivec2(0,e))-height(t-ivec2(0,e));
+ivec2 t=tile.xy+grid.xy*tile.z;
+int e=tile.w;
+ivec2 lo=max(t-ivec2(e),ivec2(0)),hi=min(t+ivec2(e),ivec2(${FIELD.n-1}));
+float dx=height(ivec2(hi.x,t.y))-height(ivec2(lo.x,t.y));
+float dz=height(ivec2(t.x,hi.y))-height(ivec2(t.x,lo.y));
 Nw=normalize(vec3(-dx,float(e)*${(FIELD.step*2).toFixed(2)},-dz));
-P=vec3(tile.x+grid.x*tile.z,height(t)-grid.z*(.6+tile.z*1.5),tile.y+grid.y*tile.z);
+vec2 xz=vec2(${FIELD.x0.toFixed(1)},${FIELD.z0.toFixed(1)})+vec2(t)*${FIELD.step.toFixed(2)};
+P=vec3(xz.x,height(t)-float(grid.z)*(.6+float(tile.z)*${(FIELD.step*1.5).toFixed(2)}),xz.y);
 C=vec3(.1);uv=P.xz;mat=3;
 gl_Position=vp*vec4(P,1.);
 }`;const fieldPreVS=`#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-layout(location=0) in vec3 grid;
+layout(location=0) in ivec3 grid;
 uniform mat4 vp;
 uniform sampler2D farHeight;
-layout(location=1) in vec4 tile;
-layout(location=2) in ivec2 tileTexel;
+layout(location=1) in ivec4 tile;
 out vec3 P;
 out vec2 uv;
 flat out int mat;
 invariant gl_Position;
-float height(ivec2 t){return texelFetch(farHeight,clamp(t,ivec2(0),ivec2(${FIELD.n-1})),0).r;}
+float height(ivec2 t){return texelFetch(farHeight,t,0).r;}
 void main(){
-int s=int(tile.w+.5);
-ivec2 t=tileTexel+ivec2(grid.xy+.5)*s;
-P=vec3(tile.x+grid.x*tile.z,height(t)-grid.z*(.6+tile.z*1.5),tile.y+grid.y*tile.z);
+ivec2 t=tile.xy+grid.xy*tile.z;
+vec2 xz=vec2(${FIELD.x0.toFixed(1)},${FIELD.z0.toFixed(1)})+vec2(t)*${FIELD.step.toFixed(2)};
+P=vec3(xz.x,height(t)-float(grid.z)*(.6+float(tile.z)*${(FIELD.step*1.5).toFixed(2)}),xz.y);
 uv=P.xz;mat=3;
 gl_Position=vp*vec4(P,1.);
 }`;function farFrustum(m){const planes=[];for(let r=0;r<3;r++){planes.push([m[3]+m[r],m[7]+m[4+r],m[11]+m[8+r],m[15]+m[12+r]]);planes.push([m[3]-m[r],m[7]-m[4+r],m[11]-m[8+r],m[15]-m[12+r]]);}
@@ -1074,20 +1074,19 @@ if(rows.byteLength<fresh)rows=new Float32Array(max(fresh/4,rows.length*2));let o
 if(offset){gl.bindBuffer(gl.ARRAY_BUFFER,buffer);gl.bufferSubData(gl.ARRAY_BUFFER,at,rows,0,offset);at+=offset*4;}
 gathered.length=0;bytes=fresh=0;}
 return{queue,upload};}
-function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowSize,bind}){const n=FIELD.n,tex2=gl.TEXTURE_2D;const useField=program(fieldVS,farFieldFS),useFieldDepth=program(fieldPreVS,prepassPureFS);const useFieldPrePure=program(fieldPreVS,prepassPureFS),useFieldPreMirrorY=program(fieldPreVS,prepassMirrorYFS),useFieldPreClip=program(fieldPreVS,prepassClipFS);const useFarPrePure=program(farPreVS,prepassPureFS),useFarPreMirrorY=program(farPreClipVS,prepassMirrorYFS),useFarPreAlpha=program(farPreClipVS,prepassAlphaFS),useFarPreClip=program(farPreClipVS,prepassClipFS);const useFarOpaque=program(farMeshVS,farOpaqueFS),useFarCutout=program(farMeshVS,farCutoutFS);const useFarActorPrePure=program(meshVS,prepassPureFS),useFarActorPreMirrorY=program(meshVS,prepassMirrorYFS),useFarActorPreClip=program(meshVS,prepassClipFS);const useFarActorOpaque=program(meshVS,farOpaqueFS),useFarActorCutout=program(meshVS,farCutoutFS);gl.vertexAttrib4f(4,1,0,0,0);gl.vertexAttrib4f(5,0,1,0,0);gl.vertexAttrib4f(6,0,0,1,0);const heightMap=texture(tex2,gl.NEAREST);gl.texImage2D(tex2,0,gl.R32F,n,n,0,gl.RED,gl.FLOAT,far.height);const coverMap=texture(tex2,gl.LINEAR_MIPMAP_LINEAR);gl.texImage2D(tex2,0,gl.RGBA8,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,far.cover);gl.generateMipmap(tex2);const contactMap=texture(tex2,gl.LINEAR);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(tex2,0,gl.R8,n,n,0,gl.RED,gl.UNSIGNED_BYTE,groundContacts(far.colliders));gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);const verts=[],index=[];const id=(i,j,s)=>{verts.push(i,j,s);return verts.length/3-1};const grid=[];for(let j=0;j<=32;j++)for(let i=0;i<=32;i++)grid.push(id(i,j,0));const g=(i,j)=>grid[j*33+i];for(let j=0;j<32;j++)for(let i=0;i<32;i++)index.push(g(i,j),g(i,j+1),g(i+1,j+1),g(i,j),g(i+1,j+1),g(i+1,j));const edges=[[k=>[k,0],k=>[k+1,0]],[k=>[32,k],k=>[32,k+1]],[k=>[32-k,32],k=>[31-k,32]],[k=>[0,32-k],k=>[0,31-k]]];for(const[from,to]of edges)for(let k=0;k<32;k++){const a=g(...from(k)),b=g(...to(k)),a2=id(...from(k),1),b2=id(...to(k),1);index.push(a,a2,b2,a,b2,b,a,b2,a2,a,b,b2);}
-const tileVAO=gl.createVertexArray();gl.bindVertexArray(tileVAO);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,12,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(index),gl.STATIC_DRAW);gl.bindVertexArray(null);const tileCount=index.length;const tileRows={buffer:gl.createBuffer(),size:1<<16,at:0,generation:0};gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);gl.bindVertexArray(tileVAO);for(const i of[1,2]){gl.enableVertexAttribArray(i);gl.vertexAttribDivisor(i,1)}
-gl.bindVertexArray(null);const pyramid=[];{let size=32,lo=new Float32Array(size*size),hi=new Float32Array(size*size);for(let b=0;b<size;b++)for(let a=0;a<size;a++){let l=Infinity,h=-Infinity;for(let j=b*32;j<=b*32+32;j++)for(let i=a*32;i<=a*32+32;i++){const y=far.height[j*n+i];l=min(l,y);h=max(h,y)}
+function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowSize,bind}){const n=FIELD.n,tex2=gl.TEXTURE_2D;const useField=program(fieldVS,farFieldFS),useFieldDepth=program(fieldPreVS,prepassPureFS);const useFieldPrePure=program(fieldPreVS,prepassPureFS),useFieldPreMirrorY=program(fieldPreVS,prepassMirrorYFS),useFieldPreClip=program(fieldPreVS,prepassClipFS);const useFarPrePure=program(farPreVS,prepassPureFS),useFarPreMirrorY=program(farPreClipVS,prepassMirrorYFS),useFarPreAlpha=program(farPreClipVS,prepassAlphaFS),useFarPreClip=program(farPreClipVS,prepassClipFS);const useFarOpaque=program(farMeshVS,farOpaqueFS),useFarCutout=program(farMeshVS,farCutoutFS);const useFarActorPrePure=program(meshVS,prepassPureFS),useFarActorPreMirrorY=program(meshVS,prepassMirrorYFS),useFarActorPreClip=program(meshVS,prepassClipFS);const useFarActorOpaque=program(meshVS,farOpaqueFS),useFarActorCutout=program(meshVS,farCutoutFS);gl.vertexAttrib4f(4,1,0,0,0);gl.vertexAttrib4f(5,0,1,0,0);gl.vertexAttrib4f(6,0,0,1,0);const heightMap=texture(tex2,gl.NEAREST);gl.texImage2D(tex2,0,gl.R32F,n,n,0,gl.RED,gl.FLOAT,far.height);const coverMap=texture(tex2,gl.LINEAR_MIPMAP_LINEAR);gl.texImage2D(tex2,0,gl.RGBA8,n,n,0,gl.RGBA,gl.UNSIGNED_BYTE,far.cover);gl.generateMipmap(tex2);const contactMap=texture(tex2,gl.LINEAR);gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);gl.texImage2D(tex2,0,gl.R8,n,n,0,gl.RED,gl.UNSIGNED_BYTE,groundContacts(far.colliders));gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);const verts=[],index=[],bottom=[];const id=(i,j,s)=>{verts.push(i,j,s,1);return verts.length/4-1};for(let j=0;j<=32;j++)for(let i=0;i<=32;i++)id(i,j,0);const g=(i,j)=>j*33+i;const lower=(i,j)=>bottom[g(i,j)]??=id(i,j,1);for(let j=0;j<32;j++)for(let i=0;i<32;i++)index.push(g(i,j),g(i,j+1),g(i+1,j+1),g(i,j),g(i+1,j+1),g(i+1,j));const edges=[[k=>[k,0],k=>[k+1,0]],[k=>[32,k],k=>[32,k+1]],[k=>[32-k,32],k=>[31-k,32]],[k=>[0,32-k],k=>[0,31-k]]];const shadowSkirt=[];for(const[from,to]of edges)for(let k=0;k<32;k++){const a=g(...from(k)),b=g(...to(k)),a2=lower(...from(k)),b2=lower(...to(k));shadowSkirt.push(a,a2,b2,a,b2,b);index.push(a,a2,b2,a,b2,b,a,b2,a2,a,b,b2);}
+const tileCount=index.length,tileStart=shadowSkirt.length*2;const shadowCount=tileCount-shadowSkirt.length;index.unshift(...shadowSkirt);const tileVAO=gl.createVertexArray();gl.bindVertexArray(tileVAO);gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Int8Array(verts),gl.STATIC_DRAW);gl.enableVertexAttribArray(0);gl.vertexAttribIPointer(0,4,gl.BYTE,4,0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(index),gl.STATIC_DRAW);gl.bindVertexArray(null);const tileRows={buffer:gl.createBuffer(),size:1<<15,at:0,generation:0};gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);gl.bindVertexArray(tileVAO);gl.enableVertexAttribArray(1);gl.vertexAttribDivisor(1,1);gl.bindVertexArray(null);const pyramid=[];{let size=32,lo=new Float32Array(size*size),hi=new Float32Array(size*size);for(let b=0;b<size;b++)for(let a=0;a<size;a++){let l=Infinity,h=-Infinity;for(let j=b*32;j<=b*32+32;j++)for(let i=a*32;i<=a*32+32;i++){const y=far.height[j*n+i];l=min(l,y);h=max(h,y)}
 lo[b*size+a]=l;hi[b*size+a]=h;}
 pyramid.push({size,lo,hi});while(size>1){const s2=size/2,l2=new Float32Array(s2*s2),h2=new Float32Array(s2*s2);for(let b=0;b<s2;b++)for(let a=0;a<s2;a++){const q=[(2*b)*size+2*a,(2*b)*size+2*a+1,(2*b+1)*size+2*a,(2*b+1)*size+2*a+1];l2[b*s2+a]=min(...q.map(k=>lo[k]));h2[b*s2+a]=max(...q.map(k=>hi[k]));}
 size=s2;lo=l2;hi=h2;pyramid.push({size,lo,hi});}}
-function tileBatch(){const bytes=new Uint8Array(32*32*24);return{bytes,floats:new Float32Array(bytes.buffer),ints:new Int32Array(bytes.buffer),count:0};}
+function tileBatch(){return{data:new Int16Array(32*32*4),count:0};}
 const safeTiles=tileBatch(),crossTiles=tileBatch();const tileLists=Array.from({length:3},()=>({generation:-1,at:0,words:[]}));function tiles(eye,planes,detail=1.7,smallest=16,mirrorY=null){safeTiles.count=crossTiles.count=0;const[ex,ey,ez]=eye;(function visit(level,a,b){const p=pyramid[level],size=FIELD.size/p.size;const x0=FIELD.x0+a*size,z0=FIELD.z0+b*size,idx=b*p.size+a;const x1=x0+size,z1=z0+size,y0=p.lo[idx]-2,y1=p.hi[idx]+.5;if(planes&&farBoxOutside(planes,x0,y0,z0,x1,y1,z1))return;if(size>smallest){const dx=max(x0-ex,0,ex-x1),dy=max(y0-ey,0,ey-y1),dz=max(z0-ez,0,ez-z1);if(sqrt(dx*dx+dy*dy+dz*dz)<size*detail){visit(level-1,a*2,b*2);visit(level-1,a*2+1,b*2);visit(level-1,a*2,b*2+1);visit(level-1,a*2+1,b*2+1);return;}}
-const batch=mirrorY!==null&&y0<mirrorY?crossTiles:safeTiles;const k=batch.count++*6,cell=size/32;batch.floats[k]=x0;batch.floats[k+1]=z0;batch.floats[k+2]=cell;batch.floats[k+3]=cell/FIELD.step;batch.ints[k+4]=Math.round((x0-FIELD.x0)/FIELD.step);batch.ints[k+5]=Math.round((z0-FIELD.z0)/FIELD.step);})(pyramid.length-1,0,0);const last=tileLists[mirrorY!==null?1:smallest===16?0:2];const rows=safeTiles.ints,split=safeTiles.count*6,length=split+crossTiles.count*6;for(let i=split;i<length;i++)rows[i]=crossTiles.ints[i-split];let same=0;if(last.generation===tileRows.generation&&last.words.length===length){while(same<length&&last.words[same]===rows[same])same++;}
-if(same<length){const bytes=length*4;gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);if(tileRows.at+bytes>tileRows.size){tileRows.at=0;tileRows.generation++;gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);}
-gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,safeTiles.bytes,0,bytes);last.at=tileRows.at;last.generation=tileRows.generation;tileRows.at+=bytes;last.words.length=length;for(let i=same;i<length;i++)last.words[i]=rows[i];}
-return[[last.at,safeTiles.count],[last.at+split*4,crossTiles.count]];}
-let tileOffset=-1;function drawTiles([offset,count]){if(!count)return;gl.bindVertexArray(tileVAO);if(tileOffset!==offset){gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);gl.vertexAttribPointer(1,4,gl.FLOAT,false,24,offset);gl.vertexAttribIPointer(2,2,gl.INT,24,offset+16);tileOffset=offset;}
-gl.drawElementsInstanced(gl.TRIANGLES,tileCount,gl.UNSIGNED_SHORT,0,count);}
+const batch=mirrorY!==null&&y0<mirrorY?crossTiles:safeTiles;const k=batch.count++*4,s=size/(32*FIELD.step);batch.data[k]=a*32*s;batch.data[k+1]=b*32*s;batch.data[k+2]=s;batch.data[k+3]=min(s,4);})(pyramid.length-1,0,0);const last=tileLists[mirrorY!==null?1:smallest===16?0:2];const rows=safeTiles.data,split=safeTiles.count*4,length=split+crossTiles.count*4;for(let i=split;i<length;i++)rows[i]=crossTiles.data[i-split];let same=0;if(last.generation===tileRows.generation&&last.words.length===length){while(same<length&&last.words[same]===rows[same])same++;}
+if(same<length){const bytes=length*2;gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);if(tileRows.at+bytes>tileRows.size){tileRows.at=0;tileRows.generation++;gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);}
+gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,rows,0,length);last.at=tileRows.at;last.generation=tileRows.generation;tileRows.at+=bytes;last.words.length=length;for(let i=same;i<length;i++)last.words[i]=rows[i];}
+return[[last.at,safeTiles.count],[last.at+split*2,crossTiles.count]];}
+let tileOffset=-1;function drawTiles([offset,count],shadow=false){if(!count)return;gl.bindVertexArray(tileVAO);if(tileOffset!==offset){gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);gl.vertexAttribIPointer(1,4,gl.SHORT,8,offset);tileOffset=offset;}
+gl.drawElementsInstanced(gl.TRIANGLES,shadow?shadowCount:tileCount,gl.UNSIGNED_SHORT,shadow?0:tileStart,count);}
 const cells=[...far.tiles.cells.values()],glassCells=[...far.glassTiles.cells.values()];const split=s=>s.chunk(2.5,null,.08,128,.003);for(const c of cells)if(c.stream.count>3072)split(c.stream);for(const c of[...cells,...glassCells]){c.full=[0,c.stream.count];c.stream.upload(gl);}
 function cellRanges(c,planes){if(!c.stream.count)return null;if(!planes)return c.full;if(farOutside(planes,c.lo,c.hi))return null;if(!c.stream.groupSpan||farInside(planes,c.lo,c.hi))return c.full;const gap=planes.length>6?4096:drawSome.maxGap;const ranges=c.stream.visiblePass(planes,-1,-Infinity,null,gap)[0];return ranges.length?ranges:null;}
 for(const kit of far.kits){const byCell=new Map();for(const pl of kit.places){const key=zOrder(floor(pl.x/16)+512,floor(pl.z/16)+512);let cell=byCell.get(key);if(!cell)byCell.set(key,cell={key,list:[]});cell.list.push(pl);}
@@ -1116,7 +1115,7 @@ gather.upload();return draws;}
 function drawKits(eye,planes,shadow=false){for(const d of kitDraws(eye,planes,shadow))drawRun(d);}
 function drawCells(list,planes){for(const c of list){const ranges=cellRanges(c,planes);if(ranges)drawSome(c.stream,ranges);}}
 function drawPlanned(list){for(let i=0;i<list.length;i+=2)drawSome(list[i],list[i+1]);}
-const farActors=Object.values(actors).filter(a=>a.region===1);for(const a of farActors)a.upload(gl);let shadowMap=null,shadowAt=null,shadowVP=null;const ident=turnAbout([0,0,0],0);function bake(center){if(!shadowMap)shadowMap=target(shadowSize,shadowSize,true);shadowAt=center;shadowVP=product(ortho(66,50,1,900),view(at(center,farMoon,420),center));for(const i of[12,13])shadowVP[i]=Math.round(shadowVP[i]*shadowMap.w*.5)*2/shadowMap.w;bind(shadowMap);gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);const planes=farFrustum(shadowVP);useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap});drawTiles(tiles(center,planes,.9,32)[0]);useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:ident});drawCells(cells,planes);drawKits(center,planes,true);for(const a of farActors)if(a.castShadow){useDepth.only({uModel:a.model});a.stream.draw(gl)}
+const farActors=Object.values(actors).filter(a=>a.region===1);for(const a of farActors)a.upload(gl);let shadowMap=null,shadowAt=null,shadowVP=null;const ident=turnAbout([0,0,0],0);function bake(center){if(!shadowMap)shadowMap=target(shadowSize,shadowSize,true);shadowAt=center;shadowVP=product(ortho(66,50,1,900),view(at(center,farMoon,420),center));for(const i of[12,13])shadowVP[i]=Math.round(shadowVP[i]*shadowMap.w*.5)*2/shadowMap.w;bind(shadowMap);gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);const planes=farFrustum(shadowVP);useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap});drawTiles(tiles(center,planes,.9,32)[0],true);useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:ident});drawCells(cells,planes);drawKits(center,planes,true);for(const a of farActors)if(a.castShadow){useDepth.only({uModel:a.model});a.stream.draw(gl)}
 gl.bindVertexArray(null);}
 const lightPos=new Float32Array(48),lightColor=new Float32Array(48);const airPos=new Float32Array(48),airColor=new Float32Array(48);const roomLo=new Float32Array(12).fill(1e5),roomHi=new Float32Array(12).fill(1e5);const roomPitch=new Float32Array(12);const litRooms=far.rooms.map(({lo,hi,pitch})=>({lo:lo.map(x=>x-.001),hi:hi.map(x=>x+.001),pitch}));const bounds=[FIELD.x0-FIELD.step*.5,FIELD.z0-FIELD.step*.5,1/(n*FIELD.step),1/(n*FIELD.step)];const unlit={farMoon,farAirCount:0,'farAirPos[0]':airPos,'farAirColor[0]':airColor};const lightPick=farNearest(12),roomPick=farNearest(4);function uniforms(eye,forward,planes,mirrorPlanes){const inAny=(x0,y0,z0,x1,y1,z1)=>!planes||!farBoxOutside(planes,x0,y0,z0,x1,y1,z1)||
 (mirrorPlanes&&!farBoxOutside(mirrorPlanes,x0,y0,z0,x1,y1,z1));lightPick.count=0;for(let i=0;i<far.lights.length;i++){const l=far.lights[i];if(l.gain<=0)continue;const r=l.radius,p=l.p;if(!inAny(p[0]-r,p[1]-r,p[2]-r,p[0]+r,p[1]+r,p[2]+r))continue;const dx=p[0]-eye[0],dy=p[1]-eye[1],dz=p[2]-eye[2];const d=sqrt(dx*dx+dy*dy+dz*dz);const facing=clamp((dx*forward[0]+dy*forward[1]+dz*forward[2])/max(.001,d));const energy=min(4,sqrt(max(l.color[0],l.color[1],l.color[2])*l.gain));const weight=(1+.18*energy+.03*r)*(1+.52*facing);lightPick.offer(d<r?d-r:(d-r+2)/weight,i);}

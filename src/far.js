@@ -497,26 +497,30 @@ const fieldVS=`#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-layout(location=0) in vec3 grid;
+layout(location=0) in ivec3 grid;
 uniform mat4 vp;
 uniform sampler2D farHeight;
-// The tile, one per copy of the grid: its corner (x, z) in metres, the spacing of its grid
-// in metres and in texels, and the texel at its corner.
-layout(location=1) in vec4 tile;
-layout(location=2) in ivec2 tileTexel;
+// One tile per grid instance. Origin, grid spacing and the spacing
+// of the two normal samples on either side, all in heightmap texels.
+layout(location=1) in ivec4 tile;
 out vec3 P,Nw,C;
 out vec2 uv;
 flat out int mat;
 // Drawn once for depth and once for shading, by two programs (see meshVS).
 invariant gl_Position;
-float height(ivec2 t){return texelFetch(farHeight,clamp(t,ivec2(0),ivec2(${FIELD.n-1})),0).r;}
+float height(ivec2 t){return texelFetch(farHeight,t,0).r;}
 void main(){
-  int s=int(tile.w+.5);
-  ivec2 t=tileTexel+ivec2(grid.xy+.5)*s;
-  int e=min(s,4);
-  float dx=height(t+ivec2(e,0))-height(t-ivec2(e,0)),dz=height(t+ivec2(0,e))-height(t-ivec2(0,e));
+  ivec2 t=tile.xy+grid.xy*tile.z;
+  // Grid coordinates and texel steps are exact integers. Every tile
+  // ends inside the texture, including its last row and column. Only
+  // the four neighbours used for the normal can cross its edges.
+  int e=tile.w;
+  ivec2 lo=max(t-ivec2(e),ivec2(0)),hi=min(t+ivec2(e),ivec2(${FIELD.n-1}));
+  float dx=height(ivec2(hi.x,t.y))-height(ivec2(lo.x,t.y));
+  float dz=height(ivec2(t.x,hi.y))-height(ivec2(t.x,lo.y));
   Nw=normalize(vec3(-dx,float(e)*${(FIELD.step*2).toFixed(2)},-dz));
-  P=vec3(tile.x+grid.x*tile.z,height(t)-grid.z*(.6+tile.z*1.5),tile.y+grid.y*tile.z);
+  vec2 xz=vec2(${FIELD.x0.toFixed(1)},${FIELD.z0.toFixed(1)})+vec2(t)*${FIELD.step.toFixed(2)};
+  P=vec3(xz.x,height(t)-float(grid.z)*(.6+float(tile.z)*${(FIELD.step*1.5).toFixed(2)}),xz.y);
   C=vec3(.1);uv=P.xz;mat=3;
   gl_Position=vp*vec4(P,1.);
 }`;
@@ -526,20 +530,19 @@ const fieldPreVS=`#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-layout(location=0) in vec3 grid;
+layout(location=0) in ivec3 grid;
 uniform mat4 vp;
 uniform sampler2D farHeight;
-layout(location=1) in vec4 tile;
-layout(location=2) in ivec2 tileTexel;
+layout(location=1) in ivec4 tile;
 out vec3 P;
 out vec2 uv;
 flat out int mat;
 invariant gl_Position;
-float height(ivec2 t){return texelFetch(farHeight,clamp(t,ivec2(0),ivec2(${FIELD.n-1})),0).r;}
+float height(ivec2 t){return texelFetch(farHeight,t,0).r;}
 void main(){
-  int s=int(tile.w+.5);
-  ivec2 t=tileTexel+ivec2(grid.xy+.5)*s;
-  P=vec3(tile.x+grid.x*tile.z,height(t)-grid.z*(.6+tile.z*1.5),tile.y+grid.y*tile.z);
+  ivec2 t=tile.xy+grid.xy*tile.z;
+  vec2 xz=vec2(${FIELD.x0.toFixed(1)},${FIELD.z0.toFixed(1)})+vec2(t)*${FIELD.step.toFixed(2)};
+  P=vec3(xz.x,height(t)-float(grid.z)*(.6+float(tile.z)*${(FIELD.step*1.5).toFixed(2)}),xz.y);
   uv=P.xz;mat=3;
   gl_Position=vp*vec4(P,1.);
 }`;
@@ -799,28 +802,38 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   gl.texImage2D(tex2,0,gl.R8,n,n,0,gl.RED,gl.UNSIGNED_BYTE,groundContacts(far.colliders));
   gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
   // One grid serves every tile: 33 x 33 points, and a skirt along each edge.
-  const verts=[],index=[];
-  const id=(i,j,s)=>{verts.push(i,j,s);return verts.length/3-1};
-  const grid=[];
-  for(let j=0;j<=32;j++)for(let i=0;i<=32;i++)grid.push(id(i,j,0));
-  const g=(i,j)=>grid[j*33+i];
+  // Grid indices and skirt flags fit in bytes. Pad to four for alignment.
+  const verts=[],index=[],bottom=[];
+  const id=(i,j,s)=>{verts.push(i,j,s,1);return verts.length/4-1};
+  for(let j=0;j<=32;j++)for(let i=0;i<=32;i++)id(i,j,0);
+  const g=(i,j)=>j*33+i;
+  // Adjacent skirt segments share their lower corners, just as they do
+  // their upper ones. This includes the four turns round the tile.
+  const lower=(i,j)=>bottom[g(i,j)]??=id(i,j,1);
   for(let j=0;j<32;j++)for(let i=0;i<32;i++)index.push(g(i,j),g(i,j+1),g(i+1,j+1),g(i,j),g(i+1,j+1),g(i+1,j));
   const edges=[[k=>[k,0],k=>[k+1,0]],[k=>[32,k],k=>[32,k+1]],[k=>[32-k,32],k=>[31-k,32]],[k=>[0,32-k],k=>[0,31-k]]];
+  const shadowSkirt=[];
   for(const [from,to] of edges)for(let k=0;k<32;k++){
-    const a=g(...from(k)),b=g(...to(k)),a2=id(...from(k),1),b2=id(...to(k),1);
+    const a=g(...from(k)),b=g(...to(k)),a2=lower(...from(k)),b2=lower(...to(k));
+    shadowSkirt.push(a,a2,b2,a,b2,b);
     index.push(a,a2,b2,a,b2,b,a,b2,a2,a,b,b2);
   }
+  // Main and reflected views cull opposite faces, but the shadow
+  // bake draws both. Give it a single copy of each skirt triangle
+  // before the shared top. Keep the shaded range in its original order.
+  const tileCount=index.length,tileStart=shadowSkirt.length*2;
+  const shadowCount=tileCount-shadowSkirt.length;
+  index.unshift(...shadowSkirt);
   const tileVAO=gl.createVertexArray();gl.bindVertexArray(tileVAO);
-  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,12,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Int8Array(verts),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribIPointer(0,4,gl.BYTE,4,0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(index),gl.STATIC_DRAW);
   gl.bindVertexArray(null);
-  const tileCount=index.length;
   // Every visible tile is one instance of the same grid.
-  const tileRows={buffer:gl.createBuffer(),size:1<<16,at:0,generation:0};
+  const tileRows={buffer:gl.createBuffer(),size:1<<15,at:0,generation:0};
   gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
   gl.bindVertexArray(tileVAO);
-  for(const i of [1,2]){gl.enableVertexAttribArray(i);gl.vertexAttribDivisor(i,1)}
+  gl.enableVertexAttribArray(1);gl.vertexAttribDivisor(1,1);
   gl.bindVertexArray(null);
   // The lowest and highest ground in every 16 m block, and in every larger block above it.
   const pyramid=[];
@@ -844,8 +857,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   // Each pass visits at most 32 x 32 leaves. Pack instances directly into
   // reusable rows, keeping the two sides of the reflection clip in visit order.
   function tileBatch(){
-    const bytes=new Uint8Array(32*32*24);
-    return {bytes,floats:new Float32Array(bytes.buffer),ints:new Int32Array(bytes.buffer),count:0};
+    return {data:new Int16Array(32*32*4),count:0};
   }
   const safeTiles=tileBatch(),crossTiles=tileBatch();
   // Keep one list for each of the main view, reflection and shadow map.
@@ -866,46 +878,45 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
         }
       }
       const batch=mirrorY!==null&&y0<mirrorY?crossTiles:safeTiles;
-      const k=batch.count++*6,cell=size/32;
-      batch.floats[k]=x0;batch.floats[k+1]=z0;
-      batch.floats[k+2]=cell;batch.floats[k+3]=cell/FIELD.step;
-      batch.ints[k+4]=Math.round((x0-FIELD.x0)/FIELD.step);
-      batch.ints[k+5]=Math.round((z0-FIELD.z0)/FIELD.step);
+      // All tile sizes are integer multiples of 32 texels. These
+      // four signed shorts address the entire 1025 x 1025 field.
+      const k=batch.count++*4,s=size/(32*FIELD.step);
+      batch.data[k]=a*32*s;batch.data[k+1]=b*32*s;
+      batch.data[k+2]=s;batch.data[k+3]=min(s,4);
     })(pyramid.length-1,0,0);
-    // Both groups together fit in one batch. Compare all six words of each
-    // row, including the float bit patterns, before reusing its GPU offset.
+    // Both groups fit in one batch. Compare the complete rows before
+    // reusing their GPU offsets.
     const last=tileLists[mirrorY!==null?1:smallest===16?0:2];
-    const rows=safeTiles.ints,split=safeTiles.count*6,length=split+crossTiles.count*6;
-    for(let i=split;i<length;i++)rows[i]=crossTiles.ints[i-split];
+    const rows=safeTiles.data,split=safeTiles.count*4,length=split+crossTiles.count*4;
+    for(let i=split;i<length;i++)rows[i]=crossTiles.data[i-split];
     let same=0;
     if(last.generation===tileRows.generation&&last.words.length===length){
       while(same<length&&last.words[same]===rows[same])same++;
     }
     if(same<length){
-      const bytes=length*4;
+      const bytes=length*2;
       gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
       if(tileRows.at+bytes>tileRows.size){
         tileRows.at=0;tileRows.generation++;
         gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
       }
-      gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,safeTiles.bytes,0,bytes);
+      gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,rows,0,length);
       last.at=tileRows.at;last.generation=tileRows.generation;tileRows.at+=bytes;
       last.words.length=length;
       for(let i=same;i<length;i++)last.words[i]=rows[i];
     }
-    return [[last.at,safeTiles.count],[last.at+split*4,crossTiles.count]];
+    return [[last.at,safeTiles.count],[last.at+split*2,crossTiles.count]];
   }
   let tileOffset=-1;
-  function drawTiles([offset,count]){
+  function drawTiles([offset,count],shadow=false){
     if(!count)return;
     gl.bindVertexArray(tileVAO);
     if(tileOffset!==offset){
       gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
-      gl.vertexAttribPointer(1,4,gl.FLOAT,false,24,offset);
-      gl.vertexAttribIPointer(2,2,gl.INT,24,offset+16);
+      gl.vertexAttribIPointer(1,4,gl.SHORT,8,offset);
       tileOffset=offset;
     }
-    gl.drawElementsInstanced(gl.TRIANGLES,tileCount,gl.UNSIGNED_SHORT,0,count);
+    gl.drawElementsInstanced(gl.TRIANGLES,shadow?shadowCount:tileCount,gl.UNSIGNED_SHORT,shadow?0:tileStart,count);
   }
   // A large tile can contain a whole building. Keep its original order
   // and material classification, but skip parts outside the view.
@@ -1126,7 +1137,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
     const planes=farFrustum(shadowVP);
     useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap});
-    drawTiles(tiles(center,planes,.9,32)[0]);
+    drawTiles(tiles(center,planes,.9,32)[0],true);
     useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:ident});
     drawCells(cells,planes);
     drawKits(center,planes,true);

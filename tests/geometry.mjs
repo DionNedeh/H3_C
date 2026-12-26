@@ -837,6 +837,65 @@ function check(){
   assert.equal(atCell(-1,.25),2);
   assert.equal(atCell(n-1,n),9);
   far.height=null;
+  // The heightmap fetches are unclamped at the centres, including the
+  // last column and skirt. Record what reaches WebGL for a split view.
+  {
+    const old={height:far.height,tiles:far.tiles,glassTiles:far.glassTiles};
+    far.tiles=far.glassTiles=new FarTiles(32);
+    far.height=new Float32Array(FIELD.n*FIELD.n);
+    far.height.fill(10,512*FIELD.n);
+    let verts,index,rows,copies=0;
+    const noop=()=>{};
+    const gl=new Proxy({
+      createBuffer:()=>({}),createVertexArray:()=>({}),
+      bufferData(t,data){
+        if(data instanceof Int8Array)verts=data;
+        if(data instanceof Uint16Array&&!index)index=data;
+      },
+      bufferSubData(t,offset,data,start,length){
+        if(data instanceof Int16Array){rows=data.slice(start,start+length);copies++}
+      }
+    },{get:(o,k)=>o[k]||noop});
+    const field=farRenderer(gl,{program:()=>noop,texture:noop,drawSome:noop});
+    const view={eye:[0,50,-144],reflected:1,mirrorLevel:0};
+    const {tilesSafe,tilesCross}=field.plan(view,[]);
+    assert(tilesSafe[1]&&tilesCross[1]);
+    assert.equal(tilesCross[0],tilesSafe[0]+tilesSafe[1]*8);
+    assert.equal(rows.length,(tilesSafe[1]+tilesCross[1])*4);
+    const covered=new Uint8Array(32*32);
+    for(let i=0;i<rows.length;i+=4){
+      const [x,z,s,e]=rows.subarray(i,i+4);
+      assert(s>0&&!(s&(s-1))&&e===min(s,4));
+      assert(x>=0&&z>=0&&x%(32*s)===0&&z%(32*s)===0);
+      assert(x+32*s<FIELD.n&&z+32*s<FIELD.n);
+      assert.equal(z<512,i>=tilesSafe[1]*4);
+      for(let j=0;j<s;j++)for(let k=0;k<s;k++)covered[z+j*32+x/32+k]++;
+    }
+    assert(covered.every(n=>n===1));
+    field.plan(view,[]);assert.equal(copies,1);
+    assert.equal(verts.length,4*(33*33+128));
+    const unique=new Set();
+    for(let i=0;i<verts.length;i+=4){
+      const [x,z,lower]=verts.subarray(i,i+3);
+      unique.add((lower*33+z)*33+x);
+      assert(x>=0&&x<=32&&z>=0&&z<=32);
+      assert(lower===0||lower===1&&(x===0||x===32||z===0||z===32));
+    }
+    assert.equal(unique.size,verts.length/4);
+    // Opposite windings of every skirt segment still use the same
+    // corners, so culling works in both the view and its reflection.
+    const top=32*32*6,skirt=128*12,prefix=skirt/2;
+    assert.equal(index.length,prefix+top+skirt);
+    for(let k=0;k<skirt;k+=12){
+      const i=prefix+top+k;
+      const [a,b,c,d,e,f]=index.subarray(i,i+6);
+      assert.deepEqual([...index.subarray(k/2,k/2+6)],[a,b,c,d,e,f]);
+      assert.deepEqual([...index.subarray(i+6,i+12)],[a,c,b,d,f,e]);
+      assert.equal(index[i+2],index[prefix+top+(k+12)%skirt+1]);
+    }
+    Object.assign(far,old);
+  }
+
 
   // Check the trail lookup against a full scan, including negative
   // coordinates, cell boundaries and points beyond the scatter radius.
