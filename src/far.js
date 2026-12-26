@@ -1110,6 +1110,13 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   const airPos=new Float32Array(48),airColor=new Float32Array(48);
   const roomLo=new Float32Array(12).fill(1e5),roomHi=new Float32Array(12).fill(1e5);
   const roomPitch=new Float32Array(12);
+  // Wall linings can sit exactly at a room boundary. Interpolated
+  // positions then fall alternately inside and outside, stippling
+  // the plaster with skylight. Include a millimetre of wall in the
+  // light test only. Audio and room selection use the original boxes.
+  const litRooms=far.rooms.map(({lo,hi,pitch})=>({
+    lo:lo.map(x=>x-.001),hi:hi.map(x=>x+.001),pitch
+  }));
   // Cover texels are centred on grid vertices, including both boundary rows.
   const bounds=[FIELD.x0-FIELD.step*.5,FIELD.z0-FIELD.step*.5,1/(n*FIELD.step),1/(n*FIELD.step)];
   const unlit={farMoon,farAirCount:0,'farAirPos[0]':airPos,'farAirColor[0]':airColor};
@@ -1158,7 +1165,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     }
     roomLo.fill(1e5);roomHi.fill(1e5);
     for(let i=0;i<roomPick.count;i++){
-      const r=far.rooms[roomPick.at[i]];
+      const r=litRooms[roomPick.at[i]];
       roomLo.set(r.lo,i*3);roomHi.set(r.hi,i*3);roomPitch.set(r.pitch,i*3);
     }
     return {farMoon,farCover:coverMap,groundShade:contactMap,farBounds:bounds,farHeight:heightMap,
