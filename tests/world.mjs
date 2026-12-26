@@ -21,7 +21,10 @@ function check(){
   for(const stream of streams){
     assert.equal(stream.count%3,0,'Incomplete triangle');
     const a=stream.merged();
+    let glow=false,cutout=false;
     for(let i=0;i<a.length;i+=12){
+      if(a[i+11]===GLOW)glow=true;
+      if(a[i+11]>=FIR&&a[i+11]<=DISTANT)cutout=true;
       for(let j=i;j<i+12;j++)if(!Number.isFinite(a[j]))assert.fail('Invalid vertex at '+i/12);
       if(!a[i+3]&&!a[i+4]&&!a[i+5])assert.fail('Missing normal at '+i/12);
       // Where other materials keep surface coordinates, snow keeps its depth and whether it
@@ -48,6 +51,9 @@ function check(){
       }
       triangles++;
     }
+    // Static casters need the discard shader for luminous panes and foliage.
+    assert.equal(stream.glow,glow);
+    assert.equal(stream.cutout,cutout);
   }
   assert(snow>0);
   // Every water triangle that can read the lake mirror belongs to

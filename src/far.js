@@ -1231,7 +1231,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
         if(mask&&farHullOutside(mask,lods[l].hull,kit.data,root.first*12))continue;
         const d=[kit,l,kit.instances,root.first,root.count,mirrorY!==null&&B[root.at+1]<mirrorY];
         const s=lods[l].stream;
-        if(mask&&s.groupSpan&&!shadow&&planes.length===6){
+        if(mask&&s.groupSpan&&planes.length===6){
           const local=farLocalPlanes(planes,kit.data,localPlanes);
           const ranges=s.visiblePass(local,-1,-Infinity,null,buildingGap)[0];
           cullBy(tests); // resume the kit walk in world space
@@ -1250,9 +1250,11 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     gather.upload();
     return draws;
   }
-  function drawKits(eye,planes,shadow=false){
-    for(const d of kitDraws(eye,planes,shadow))drawRun(d);
-  }
+  // A static caster needs only its positions, unless a glowing
+  // or cutout surface has to discard some of the shadow fragments.
+  const masked=s=>s.cutout||s.glow;
+  const plainCells=[],maskedCells=[];
+  for(const c of cells)(masked(c.stream)?maskedCells:plainCells).push(c);
   function drawCells(list,planes){
     for(const c of list){
       const ranges=cellRanges(c,planes);
@@ -1277,11 +1279,16 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     // Without the depth test nothing is written to the map, and the frame before left it off.
     gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
     const planes=farFrustum(shadowVP);
-    useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap});
+    const p={leaves,vp:shadowVP,clock:0,region:1,uModel:ident,farHeight:heightMap};
+    useFieldDepth(p);
     drawTiles(tiles(center,planes,.9,32)[0],true);
-    useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:ident});
-    drawCells(cells,planes);
-    drawKits(center,planes,true);
+    const draws=kitDraws(center,planes,true);
+    useFarPrePure(p);
+    drawCells(plainCells,planes);
+    for(const d of draws)if(!masked(d[0].lods[d[1]].stream))drawRun(d);
+    useDepth(p);
+    drawCells(maskedCells,planes);
+    for(const d of draws)if(masked(d[0].lods[d[1]].stream))drawRun(d);
     for(const a of farActors)if(a.castShadow){useDepth.only({uModel:a.model});a.stream.draw(gl)}
     gl.bindVertexArray(null);
   }

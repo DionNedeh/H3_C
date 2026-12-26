@@ -857,7 +857,10 @@ function check(){
   // last column and skirt. Record what reaches WebGL for a split view.
   {
     const old={height:far.height,tiles:far.tiles,glassTiles:far.glassTiles,kits:far.kits};
-    far.tiles=far.glassTiles=new FarTiles(32);
+    far.tiles=new FarTiles(4);far.glassTiles=new FarTiles(32);
+    for(const [x,m] of [[-3,GLOW],[1,ROCK],[5,FIR]])
+      for(const p of [[x,0,-144],[x+1,0,-144],[x,1,-144]])far.tiles.vertex(p,Z,0,0,paint,m);
+    const [lit,stone,leaf]=[...far.tiles.cells.values()].map(c=>c.stream);
     far.height=new Float32Array(FIELD.n*FIELD.n);
     far.height.fill(10,512*FIELD.n);
     // A dense kit shares the same storage for long and short runs.
@@ -868,10 +871,11 @@ function check(){
     for(let i=0;i<5500;i++)farPlace(cover,1,-144,{y:5});
     farPlace(cover,7,-144,{y:5,turn:.7});
     const last=cover.places.at(-1).rows;
-    let verts,index,rows,copies=0,row;
+    let verts,index,rows,copies=0,row,texture,terrain,shadowHeight;
     const noop=()=>{};
     const gl=new Proxy({
       createBuffer:()=>({}),createVertexArray:()=>({}),
+      texImage2D(...args){if(args.at(-1)===far.height)terrain=texture},
       bufferData(t,data){
         if(data instanceof Int8Array)verts=data;
         if(data instanceof Uint16Array&&!index)index=data;
@@ -881,7 +885,17 @@ function check(){
         if(data instanceof Float32Array&&length===12)row={offset,data:data.slice(start,start+length)};
       }
     },{get:(o,k)=>o[k]||noop});
-    const field=farRenderer(gl,{program:()=>noop,texture:noop,drawSome:noop});
+    let shader;
+    const shadows=new Map();
+    const field=farRenderer(gl,{
+      program:v=>p=>{
+        shader=v;
+        if(v===fieldPreVS)shadowHeight=p.farHeight;
+      },
+      useDepth:()=>{shader=meshVS},
+      texture:()=>texture={},bind:noop,target:(w,h)=>({w,h}),shadowSize:4096,
+      drawSome:s=>shadows.set(s,shader)
+    });
     const view={eye:[0,50,-144],reflected:1,mirrorLevel:0};
     const {tilesSafe,tilesCross}=field.plan(view,[]);
     assert(tilesSafe[1]&&tilesCross[1]);
@@ -923,9 +937,19 @@ function check(){
     assert(row&&d&&d[2]===cover.instances);
     assert.equal(d[3]*48,row.offset);assert.equal(d[4],1);
     assert.deepEqual(row.data,last);
+    // The moon map may use position alone for the stone. Glowing
+    // and cutout surfaces still need the material-aware depth shader.
+    field.follow([0,1,-114],[0,0,-1],1);
+    assert(terrain);
+    assert.equal(shadowHeight,terrain);
+    assert.equal(shadows.get(stone),farPreVS);
+    assert.equal(shadows.get(lit),meshVS);
+    assert.equal(shadows.get(leaf),meshVS);
+    const pane=new BoundStream();
+    pane.vertex([0,0,0],Z,0,0,paint,GLOW);
+    assert(pane.glow);
     Object.assign(far,old);
   }
-
 
   // Check the trail lookup against a full scan, including negative
   // coordinates, cell boundaries and points beyond the scatter radius.

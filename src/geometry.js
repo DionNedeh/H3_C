@@ -177,7 +177,7 @@ const emptyPage=new Float32Array(0);
 class Stream {
   static releaseScratch(){uploadScratch={}}
   constructor(){
-    this.parts=[];this.count=0;this.offset=0;this.cutout=false;this.cullable=true;
+    this.parts=[];this.count=0;this.offset=0;this.cutout=false;this.glow=false;this.cullable=true;
     // Most prop, distant LOD and glass streams are small. Reserve large
     // pages only for the meshes that have actually grown to that size.
     this.page=new Float32Array(12*512);
@@ -193,6 +193,7 @@ class Stream {
   }
   vertex(p,n,u,v,c,m){
     if(this.offset===this.page.length)this.grow();
+    if(m===GLOW)this.glow=true;
     if(m>=13&&m<=16)this.cutout=true;
     if(!closedDepth)this.cullable=false;
     let a=this.page, i=this.offset;
@@ -204,6 +205,7 @@ class Stream {
   triangle(h){
     if(this.offset+36>this.page.length)this.grow();
     this.page.set(h,this.offset);this.offset+=36;
+    if(h[11]===GLOW||h[23]===GLOW||h[35]===GLOW)this.glow=true;
     if(!this.cutout)for(let k=11;k<36;k+=12)if(h[k]>=13&&h[k]<=16)this.cutout=true;
     if(!closedDepth)this.cullable=false;
     this.count+=3;
