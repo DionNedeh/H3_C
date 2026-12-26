@@ -1,4 +1,29 @@
 'use strict';
+const rainBatch=18200;
+// The second half of rainVS follows the eye and drops everything
+// inside the fixed shower. Split each remaining strip at the eye,
+// so rain behind us on opposite sides needn't force the whole draw.
+function rainCount(vp,eye,rainClock){
+  // Allow 25 cm for the shader's floating-point wrap. Fall back to
+  // the complete shower with large clocks or extreme aspect ratios.
+  if(abs(rainClock)>7200||abs(vp[0])+abs(vp[4])+abs(vp[8])>64)return 2*rainBatch;
+  const [x,,z]=eye,x0=x-14.75,x1=x+14.75,z0=z-15.25,z1=z+15.25;
+  // The bend near the seam is entirely within the fixed shower.
+  // Test the head of a streak against rainVS's own clip limit,
+  // 1.15 * w + .35, with another .01 of rounding clearance.
+  const seen=(u,v,a,b)=>{
+    for(let i=0;i<2;i++)for(let s=-1;s<=1;s+=2){
+      const X=1.15*vp[3]+s*vp[i],Y=1.15*vp[7]+s*vp[i+4],Z=1.15*vp[11]+s*vp[i+8];
+      if(X*(X>0?v:u)+max(0,Y*16.25)+Z*(Z>0?b:a)+1.15*vp[15]+s*vp[i+12]<-.36)return false;
+    }
+    return true;
+  };
+  return x0<-13&&(seen(x0,-13,z0,z)||seen(x0,-13,z,z1))||
+    x1>=16&&(seen(16,x1,z0,z)||seen(16,x1,z,z1))||
+    z0<-13&&(seen(x0,x,z0,-13)||seen(x,x1,z0,-13))||
+    z1>=17&&(seen(x0,x,17,z1)||seen(x,x1,17,z1))?2*rainBatch:rainBatch;
+}
+
 // One instanced quad for each streak. Slower drops detach from the porch eave.
 const rainVS=`#version 300 es
 precision highp float;
@@ -29,7 +54,7 @@ void main(){
   vec3 p=mod(r*vec3(29.,16.,30.)+time*speed,vec3(29.,16.,30.))-vec3(13.,0.,13.);
   // The second half of the streaks fills a box that follows the viewer, wherever the
   // first, fixed box around the cabin leaves off, so rain falls in every direction.
-  if(gl_InstanceID>=18200){
+  if(gl_InstanceID>=${rainBatch}){
     vec3 o=vec3(eye.x-14.5,0.,eye.z-15.);
     p=mod(r*vec3(29.,16.,30.)+time*speed-o,vec3(29.,16.,30.))+o;
     if(p.x>=-13.&&p.x<16.&&p.z>=-13.&&p.z<17.){gl_Position=vec4(2.,2.,2.,1.);return;}

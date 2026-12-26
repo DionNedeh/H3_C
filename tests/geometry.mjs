@@ -517,6 +517,17 @@ function check(){
     assert.equal(project(vp,[[1,0,0,-11]]),null);
     assert.deepEqual(project(vp,planes),expected);
   }
+  // The second half of rainVS only fills the space outside the fixed
+  // shower. Check the opening view and a look through each of its edges.
+  {
+    const eye=[5.247,1.306,13.862],vp=product(perspective(.879,16/9),view(eye,[-.427,3.51,-.71]));
+    assert.equal(rainCount(vp,eye,3),18200);
+    assert.equal(rainCount(vp,eye,7400),36400);
+    for(const [x,z,u,v] of [[-3,2,-17,2],[5,2,19,2],[1.5,-4,1.5,-18],[1.5,8,1.5,22]]){
+      const e=[x,1.42,z],aim=[u,1.42,v];
+      assert.equal(rainCount(product(perspective(.5,1),view(e,aim)),e,4),36400);
+    }
+  }
   // The lights and rooms a frame keeps are the first few of a stable sort.
   aside(60331,()=>{
     for(let trial=0;trial<400;trial++){

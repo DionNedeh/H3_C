@@ -745,7 +745,7 @@ function renderer(canvas,exact=false){
     if(side===0){
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       gl.bindVertexArray(particleVAO);
-      useRain(postParams);drawParticles(36400);
+      useRain(postParams);drawParticles(rainCount(vp,eye,postParams.rainClock));
       if(hypot(eye[0],eye[2]+2.94)<8){useDust(postParams);drawParticles(650)}
       gl.bindVertexArray(null);
       gl.disable(gl.BLEND);
