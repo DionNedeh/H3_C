@@ -763,6 +763,25 @@ function check(){
       assert(cells.some(c=>rayHit(at(p,n,-.38),at(p,n,.38),c.stream.merged(),ROCK)),'Open joint in the Mere arch');
     }
   }
+  // A steep half-metre cell can be dry at one end and too deep
+  // to freeze at the other. The shelf between still bears weight.
+  {
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<-88&&c.hi[0]>-109&&c.lo[2]<-59&&c.hi[2]>-108);
+    const surface=(x,z,m)=>{
+      for(const c of cells){
+        if(x<c.lo[0]||x>c.hi[0]||z<c.lo[2]||z>c.hi[2])continue;
+        const hit=rayHit([x,farMere.level+.3,z],[x,farMere.level,z],c.stream.merged(),m);
+        if(hit)return hit[1];
+      }
+    };
+    for(const [x,z] of [[-92.13,-105.63],[-97.99,-104.77],[-91.65,-95.29]]){
+      assert(farMereOnIce(x,z));
+      assert(abs(surface(x,z,ICE)-farMere.level-.04)<.003,'Missing shelf of ice round the island');
+    }
+    // The banks behind the boathouse meet on two different grids.
+    assert(abs(surface(-107.001,-62.51,SNOW)-surface(-106.999,-62.51,SNOW))<.002,'Split drift beside the boathouse');
+  }
+
   // Root vertices in the Mere's unshadowed reed and sedge meshes.
   // Test the actual banks under the spread of each clump, since
   // seating its centre alone can leave its downhill blades in air.

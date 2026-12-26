@@ -32,6 +32,26 @@ function check(){
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
 
+  // A broken plate can lie either way round in its local axes.
+  // Its narrow faces must look out over the water.
+  for(const v of [Z,mul(Z,-1)]){
+    const p=[[1,0],[0,1],[-1,0],[0,-1]];
+    const a=mesh(()=>farMereFloe([0,0,0],p,X,v,Y,.07,paint,paint),20);
+    for(let i=0;i<a.length;i+=12)if(abs(a[i+4])<.8)
+      assert(a[i]*a[i+3]+a[i+2]*a[i+5]>0,'Floe rim faces inward');
+  }
+
+  // The short run ends at x=1 on z=1. The longer run next
+  // to it needs the same corner, including its ice colour.
+  {
+    const corner=(x,z)=>[[x,0,z],Y,x===1?X:Z];
+    const a=mesh(()=>farMereSheet(0,4,0,2,1,(x,z)=>x+z-.5,corner,ICE,{longest:4}),8);
+    for(let i=0;i<a.length;i+=36)for(let k=0;k<3;k++){
+      const p=i+k*12,q=i+(k+1)%3*12;
+      if(a[p+2]===1&&a[q+2]===1)assert((a[p]-1)*(a[q]-1)>=0,'Unsplit ice edge');
+    }
+  }
+
   // Both sides of a pointed gable must terminate in the same plane
   // without overlapping the opposite slope. Try a rotated wall too.
   for(const along of [X,dir(.74)]){

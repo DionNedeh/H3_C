@@ -220,8 +220,10 @@ function farMereKit(name,lods,options){
 }
 // Calls poly(points) for each piece of the region where f > 0 on a grid: runs of cells inside
 // as one quad each, up to longest cells in a run (1 where heights or colours differ between
-// them), the cells the edge crosses cut along it.
-function farMereRegion(x0,x1,z0,z1,step,f,poly,longest=Infinity){
+// them), the cells the edge crosses cut along it. show can omit whole cells inside
+// the region. For a merged run poly also receives [start,end,row]. join adds
+// the midpoint of each east edge where it meets the finer grid.
+function farMereRegion(x0,x1,z0,z1,step,f,poly,{longest=Infinity,show,join}={}){
   const nx=Math.ceil((x1-x0)/step),nz=Math.ceil((z1-z0)/step),w=nx+1,v=new Float32Array(w*(nz+1));
   for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++)v[j*w+i]=f(x0+i*step,z0+j*step);
   for(let j=0;j<nz;j++){
@@ -229,16 +231,29 @@ function farMereRegion(x0,x1,z0,z1,step,f,poly,longest=Infinity){
     const z=z0+j*step,flush=i=>{
       if(run<0)return;
       const a=x0+run*step,b=x0+i*step;
-      poly([[a,z],[b,z],[b,z+step],[a,z+step]]);run=-1;
+      poly([[a,z],[b,z],[b,z+step],[a,z+step]],i>run+1?[run,i,j]:null);run=-1;
     };
     for(let i=0;i<nx;i++){
       const c=[v[j*w+i],v[j*w+i+1],v[(j+1)*w+i+1],v[(j+1)*w+i]];
-      if(c[0]>0&&c[1]>0&&c[2]>0&&c[3]>0){if(run<0)run=i;if(i+1-run>=longest)flush(i+1);continue}
+      const x=x0+i*step,split=join&&i+1===nx;
+      if(c[0]>0&&c[1]>0&&c[2]>0&&c[3]>0){
+        if(show&&!show(x,z,step)){flush(i);continue}
+        if(!split){
+          if(run<0)run=i;
+          if((i+1)%longest===0)flush(i+1);
+          continue;
+        }
+      }
       flush(i);
-      if(c[0]<=0&&c[1]<=0&&c[2]<=0&&c[3]<=0)continue;
-      const x=x0+i*step,P=[[x,z],[x+step,z],[x+step,z+step],[x,z+step]],out=[];
-      for(let k=0;k<4;k++){
-        const a=c[k],b=c[(k+1)%4],q=P[(k+1)%4];
+      if(!split&&c[0]<=0&&c[1]<=0&&c[2]<=0&&c[3]<=0)continue;
+      const P=[[x,z],[x+step,z],[x+step,z+step],[x,z+step]],out=[];
+      if(split){
+        const mid=[x+step,z+step*.5];
+        c.splice(2,0,Math.fround(f(...mid)));
+        P.splice(2,0,mid);
+      }
+      for(let k=0;k<c.length;k++){
+        const a=c[k],b=c[(k+1)%c.length],q=P[(k+1)%c.length];
         if(a>0)out.push(P[k]);
         if((a>0)!==(b>0)){const t=a/(a-b);out.push([mix(P[k][0],q[0],t),mix(P[k][1],q[1],t)])}
       }
@@ -251,28 +266,42 @@ function farMereRegion(x0,x1,z0,z1,step,f,poly,longest=Infinity){
 // every corner: vert(x, z) gives [point, normal, color], and for SNOW its u and v as well. It
 // is asked only at the corners of the grid. Where the edge cuts a cell the corner on the cut
 // lies between those two, so a drift runs down to its rim instead of ending in a step.
-function farMereSheet(x0,x1,z0,z1,step,f,vert,mat,longest=1){
+function farMereSheet(x0,x1,z0,z1,step,f,vert,mat,{longest=1,show,join}={}){
   const nodes=new Map(),wide=Math.ceil((x1-x0)/step)+2,blend=(a,b,t)=>typeof a==='number'?mix(a,b,t):lerp(a,b,t);
+  const key=(i,j)=>2*j*wide+i; // Half rows along the finer edge.
   const node=(i,j)=>{
-    const k=j*wide+i;
+    const k=key(i,j);
     if(!nodes.has(k))nodes.set(k,vert(x0+i*step,z0+j*step));
     return nodes.get(k);
   };
   const corner=([x,z])=>{
-    const p=(x-x0)/step,q=(z-z0)/step,i=floor(p+1e-6),j=floor(q+1e-6),s=p-i,t=q-j;
+    const p=(x-x0)/step,q=(z-z0)/step,r=join&&x===x1?2:1;
+    const i=floor(p+1e-6),j=floor(q*r+1e-6)/r,s=p-i,t=(q-j)*r;
     const a=node(i,j);
     if(s<1e-6&&t<1e-6)return a;
-    const b=s>t?node(i+1,j):node(i,j+1);
+    const b=s>t?node(i+1,j):node(i,j+1/r);
     return a.map((v,k)=>blend(v,b[k],max(s,t)));
   };
-  farMereRegion(x0,x1,z0,z1,step,f,points=>{
+  const runs=[],triangle=(a,b,c)=>{
+    const m=cross(sub(b[0],a[0]),sub(c[0],a[0]));
+    if(hypot(...m)<1e-6)return;
+    for(const [p,n,col,u=p[0],v=p[2]] of dot(m,a[1])>0?[a,b,c]:[a,c,b])V(p,norm(n),u,v,col,mat);
+  };
+  farMereRegion(x0,x1,z0,z1,step,f,(points,run)=>{
     const P=points.map(corner);
-    for(let k=1;k+1<P.length;k++){
-      const m=cross(sub(P[k][0],P[0][0]),sub(P[k+1][0],P[0][0]));
-      if(hypot(...m)<1e-6)continue;
-      for(const [p,n,col,u=p[0],v=p[2]] of dot(m,P[0][1])>0?[P[0],P[k],P[k+1]]:[P[0],P[k+1],P[k]])V(p,norm(n),u,v,col,mat);
+    if(run)runs.push(run);
+    else for(let k=1;k+1<P.length;k++)triangle(P[0],P[k],P[k+1]);
+  },{longest,show,join});
+  // A row of merged cells may end halfway along the next row. Split
+  // that edge at its neighbour's corners so the colours agree.
+  for(const [start,end,j] of runs){
+    let a=node(start,j),b=node(start,j+1);
+    for(let i=start+1;i<=end;i++){
+      const lo=nodes.get(key(i,j)),hi=nodes.get(key(i,j+1));
+      if(hi){triangle(a,b,hi);b=hi}
+      if(lo){triangle(a,b,lo);a=lo}
     }
-  },longest);
+  }
 }
 // A sheet through a grid of points P[i][j] with a normal of its own at every corner, turned so
 // that most of it faces up. put(i, j, p, n) lays down a corner; cells where show(i, j)
@@ -1305,9 +1334,14 @@ const farMereOnIce=(x,z)=>{
 function farMereIce(){
   const L=farMere.level,top=L+.04;
   const margin=(x,z)=>farMereIceLimit(x,z)-farMereDepth(x,z);
+  // Cut only the deep-water edge. On a steep bank a single cell can run
+  // from dry land into deep water. Cutting both edges at once loses the
+  // shelf of ice in between. Leave out the cells wholly ashore.
+  const wet=(x,z,s)=>farMereDepth(x,z)>-.12||farMereDepth(x+s,z)>-.12||
+    farMereDepth(x,z+s)>-.12||farMereDepth(x+s,z+s)>-.12;
   // The far west of the lake, which nobody comes near, does with a coarser grid.
   for(const [x0,x1,step,run] of [[-129,-107,1,3],[-107,-59,.5,5]])
-    farMereSheet(x0,x1,-121,-56,step,(x,z)=>min(margin(x,z)-.15,farMereDepth(x,z)+.12),(x,z)=>[[x,top,z],Y,farMereIceTone(x,z)],ICE,run);
+    farMereSheet(x0,x1,-121,-56,step,(x,z)=>margin(x,z)-.15,(x,z)=>[[x,top,z],Y,farMereIceTone(x,z)],ICE,{longest:run,show:wet,join:step===1});
   aside(farSeed('mere/plates'),()=>{
     farMerePlates(margin,top);
     farMereRidges(margin,top);
@@ -1338,7 +1372,7 @@ function farMereSnow(){
     const ashore=farGround(x,z)>top-.01;
     return [[x,y(x,z),z],norm([(y(x-.5,z)-y(x+.5,z))*1.3,1,(y(x,z-.5)-y(x,z+.5))*1.3]),
       farMereSlush(farMereIceTone(x,z)),smooth(0,.05,depth(x,z)),ashore?1:0];
-  },SNOW);
+  },SNOW,{join:step===1});
 }
 // A slab of ice: points are its outline round c as [along u, along v], its top facing up the
 // normal n. fine gives the top a band of its own along the edge, crushed white by its
@@ -1346,9 +1380,13 @@ function farMereSnow(){
 // thickness lies flat on the ice below. snow is how much lies on it, from 0 to 1: it keeps
 // to one side and leaves the edges bare.
 function farMereFloe(c,points,u,v,n,thick,heart,rim,snow=0,fine=true){
-  const P=(q,s,h)=>at(at(at(c,u,q[0]*s),v,q[1]*s),n,h),k=points.length,flip=dot(cross(v,u),n)<0;
+  // The outline runs from u towards v. Turn the tops toward the sky
+  // and the narrow sides out toward the light above the water.
+  const P=(q,s,h)=>at(at(at(c,u,q[0]*s),v,q[1]*s),n,h),k=points.length,down=dot(cross(u,v),n)<0;
   const under=mul(heart,.7),bed=farMereSlush(heart);
   const tri=(a,b,d,m)=>{
+    // On a chipped rim the warp can turn one narrow triangle back on itself.
+    const flip=dot(cross(sub(b[0],a[0]),sub(d[0],a[0])),m)<0;
     const white=a[2]+b[2]+d[2]>.1;
     for(const [p,col,s] of flip?[a,d,b]:[a,b,d])V(p,m,white?s:p[0],white?0:p[2],white?bed:col,white?SNOW:ICE);
   };
@@ -1367,7 +1405,7 @@ function farMereFloe(c,points,u,v,n,thick,heart,rim,snow=0,fine=true){
   });
   const heartOf=[P([0,0],1,lift*lie([0,0],1)),mul(heart,.85),lie([0,0],1)];
   for(let i=0;i<k;i++){
-    const j=(i+1)%k,out=cross(sub(lip[j][0],lip[i][0]),sub(foot[i][0],lip[i][0])),m=norm(flip?out:mul(out,-1));
+    const j=(i+1)%k,out=cross(sub(lip[j][0],lip[i][0]),sub(foot[i][0],lip[i][0])),m=norm(down?out:mul(out,-1));
     if(fine){tri(heartOf,ring[i],ring[j],n);tri(ring[i],lip[i],lip[j],n);tri(ring[i],lip[j],ring[j],n)}
     else tri(heartOf,lip[i],lip[j],n);
     if(thick){tri(lip[i],foot[i],foot[j],m);tri(lip[i],foot[j],lip[j],m)}
