@@ -22,7 +22,7 @@ If WebGL 2 isn't available, the page says so instead of showing the scene.
 
 ### GitHub Pages
 
-Checks and publishing are manual. Pull requests, merges, and direct pushes to `main` leave the public site unchanged and do not start the workflow.
+Pull requests into `main` and pushes to `main` run the gameplay and geometry checks and verify that the standalone page matches its sources. Merging leaves the public site unchanged.
 
 To publish a release, open **Actions → Check and publish The Walls Grew Eyes → Run workflow**, select `main`, and check **Publish this build of main to the public GitHub Pages site**. With the box unchecked, the workflow only runs checks. A release publishes just `index.html` after all checks pass.
 
