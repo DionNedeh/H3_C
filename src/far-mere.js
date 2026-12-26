@@ -1111,9 +1111,25 @@ function farMereRibbons(a,b){
 // The black water: one flat sheet at the surface, tucked a little under the banks so no
 // seam shows, and none of it under the island.
 function farMereWater(){
-  const L=farMere.level;
-  farMereRegion(-129,-59,-121,-56,1,(x,z)=>farMereEdge(x,z)>-3?farMereDepth(x,z)+.12:-1,
-    poly=>farMereFlat(poly,L,farMereTone.water,WATER));
+  const L=farMere.level,surface=[];
+  farMereRegion(-129,-59,-121,-56,1,(x,z)=>farMereEdge(x,z)>-3?farMereDepth(x,z)+.12:-1,poly=>{
+    farMereFlat(poly,L,farMereTone.water,WATER);
+    for(const [x,z] of poly)surface.push(x,z);
+  });
+  farMere.surface=new Float32Array(surface);
+}
+// The enclosing rectangle includes dry land. Skip a reflection only if
+// one view plane excludes every corner of the water itself, allowing
+// three millimetres on each axis for rounding.
+function farMereInView(planes){
+  const p=farMere.surface;
+  for(const [x,y,z,w] of planes){
+    const d=w+y*farMere.level+.003*(abs(x)+abs(y)+abs(z));
+    let i=0;
+    while(i<p.length&&x*p[i]+z*p[i+1]+d<0)i+=2;
+    if(i===p.length)return false;
+  }
+  return true;
 }
 // How deep the water may be and still freeze from the edge: half a metre to a metre.
 const farMereIceLimit=(x,z)=>.56+.44*smooth(.3,.7,farFbm(x*.07+9,z*.07+2,3));
@@ -3068,5 +3084,6 @@ far.onFrame.push(({eye,forward,region})=>{
   }
   if(want===far.waterLevel||(want===null&&far.waterLevel!==L))return false;
   far.waterLevel=want;far.waterBox=want===null?null:farMere.box;
+  far.waterInView=want===null?null:farMereInView;
   return true;
 });

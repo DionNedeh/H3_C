@@ -640,7 +640,9 @@ function renderer(canvas,exact=false){
       // The scene reads only the reflection's colour. Its next pass clears depth.
       if(r)gl.invalidateFramebuffer(fb,[gl.DEPTH_ATTACHMENT]);
     }
-    if(farMirror){
+    // Keep the rectangle's reflection planes for selecting lights and
+    // rooms above, even if the water itself is wholly out of frame.
+    if(farMirror&&(!far.waterInView||far.waterInView(vpFrustum))){
       const {L,rvp,planes,scissor}=farMirror;
       all.mirrorMode=3;all.mirrorLevel=L;
       world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},

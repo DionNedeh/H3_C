@@ -50,6 +50,32 @@ function check(){
     }
   }
   assert(snow>0);
+  // Every water triangle that can read the lake mirror belongs to
+  // its tested footprint. Keep grazing edges and spanning triangles.
+  {
+    const {surface:p,level:L}=farMere,points=new Set();
+    let edge=-Infinity,touched=false;
+    for(let i=0;i<p.length;i+=2){
+      points.add(p[i]+','+p[i+1]);
+      edge=max(edge,p[i]);
+    }
+    for(const c of far.tiles.cells.values()){
+      const a=c.stream.merged();
+      for(let i=0;i<a.length;i+=36)if(a[i+11]===WATER){
+        const y=[a[i+1],a[i+13],a[i+25]];
+        if(min(...y)>L+.021||max(...y)<L-.021)continue;
+        touched=true;
+        for(let k=i;k<i+36;k+=12){
+          assert.equal(a[k+1],Math.fround(L));
+          assert(points.has(a[k]+','+a[k+2]));
+        }
+      }
+    }
+    assert(touched);
+    assert(!farMereInView([[1,0,0,-edge-.01]]));
+    assert(farMereInView([[1,0,0,-edge-.002]]));
+    assert(farMereInView([[1,0,0,94.01],[-1,0,0,-93.99]]));
+  }
   // The contact map follows the terrain grid, with no projected smudge
   // under objects suspended above it. Overlapping feet do not stack.
   {
