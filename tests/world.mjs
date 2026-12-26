@@ -449,6 +449,73 @@ function check(){
       clearRay(lerp(silver,face,.006),face,'Loft face');
     }
   }
+  // The two door heads should read as continuous timber, including
+  // where the frame changes thickness at either side of the reveal.
+  {
+    const floor=farFloorAt(63.7,-277.6,1e3);
+    const station=[...far.tiles.cells.values()].filter(c=>c.lo[0]<65&&c.hi[0]>60.6&&c.lo[2]<-275&&c.hi[2]>-280)
+      .map(c=>c.stream.merged());
+    for(const x of [63.43,63.72,63.99]){
+      for(const h of [.33,1.03,1.79])for(const a of station)
+        clearRay([x,floor+h,-279.93],[x,floor+h,-275.29],'Waiting room doors',a);
+      for(const z of [-279.6,-275.6]){
+        const height=d=>{
+          const p=[x,floor+2,z+d];
+          const hit=station.map(a=>rayHit(p,at(p,Y,.1),a,PLASTER)).find(Boolean);
+          assert(hit,'Missing lintel over waiting room door');
+          return hit[1];
+        };
+        for(const d of [-.108,.108])assert(abs(height(d)-height(0))<.001,'Stepped door lining');
+      }
+    }
+    // Stand against the booking wall. The near plane must stay
+    // clear of the hanging uniform, even opposite either sleeve.
+    for(const z of [-279.042,-278.781,-278.52])for(const a of station){
+      const eye=[60.67+BODY,floor+1.42,z];
+      clearRay(eye,at(eye,X,-.128),'Waiting room uniform',a);
+    }
+    // Small coals used to hover over an empty iron scuttle.
+    for(let i=0;i<6;i++){
+      const p=add([64.75,floor+.38,-276.95],mul(dir(.31+i*TAU/6),.12));
+      assert(station.some(a=>rayHit(p,at(p,Y,-.15),a,CHAR)),'Hole in the coal scuttle');
+    }
+  }
+  // Probe both sides of the old straight edge in the frozen pool.
+  // The ice used to end in midair, 98 mm above the bed.
+  {
+    const tiles=[...far.tiles.cells.values()].filter(c=>c.lo[0]<129&&c.hi[0]>129&&c.lo[2]<-283&&c.hi[2]>-285)
+      .map(c=>c.stream.merged());
+    const levels=[-284.63,-283.96,-283.41].map(z=>{
+      const p=[129,farGround(129,z),z];
+      const ice=tiles.map(a=>rayHit(p,at(p,Y,.18),a,ICE)).find(Boolean);
+      assert(ice,'Missing ice below trestle');
+      return ice[1];
+    });
+    assert(max(...levels)-min(...levels)<.001,'Step in trestle pool');
+  }
+  // Look up beneath the water crane on the rising east ramp. The
+  // bag and its trailing chain used to pass right through the eye.
+  {
+    const tiles=[...far.tiles.cells.values()].filter(c=>c.lo[0]<100.5&&c.hi[0]>98&&c.lo[2]<-281&&c.hi[2]>-281.4)
+      .map(c=>c.stream.merged());
+    for(const [x,z] of [[98.32,-281.15],[98.389,-281.164],[99.449,-281.166]]){
+      const y=farFloorAt(x,z,1e3),p=[x,y+1.21,z];
+      for(const mesh of tiles)clearRay(p,at(p,Y,.471),'Water crane headroom',mesh);
+      if(x===98.32)assert(tiles.some(a=>rayHit(p,at(p,Y,1.13),a,ICE)),'Empty water crane hose');
+    }
+  }
+  // Broken pole on the telegraph line, capped round its splinters.
+  {
+    const p=[-83,farGround(-83,-288.6)+1.81,-288.6];
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<p[0]&&c.hi[0]>p[0]&&c.lo[2]<p[2]&&c.hi[2]>p[2]);
+    assert(cells.some(c=>rayHit(p,at(p,Y,-.22),c.stream.merged(),END_GRAIN)),'Hollow telegraph stump');
+  }
+  // The lamp handle should lie below the eye at the pump shelf.
+  {
+    const p=[105.425,farFloorAt(105.425,-274.7,1e3)+1.32,-274.7];
+    for(const c of far.tiles.cells.values())if(c.lo[0]<p[0]&&c.hi[0]>p[0]&&c.lo[2]<p[2]&&c.hi[2]>p[2])
+      clearRay(p,at(p,Y,.2),'Lamp above the shelf',c.stream.merged());
+  }
   let samples=0;
   // The missing stretch of rim exposes the stone under the ice.
   // Look down through the break, outside the edge of the frozen pool.
@@ -499,7 +566,7 @@ function check(){
     assert(cells.some(c=>rayHit([x,y,z+side*.05],[x,y,z+side*.03],c.stream.merged())),'Gap in station cladding');
   }
   // The goods van lining stops at the sliding door. Look through
-  // both sides of the gap to just short of the dark inner partition.
+  // both sides of the gap up to the cargo behind the opening.
   {
     const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<89.4&&c.hi[0]>89&&c.lo[2]<-286.4&&c.hi[2]>-287.7);
     assert(cells.length);
