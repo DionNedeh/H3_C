@@ -110,9 +110,9 @@ function creepers(){
       box(3.58,y,1.871,.167,.041,.029,steel,IRON);
       box(3.54,y,1.871,.022,.143,.076,steel,IRON);
     }
-    lathe(at(top,Y,-.04),[[.055,0],[.064,.013],[.063,.057],[.092,.102],[.094,.126],[.057,.172]],10,mul(patina,.7));
+    lathe(at(top,Y,-.04),[[.051,0],[.064,.013],[.063,.057],[.092,.102],[.094,.126],[.057,.172]],10,mul(patina,.7));
     const axis=norm(sub(lip,foot)),end=t=>at(lip,axis,t);
-    tube(end(-.03),end(.009),.056,.063,mul(wept,.7),IRON,10);
+    tube(end(-.03),end(.009),.05,.063,mul(wept,.7),IRON,10);
     tube(end(.009),end(.014),.063,.051,bare,IRON,10);
     tube(end(.014),end(-.028),.051,.05,tar,IRON,10);
     tube(end(-.031),end(-.028),.0505,.0505,tint(0x0b0b0a),IRON,10,true);
