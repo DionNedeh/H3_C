@@ -723,6 +723,9 @@ function renderer(canvas,exact=false){
     // the following volumetric pass can be scissored away.
     useAoOnly(postParams);drawQuad();
     if(side===0||portalActive){
+      // Across the doorways, change the source of the warm mist
+      // gradually. A binary switch here tints the whole image at once.
+      postParams.roomMist=abs(eye[0])<3.28?smooth(-5.81,-5.33,eye[2])*(1-smooth(-.36,.28,eye[2])):0;
       gl.colorMask(true,true,true,false);
       if(side===1&&portalActive){
         const dc=screenCover(vp,doorQuad);

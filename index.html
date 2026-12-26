@@ -5507,7 +5507,7 @@ uniform mat4 vp,lightVP;
 uniform vec2 pixel;
 uniform ivec2 halfMax;
 uniform vec3 depthK;
-uniform float lampDim;
+uniform float lampDim,roomMist;
 uniform sampler2D halfDepth;
 uniform highp sampler2DShadow lunarShadow;
 `+noiseGLSL+air+unpackHalfZGLSL(floatDepth)+`
@@ -5542,14 +5542,15 @@ p+=stepP;uvw+=stepUVW;
 }
 float phase=pow(max(0.,dot(dir,moon)),17.);
 vec3 col=vec3(.458,.817,.97)*(shafts*(.00128+.016*phase)+.00051*density)*stepLen;
-if(indoors(eye)){
+if(roomMist>0.){
 float g=pointFog(${v3(tableLamp)},dir,min(dist,7.),.12);
-col+=vec3(1.,.44,.15)*fire*(1.-lampDim)*g*.0085;
-}else{
+col+=vec3(1.,.44,.15)*fire*(1.-lampDim)*g*.0085*roomMist;
+}
+if(roomMist<1.){
 float g=pointFog(bulb,dir,min(dist,24.),.28);
-col+=vec3(1.,.42,.13)*fire*g*.024;
+col+=vec3(1.,.42,.13)*fire*g*.024*(1.-roomMist);
 float drive=driveFog(orchardFlame,dir,dist)+driveFog(gateFlame,dir,dist);
-col+=vec3(1.,.41,.108)*fire*.008*drive;
+col+=vec3(1.,.41,.108)*fire*.008*drive*(1.-roomMist);
 }
 return col;
 }
@@ -6367,7 +6368,7 @@ if(farPlan&&params.side===1)farSide.drawGlass(useGlass,farPlan,show.planes);if(!
 if(farMirror&&(!far.waterInView||far.waterInView(vpFrustum))){const{L,rvp,mx,my}=farMirror;let{planes,part}=farMirror;const area=far.waterCover&&far.waterCover(vp);if(area){const rect=[max(part[0],area[0]-mx),max(part[1],area[1]-my),min(part[2],area[2]+mx),min(part[3],area[3]+my)];if(rect[2]>rect[0]&&rect[3]>rect[1]){part=rect;planes=[...farFrustum(product(narrow(rect),rvp)),...planes.slice(6)];}}
 const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];all.mirrorMode=3;all.mirrorLevel=L;world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:false,far:true,planes,scissor});}else if(farWater){all.mirrorMode=0;}else if(side===0){const seen=inside?screenCover(vp,glassOfMirror):puddles(vp,vpFrustum);if(seen){const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
 :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};const mx=(inside?0:.0328)+2/mirror.w,my=(inside?0:.0839)+2/mirror.h;const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];const frontPlanes=[...farFrustum(product(narrow(part),reflection.vp)),inside?[0,0,1,5.53]:[0,1,0,-.002]];world(mirror,{...all,...reflection,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:true,far:false,frontPlanes,scissor});}else all.mirrorMode=0;}else all.mirrorMode=0;const frontPlanes=side===0?vpFrustum:portalPlanes;world(main,all,{front:frontShows,far:showFar,planes:mainFarPlanes,frontPlanes});bind(halfDepth);gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null);program.bindTexture(tex2,main.color,'frame');gl.generateMipmap(tex2);let lampScreen=[0,0,0,0];if(side===0){const lw=vp[3]*lamp[0]+vp[7]*lamp[1]+vp[11]*lamp[2]+vp[15];if(lw>0){const lx=.5+.5*(vp[0]*lamp[0]+vp[4]*lamp[1]+vp[8]*lamp[2]+vp[12])/lw;const ly=.5+.5*(vp[1]*lamp[0]+vp[5]*lamp[1]+vp[9]*lamp[2]+vp[13])/lw;if(lx>-.35/aspect&&lx<1+.35/aspect&&ly>-.35&&ly<1.35)lampScreen=[lx,ly,lw,.5/(f*lw)];}}
-const postParams=Object.assign(all,{depthMap:main.depth,halfDepth:halfDepth.color,aoVol:aoVol.color,aoVolBlur:aoVolBlur.color,halfPixel:[1/halfDepth.w,1/halfDepth.h],halfMax:[halfDepth.w-1,halfDepth.h-1],lampScreen});useHalfDepth(postParams);drawQuad();bind(aoVol);useAoOnly(postParams);drawQuad();if(side===0||portalActive){gl.colorMask(true,true,true,false);if(side===1&&portalActive){const dc=screenCover(vp,doorQuad);if(dc){const padX=4/aoVol.w,padY=4/aoVol.h;const x0=floor(max(0,dc[0]-padX)*aoVol.w),y0=floor(max(0,dc[1]-padY)*aoVol.h);const x1=Math.ceil(min(1,dc[2]+padX)*aoVol.w),y1=Math.ceil(min(1,dc[3]+padY)*aoVol.h);gl.enable(gl.SCISSOR_TEST);gl.scissor(x0,y0,x1-x0,y1-y0);useVolOnly(postParams);drawQuad();gl.disable(gl.SCISSOR_TEST);}}else{useVolOnly(postParams);drawQuad();}
+const postParams=Object.assign(all,{depthMap:main.depth,halfDepth:halfDepth.color,aoVol:aoVol.color,aoVolBlur:aoVolBlur.color,halfPixel:[1/halfDepth.w,1/halfDepth.h],halfMax:[halfDepth.w-1,halfDepth.h-1],lampScreen});useHalfDepth(postParams);drawQuad();bind(aoVol);useAoOnly(postParams);drawQuad();if(side===0||portalActive){postParams.roomMist=abs(eye[0])<3.28?smooth(-5.81,-5.33,eye[2])*(1-smooth(-.36,.28,eye[2])):0;gl.colorMask(true,true,true,false);if(side===1&&portalActive){const dc=screenCover(vp,doorQuad);if(dc){const padX=4/aoVol.w,padY=4/aoVol.h;const x0=floor(max(0,dc[0]-padX)*aoVol.w),y0=floor(max(0,dc[1]-padY)*aoVol.h);const x1=Math.ceil(min(1,dc[2]+padX)*aoVol.w),y1=Math.ceil(min(1,dc[3]+padY)*aoVol.h);gl.enable(gl.SCISSOR_TEST);gl.scissor(x0,y0,x1-x0,y1-y0);useVolOnly(postParams);drawQuad();gl.disable(gl.SCISSOR_TEST);}}else{useVolOnly(postParams);drawQuad();}
 gl.colorMask(true,true,true,true);}
 bind(aoVolBlur);useAoVolBlur(postParams);drawQuad();bind(next);let settle=sample===0?0:frozen?-sample/(sample+1):min(.795,sample/(sample+1));postParams.frame=main.color;postParams.history=prev.color;postParams.previous=previous||vp;postParams.settle=settle;useFinish(postParams);drawQuad();[prev,next]=[next,prev];previous=vp;sample++;if(!present)return;bind(null);useDisplay({resolved:prev.color,scar:scene.scar});drawQuad();if(side===0){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.bindVertexArray(particleVAO);useRain(postParams);drawParticles(rainCount(vp,eye,postParams.rainClock));if(hypot(eye[0],eye[2]+2.94)<8){useDust(postParams);drawParticles(650)}
 gl.bindVertexArray(null);gl.disable(gl.BLEND);}}

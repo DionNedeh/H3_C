@@ -1734,7 +1734,7 @@ uniform mat4 vp,lightVP;
 uniform vec2 pixel;
 uniform ivec2 halfMax;
 uniform vec3 depthK;
-uniform float lampDim;
+uniform float lampDim,roomMist;
 uniform sampler2D halfDepth;
 uniform highp sampler2DShadow lunarShadow;
 `+noiseGLSL+air+unpackHalfZGLSL(floatDepth)+`
@@ -1772,15 +1772,17 @@ vec3 airLight(vec3 dir,float dist,float seed){
   }
   float phase=pow(max(0.,dot(dir,moon)),17.);
   vec3 col=vec3(.458,.817,.97)*(shafts*(.00128+.016*phase)+.00051*density)*stepLen;
-  // Subtle depth-occluded warm mist scatter round the porch lantern (outdoors) or table lamp (indoors).
-  if(indoors(eye)){
+  // Blend the sources only on the two sills, keeping the depth
+  // stop on each ray as the room comes into view.
+  if(roomMist>0.){
     float g=pointFog(${v3(tableLamp)},dir,min(dist,7.),.12);
-    col+=vec3(1.,.44,.15)*fire*(1.-lampDim)*g*.0085;
-  }else{
+    col+=vec3(1.,.44,.15)*fire*(1.-lampDim)*g*.0085*roomMist;
+  }
+  if(roomMist<1.){
     float g=pointFog(bulb,dir,min(dist,24.),.28);
-    col+=vec3(1.,.42,.13)*fire*g*.024;
+    col+=vec3(1.,.42,.13)*fire*g*.024*(1.-roomMist);
     float drive=driveFog(orchardFlame,dir,dist)+driveFog(gateFlame,dir,dist);
-    col+=vec3(1.,.41,.108)*fire*.008*drive;
+    col+=vec3(1.,.41,.108)*fire*.008*drive*(1.-roomMist);
   }
   return col;
 }
