@@ -304,11 +304,14 @@ class Stream {
   }
   // chunk leaves the triangles in the order they were built and cuts that order into runs,
   // starting a new run whenever the next triangle would stretch the run's box past limit
-  // metres on any axis. Also cut after 256 triangles, so a sliver of
-  // one box can't bring in thousands of faces in a furnished room.
+  // metres on any axis. The separate triangle cap keeps a sliver of
+  // one box from bringing in thousands of faces in a furnished room.
+  // With a margin, give a broad triangle enough space for the second
+  // half of its board or bough. Fix the allowance at the start of the
+  // run so it cannot grow with every triangle.
   // reach(data, i, r) puts in r how far the vertex shader may move the vertex at float i,
   // along x, y and z: the wind in the plants, the draught in the curtains.
-  chunk(limit,reach){
+  chunk(limit,reach,margin=0,cap=256){
     // Tile pages end on triangle boundaries, so their boxes can be
     // built before gathering any of the pages into a staging buffer.
     this.finishPage();
@@ -316,7 +319,7 @@ class Stream {
     const cells=[];
     let run=null;
     const lo=[0,0,0],hi=[0,0,0],r=[0,0,0];
-    let first=0;
+    let first=0,dx=limit,dy=limit,dz=limit;
     for(const src of this.parts)for(let b=0;b<src.length;b+=36,first+=3){
       // Seed the bounds with the first corner instead of clearing both
       // arrays and comparing that corner with six infinities per triangle.
@@ -331,11 +334,18 @@ class Stream {
           if(q-d<lo[a])lo[a]=q-d;if(q+d>hi[a])hi[a]=q+d;
         }
       }
-      if(run&&run.count<256*3&&max(hi[0],run.hi[0])-min(lo[0],run.lo[0])<=limit&&max(hi[1],run.hi[1])-min(lo[1],run.lo[1])<=limit
-        &&max(hi[2],run.hi[2])-min(lo[2],run.lo[2])<=limit){
+      if(run&&run.count<cap*3&&max(hi[0],run.hi[0])-min(lo[0],run.lo[0])<=dx&&max(hi[1],run.hi[1])-min(lo[1],run.lo[1])<=dy
+        &&max(hi[2],run.hi[2])-min(lo[2],run.lo[2])<=dz){
         for(let a=0;a<3;a++){run.lo[a]=min(run.lo[a],lo[a]);run.hi[a]=max(run.hi[a],hi[a])}
         run.count+=3;
-      }else cells.push(run={first,count:3,lo:lo.slice(),hi:hi.slice()});
+      }else{
+        cells.push(run={first,count:3,lo:lo.slice(),hi:hi.slice()});
+        if(margin){
+          dx=max(limit,hi[0]-lo[0]+margin);
+          dy=max(limit,hi[1]-lo[1]+margin);
+          dz=max(limit,hi[2]-lo[2]+margin);
+        }
+      }
     }
     this.cells=cells;
     this.group();

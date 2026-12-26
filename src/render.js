@@ -370,9 +370,12 @@ function renderer(canvas,exact=false){
   // Cut the still streams into visible runs, using the ground's existing 4 m squares.
   terrain.partition(4);
   // Tighter bounds for the furnished rooms and trail undergrowth.
-  solid.chunk(4,swayReach);
-  plants.chunk(4,swayReach);
-  woods.chunk(6,swayReach);
+  solid.chunk(2,swayReach,.08,128);
+  plants.chunk(2.5,swayReach,.08,128);
+  woods.chunk(5,swayReach,.08,128);
+  // In multi-draw, bridge gaps of up to five full spans. Keep
+  // the longer joins when each range takes a separate WebGL call.
+  const frontGap=max(drawSome.maxGap,5*128*3);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   // The front's moving parts; the far side keeps its own.
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
@@ -557,10 +560,10 @@ function renderer(canvas,exact=false){
       const clipFront=!!(params.portalOpen||params.farBare>.5);
       const mirrorSplit=show.front&&r>0&&!clipFront;
       const mAxis=r===1?1:2,mMin=r===1?.002:-5.53;
-      const runs=(stream,eye)=>show.front&&stream?
-        stream.visiblePass(show.frontPlanes,mirrorSplit?mAxis:-1,mMin,eye,drawSome.maxGap):[[],[],[]];
+      const runs=(stream,eye,gap=frontGap)=>show.front&&stream?
+        stream.visiblePass(show.frontPlanes,mirrorSplit?mAxis:-1,mMin,eye,gap):[[],[],[]];
       const [solidColour,solidPreSafe,solidPreCross]=runs(solid,params.eye);
-      const [terrColour,terrSafe,terrCross]=runs(r===1?null:terrain);
+      const [terrColour,terrSafe,terrCross]=runs(r===1?null:terrain,null,drawSome.maxGap);
       const [plantsColour,plantsSafe,plantsCross]=runs(plants);
       const [woodsColour,woodsSafe,woodsCross]=runs(woods);
       const farPlan=show.far&&farSide.plan(params,show.planes);

@@ -297,6 +297,25 @@ function check(){
     assert(a.visible(planes,product(translation([0,0,-5]),rotation(1,PI))));
   }
 
+  // A broad face can share a span with its other half. The allowance
+  // comes from the first triangle, so a sequence of slightly wider
+  // faces cannot gradually turn into a single very wide span.
+  {
+    const s=new Stream();
+    for(const w of [4,4.05,4.10]){
+      const h=w>4.08?-.1:.1;
+      for(const p of [[0,h,-3],[w,h,-3],[w,1,-3]])s.vertex(p,Z,0,0,paint,ROCK);
+    }
+    s.chunk(2,swayReach,.08);
+    assert.deepEqual([...s.cellSpan],[0,6,6,3]);
+    const view=[[1,0,0,-4.07]];
+    assert.deepEqual(s.visiblePass(view,1,0,null,0),[[6,3],[],[6,3]]);
+    const dense=new Stream(),one=s.merged().subarray(0,36);
+    for(let i=0;i<129;i++)dense.triangle(one);
+    dense.chunk(2,swayReach,.08,128);
+    assert.deepEqual([...dense.cellSpan],[0,384,384,3]);
+  }
+
   // Keep a run across the first page boundary, then start another on
   // the next triangle. A shorter second mesh reuses the upload storage.
   for(const count of [520,174]){
