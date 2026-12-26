@@ -969,9 +969,15 @@ function villageRoom(W,p,kb,depth,ext,ga,gy,g){
   for(const e of [-1,1])flat(c+e*.17-.017,foot,c+e*.17+.017,h,k);
   for(let i=0;i<3;i++)flat(c-.16,h-.07-i*.11,c+.16,h-.02-i*.11,k);
 }
+// Share the openings between the joinery, leaded glass and frost.
+function villageGlazing({w,y0,y1}){
+  const fw=.06,h=y1-y0,cols=w>1.35?3:2,rows=h>1.05?3:2;
+  return {fw,cols,rows,iw:w-2*fw,ih:h-2*fw};
+}
 function villageWindow(o,W,p,lod){
   const T=o.T,{a,y0,y1,w}=p,h=y1-y0,inset=o.style==='board'||o.style==='frame'?.07:.13;
-  const kf=T/2-inset,fc=o.frameColour,fd=.07,fw=.06,glow=p.glow;
+  const kf=T/2-inset,fc=o.frameColour,fd=.07,glow=p.glow;
+  const {fw,cols,rows,iw,ih}=villageGlazing(p);
   if(lod){
     // No brighter than the near level: one candle behind drawn curtains in a shut house, and
     // less from the dim rooms of an open one.
@@ -985,7 +991,6 @@ function villageWindow(o,W,p,lod){
   villageBlock(W,a,y0+fw/2,kf-fd/2,w,fw,fd,fc);
   villageBlock(W,a-w/2+fw/2,(y0+y1)/2,kf-fd/2,fw,h-2*fw,fd,fc);
   villageBlock(W,a+w/2-fw/2,(y0+y1)/2,kf-fd/2,fw,h-2*fw,fd,fc);
-  const cols=w>1.35?3:2,rows=h>1.05?3:2,iw=w-2*fw,ih=h-2*fw;
   for(let i=1;i<cols;i++)villageBlock(W,a-iw/2+iw*i/cols,(y0+y1)/2,kf-fd/2,.026,ih,.04,fc);
   for(let j=1;j<rows;j++)villageBlock(W,a,y0+fw+ih*j/rows,kf-fd/2,iw,.026,.04,fc);
   // The sill outside, and a lintel over stone openings.
@@ -1055,7 +1060,12 @@ function villageWindow(o,W,p,lod){
 function villageWindowGlass(o,W,p){
   const T=o.T,inset=o.style==='board'||o.style==='frame'?.07:.13,k=T/2-inset-.035,{a,y0,y1,w}=p;
   const c=o.open?tint(0xf0a060,.05):mul(p.glow,.16);
-  face(villageAt(W,a-w/2+.03,y0+.03,k),villageAt(W,a+w/2-.03,y0+.03,k),villageAt(W,a+w/2-.03,y1-.03,k),villageAt(W,a-w/2+.03,y1-.03,k),W.n,c,GLASS,w,y1-y0);
+  // Put every glazing bar on an integer UV line. The pane extends
+  // halfway under each edge of the frame.
+  const {fw,cols,rows,iw,ih}=villageGlazing(p),u=cols/iw,v=rows/ih;
+  const x=(w-fw)/2,b=y0+fw/2,t=y1-fw/2;
+  face(villageAt(W,a-x,b,k),villageAt(W,a+x,b,k),villageAt(W,a+x,t,k),villageAt(W,a-x,t,k),
+    W.n,c,WINDOW,2*x*u,(t-b)*v,-fw/2*u,-fw/2*v);
 }
 // A boarded door. It is hung on its left jamb as seen from outside and swings in by angle.
 function villageDoor(o,W,p,lod,angle=0){
@@ -1350,16 +1360,16 @@ function villageLimeCorners(o,e,far=false){
   for(const s of [-1,1])villageCornerStones(e*o.w/2,s*o.d/2,e,s,s>0?.735:.37,o.E-.02,mul(o.wallColour,.9576),{long:.4,short:.25,p:far?.045:.022,flat:far});
 }
 function villageTransom(o,w,p){
-  const {a,y0,y1,w:span}=p,k=o.T/2,oak=tint(0x4a322b);
+  const {a,y1}=p,k=o.T/2,oak=tint(0x4a322b);
   // Leaded transoms. A single deep-coloured lozenge sits in each
   // top light, clear of the glass and behind the outer sash lip.
-  const n=span>1.35?3:2,dx=(span-.12)/n,dy=(y1-y0-.12)/(y1-y0>1.05?3:2);
+  const {cols:n,rows,iw,ih,fw}=villageGlazing(p),dx=iw/n,dy=ih/rows;
   const d=k-(o.style==='board'||o.style==='frame'?.07:.13)-.018;
   const glass=villageQuarries[o.name],step=dot(cross(w.u,Y),w.n)>0?3:1;
   for(let j=0;j<n;j++){
     skip(8);
     if(!glass)continue;
-    const x=a+dx*(j-(n-1)/2),y=y1-.06-dy/2,rx=dx*.33,ry=dy*.36;
+    const x=a+dx*(j-(n-1)/2),y=y1-fw-dy/2,rx=dx*.33,ry=dy*.36;
     const tips=[[x-rx,y],[x,y+ry],[x+rx,y],[x,y-ry]],ends=[[x-dx/2+.012,y],[x,y+dy/2-.012],[x+dx/2-.012,y],[x,y-dy/2+.012]];
     // Lead round the quarry and out from its points to the bars. The glass itself is lit
     // from behind, so it is deepest where it meets the lead.

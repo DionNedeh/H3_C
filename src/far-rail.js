@@ -1703,7 +1703,7 @@ const farRail=(()=>{
         for(const y of [ya+.025,yb-.025])box(xm,y,z+dz,w-.11,.05,.05,sash,PAINT);
         box(xm,(ya+yb)/2,z+dz,.025,yb-ya-.1,.035,sash,PAINT);
         box(xm,(ya+yb)/2,z+dz,w-.11,.025,.031,sash,PAINT);
-        farGlass(()=>face([x0+.05,ya+.04,z+dz],[x1-.05,ya+.04,z+dz],[x1-.05,yb-.04,z+dz],[x0+.05,yb-.04,z+dz],[0,0,side],glow,GLASS));
+        farGlass(()=>face([x0+.05,ya+.04,z+dz],[x1-.05,ya+.04,z+dz],[x1-.05,yb-.04,z+dz],[x0+.05,yb-.04,z+dz],[0,0,side],glow,WINDOW,2,2));
       }
     }
     // Doors: the waiting room's front and back doors stand open, the lamp room's too.

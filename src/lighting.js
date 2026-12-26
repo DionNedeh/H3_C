@@ -1494,7 +1494,29 @@ void main(){
     vec2 pane=vec2(P.x+P.z,P.y);
     float frost=fb1(pane*vec2(25.,8.)+grime);
     float fern=smoothstep(.59,.83,grime*.61+frost*.39);
-    vec3 c=farMist(C*(.69+1.16*grime)/max(alpha,.05)+vec3(.15,.2,.26)*fern,P,-v,dist);
+    vec3 glow=C;
+    if(mat==6){
+      // Resolve the interior as we approach a brightly lit window.
+      // Looking out from within, less lamplight reaches the glass.
+      float shine=max(0.,C.r-.11)*(1.-smoothstep(1.5,9.,dist));
+      glow/=1.+shine*mix(19.,6.,smoothstep(-.08,.14,dot(n,v)));
+      // Rime grows inwards from the glazing bars. Bend and shear
+      // the fine branches of the fir mask into fans of ice.
+      vec2 pos=fract(uv),edge=min(pos,1.-pos);
+      float grit=fb1(pane*vec2(95.,61.)+grime);
+      float cold=.39*grime+.29*frost+.32*grit;
+      float root=min(edge.x,edge.y);
+      float rim=1.-smoothstep(.012,.094,root-.32*(cold-.51));
+      vec2 spray=vec2(fract(uv.x*1.28+P.y*.86+.10+.15*grime+.024*grit),
+                       pos.y*(1.69+.94*frost)+.032);
+      vec2 scale=vec2(1.28,2.16);
+      float frond=textureGrad(leaves,vec3(spray,0.),dFdx(uv)*scale,dFdy(uv)*scale).a;
+      frond*=smoothstep(.0,.17,min(spray.x,1.-spray.x))*(1.-smoothstep(.61,1.,spray.y));
+      float rime=min(1.,.36*rim+1.5*frond)*smoothstep(.24,.64,cold)*(1.-smoothstep(5.,18.,dist));
+      fern+=rime;
+      alpha=mix(alpha,.97,rime*.74);
+    }
+    vec3 c=farMist(glow*(.69+1.16*grime)/max(alpha,.05)+vec3(.15,.2,.26)*fern,P,-v,dist);
     color=vec4(c*alpha+farMistColor(r)*fresnel*.5,alpha);return;
   }
   if(reflected==2&&P.z<-5.53)discard;
