@@ -208,7 +208,7 @@ function windHarp(ground,base,light){
       const t=i/19,a=t*TAU*1.14,r=.331-.286*t;
       curl.push([s*(1.291-r*cos(a)),y-.149+r*sin(a),0]);
     }
-    wire(curl,.031,copper,BRASS,6);
+    farMoulding(curl,.031,copper,BRASS,6);
     lump(curl.at(-1),[.057,.069,.055],gold,BRASS,7,4,0);
   }
   for(let i=1;i<24;i++){
@@ -406,7 +406,10 @@ function burialPlot({frame,name,sources},ground){
         const tip=p(a-s*.042,b+.062),stem=p(a,b),ridge=p(a-s*.028,b+.026,.238);
         for(const k of [-1,1]){
           const mid=p(a-s*.019+k*.019,b+.031+k*.011);
-          face(stem,mid,tip,ridge,Z,gold,BRASS);
+          // Split each half of the leaf from its own edge to the
+          // raised vein, keeping the two slopes off the stone.
+          const n=norm(cross(sub(stem,ridge),sub(mid,ridge)));
+          face(ridge,stem,mid,tip,n[2]<0?mul(n,-1):n,gold,BRASS);
         }
       }
     }else if(!j){
@@ -444,8 +447,8 @@ function burialPlot({frame,name,sources},ground){
       // an open hollow in the bank.
       const mid=lerp(q(a),q(b),.5);
       mid[1]=min(mid[1]+.029,ground(mid[0],mid[2])+.026);
-      beam(q(a),mid,.146,.099,mul(stone,.71),ROCK);
-      aside(farSeed('plot/edging'+a),()=>beam(mid,q(b),.146,.099,mul(stone,.71),ROCK));
+      plumbBeam(q(a),mid,.146,.099,mul(stone,.71),ROCK);
+      aside(farSeed('plot/edging'+a),()=>plumbBeam(mid,q(b),.146,.099,mul(stone,.71),ROCK));
     };
     const width=w*.86;
     for(const s of [-1,1])curb([s*width,.246],[s*width,1.263]);

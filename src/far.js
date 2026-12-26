@@ -25,7 +25,7 @@ const farSites={
 // rectangle [x0, x1, z0, z1] that holds that water, if known: the mirror then draws only
 // what can show in it.
 const far={
-  region:0,door:0,waterLevel:null,waterBox:null,onFrame:[],onSound:[],
+  region:0,door:0,waterLevel:null,waterBox:null,waterInView:null,waterCover:null,onFrame:[],onSound:[],
   areas:[],kits:[],lights:[],floors:[],colliders:[],rooms:[],fires:[],
   height:null,cover:null,built:false
 };
@@ -326,23 +326,33 @@ const field={
 // ---- Geometry gathered by place: triangles fall into square cells by their middle, so
 // each cell can be culled whole.
 class FarTiles {
-  constructor(size){this.size=size;this.cells=new Map();this.held=new Float64Array(36);this.corner=0}
+  constructor(size){
+    this.size=size;this.cells=new Map();this.lastKey=NaN;this.lastCell=null;
+    // Match the stream's format for a direct copy. Keep the original
+    // positions alongside for cell boundaries and exact culling boxes.
+    this.xyz=new Float64Array(9);this.held=new Float32Array(36);this.corner=0;
+  }
   // Two million corners pass through here at load, so they wait for their triangle in
   // plain numbers: an array for each would keep the garbage collector busy for a second.
   vertex(p,n,u,v,c,m){
-    const h=this.held,o=this.corner*12;
-    h[o]=p[0];h[o+1]=p[1];h[o+2]=p[2];h[o+3]=n[0];h[o+4]=n[1];h[o+5]=n[2];
+    const h=this.held,o=this.corner*12,x=this.xyz,t=this.corner*3;
+    h[o]=x[t]=p[0];h[o+1]=x[t+1]=p[1];h[o+2]=x[t+2]=p[2];
+    h[o+3]=n[0];h[o+4]=n[1];h[o+5]=n[2];
     h[o+6]=u;h[o+7]=v;h[o+8]=c[0];h[o+9]=c[1];h[o+10]=c[2];h[o+11]=m;
     if(++this.corner<3)return;
     this.corner=0;
     // A cell's key in one number; the valley spans far fewer than 2048 cells a side.
-    const i=floor((h[0]+h[12]+h[24])/3/this.size),j=floor((h[2]+h[14]+h[26])/3/this.size),key=(i+1024)*2048+j+1024;
-    let cell=this.cells.get(key);
-    if(!cell)this.cells.set(key,cell={stream:new Stream(),lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
-    cell.stream.triangle(h);
-    const {lo,hi}=cell;
-    for(let k=0;k<36;k+=12)for(let a=0;a<3;a++){
-      const q=h[k+a];
+    const i=floor((x[0]+x[3]+x[6])/3/this.size),j=floor((x[2]+x[5]+x[8])/3/this.size),key=(i+1024)*2048+j+1024;
+    // Neighbouring triangles usually stay in the same cell.
+    if(key!==this.lastKey){
+      let cell=this.cells.get(key);
+      if(!cell)this.cells.set(key,cell={stream:new Stream(),lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
+      this.lastKey=key;this.lastCell=cell;
+    }
+    const {stream,lo,hi}=this.lastCell;
+    stream.triangle(h);
+    for(let k=0;k<9;k+=3)for(let a=0;a<3;a++){
+      const q=x[k+a];
       if(q<lo[a])lo[a]=q;
       if(q>hi[a])hi[a]=q;
     }
@@ -603,17 +613,53 @@ function appendInstances(r,first,count){
   if(last>=0&&r[last]+r[last+1]===first)r[last+1]+=count;
   else r.push(first,count);
 }
+// Boxes around clusters of vertices, shared by all copies of this mesh.
+// They stay in local space and do not affect which level of detail a
+// cell uses. A triangle can span boxes, so reject only when every box
+// lies beyond one and the same plane.
+function farLodHull(stream){
+  const {lo,hi}=stream;
+  const x0=(lo[0]*2+hi[0])/3,x1=(lo[0]+hi[0]*2)/3;
+  const y0=(lo[1]*2+hi[1])/3,y1=(lo[1]+hi[1]*2)/3;
+  const z0=(lo[2]*2+hi[2])/3,z1=(lo[2]+hi[2]*2)/3;
+  const cells=[];
+  stream.finishPage();
+  for(const p of stream.parts)for(let v=0;v<p.length;v+=12){
+    const x=p[v],y=p[v+1],z=p[v+2];
+    const k=(x<x0?0:x<x1?1:2)+(y<y0?0:y<y1?3:6)+(z<z0?0:z<z1?9:18);
+    const b=cells[k]??=[x,y,z,x,y,z];
+    b[0]=min(b[0],x);b[1]=min(b[1],y);b[2]=min(b[2],z);
+    b[3]=max(b[3],x);b[4]=max(b[4],y);b[5]=max(b[5],z);
+  }
+  return new Float32Array(cells.flat());
+}
+// Pull a grazing plane back through the instance rows once, including
+// the same three millimetres of clearance as includePlacement.
+function farHullOutside(mask,B,R,o){
+  // Refine only against the six view planes. Water ripples can sample
+  // just outside the projected shore, so keep the old box tests for
+  // the extra water and doorway planes.
+  mask&=63;
+  const P=cull.p;
+  while(mask){
+    const bit=mask&-mask,j=4*(31-Math.clz32(bit));
+    const a=P[j],b=P[j+1],c=P[j+2];
+    const x=a*R[o]+b*R[o+4]+c*R[o+8],y=a*R[o+1]+b*R[o+5]+c*R[o+9],z=a*R[o+2]+b*R[o+6]+c*R[o+10];
+    const d=a*R[o+3]+b*R[o+7]+c*R[o+11]+P[j+3]+.003*(abs(a)+abs(b)+abs(c));
+    const X=x>0?3:0,Y=y>0?4:1,Z=z>0?5:2;
+    let i=0;
+    while(i<B.length&&x*B[i+X]+y*B[i+Y]+z*B[i+Z]+d<0)i+=6;
+    if(i===B.length)return true;
+    mask-=bit;
+  }
+  return false;
+}
 // Only descend to individual copies at a cell's visible edge. The parent
 // keeps its original LOD, mirror classification and submission order.
-// Culls by the planes last given to cullBy, each copy's box six numbers in boxes.
-function visibleInstances(r,first,count,boxes){
-  const P=cull.p,X=cull.x,Y=cull.y,Z=cull.z,planes=cull.n;
+function visibleInstances(r,first,count,boxes,mask=cullPlaneMask(),hull=null,data=null){
   for(let i=first;i<first+count;i++){
-    const o=i*6;
-    let outside=false;
-    for(let k=0,j=0;k<planes&&!outside;k++,j+=4)
-      outside=P[j]*boxes[o+X[k]]+P[j+1]*boxes[o+Y[k]]+P[j+2]*boxes[o+Z[k]]+P[j+3]<0;
-    if(!outside)appendInstances(r,i,1);
+    const cut=cullCutMask(boxes,i*6,mask);
+    if(cut>=0&&(!cut||!hull||!farHullOutside(cut,hull,data,i*12)))appendInstances(r,i,1);
   }
 }
 // The level of detail of the box at o in B seen from p, an index into lods or -1 for none:
@@ -655,41 +701,48 @@ function farInstanceBatch(gl,size=1<<22){
   const buffer=gl.createBuffer(),gathered=[];
   gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
   gl.bufferData(gl.ARRAY_BUFFER,size,gl.STREAM_DRAW);
-  let rows=new Float32Array(1<<14),at=0,bytes=0,generation=0;
+  let rows=new Float32Array(1<<14),at=0,bytes=0,fresh=0,generation=0;
   function queue(kit,l,r,cross=false,shadow=false,mirrorY=null){
     let total=0;
     for(let i=1;i<r.length;i+=2)total+=r[i];
     // The main view, both reflection groups and the shadow pass can
-    // each keep one selection per level without evicting one another.
+    // remember four selections independently. A jittered projection
+    // often alternates between the same rows at a frustum edge.
     const slots=kit.lods[l].selections??=[];
     const slot=shadow?3:mirrorY===null?0:cross?2:1;
-    const last=slots[slot]??={generation:-1,first:0,runs:[]};
-    const d=[kit,l,buffer,0,total,cross];
+    const recent=slots[slot]??=[];
+    let first=-1,last;
+    for(let j=0;j<recent.length;j++){
+      last=recent[j];
+      if(last.generation!==generation||last.runs.length!==r.length)continue;
+      let i=0;
+      while(i<r.length&&last.runs[i]===r[i])i++;
+      if(i===r.length){first=last.first;break}
+    }
+    if(first<0){
+      last=recent.length<4?{generation:-1,first:0,runs:[]}:recent.pop();
+      recent.unshift(last);fresh+=total*48;
+    }
+    const d=[kit,l,buffer,first,total,cross];
     gathered.push(d,r,last);bytes+=total*48;
     return d;
   }
   function upload(){
-    if(!gathered.length)return;
-    // Reserve the worst case before reusing any offset. Orphaning the
-    // store invalidates every selection, including those of other views.
-    if(at+bytes>size){
-      size=max(size,bytes*2);at=0;generation++;
+    if(!fresh){gathered.length=0;bytes=0;return}
+    // Reused rows need no free space. If new selections force a wrap,
+    // all queued rows must be reissued together in the new store.
+    if(at+fresh>size){
+      size=max(size,bytes*2);at=0;generation++;fresh=bytes;
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
       gl.bufferData(gl.ARRAY_BUFFER,size,gl.STREAM_DRAW);
     }
     // Stage all disjoint runs in order and upload once per pass. Most runs are a copy or
     // two at a cell's edge: those are moved number by number, without a view made for each.
-    if(rows.byteLength<bytes)rows=new Float32Array(max(bytes/4,rows.length*2));
+    if(rows.byteLength<fresh)rows=new Float32Array(max(fresh/4,rows.length*2));
     let offset=0;
     for(let g=0;g<gathered.length;g+=3){
       const d=gathered[g],r=gathered[g+1],last=gathered[g+2],data=d[0].data;
-      // The transforms are immutable. Identical ordered [first,count]
-      // pairs still name exactly the same rows until the buffer wraps.
-      if(last.generation===generation&&last.runs.length===r.length){
-        let i=0;
-        while(i<r.length&&last.runs[i]===r[i])i++;
-        if(i===r.length){d[3]=last.first;continue}
-      }
+      if(last.generation===generation&&d[3]>=0)continue;
       d[3]=last.first=at/48+offset/12;
       last.generation=generation;
       last.runs.length=r.length;
@@ -706,7 +759,7 @@ function farInstanceBatch(gl,size=1<<22){
       gl.bufferSubData(gl.ARRAY_BUFFER,at,rows,0,offset);
       at+=offset*4;
     }
-    gathered.length=0;bytes=0;
+    gathered.length=0;bytes=fresh=0;
   }
   return {queue,upload};
 }
@@ -854,7 +907,10 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     if(!planes)return c.full;
     if(farOutside(planes,c.lo,c.hi))return null;
     if(!c.stream.groupSpan||farInside(planes,c.lo,c.hi))return c.full;
-    const ranges=c.stream.visiblePass(planes)[0];
+    // These tiles already have separate draws. Only shorten the
+    // joins for a plain view, leaving the water and door cuts alone.
+    const gap=planes.length>6?4096:min(4096,drawSome.maxGap);
+    const ranges=c.stream.visiblePass(planes,-1,-Infinity,null,gap)[0];
     return ranges.length?ranges:null;
   }
   // Kits: each level of detail shares the kit's instance buffer. The copies are sorted by
@@ -918,6 +974,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     kit.instances=gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
     for(const lod of kit.lods){
+      lod.hull=farLodHull(lod.stream);
       lod.stream.upload(gl);
       gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);
       for(let i=0;i<3;i++){
@@ -950,18 +1007,18 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     let kit,lods,B,runsSafe,runsCross;
     const ex=eye[0],ey=eye[1],ez=eye[2];
     if(planes)cullBy(planes);
+    const active=planes?cullPlaneMask():0;
     // One walk and one tally serve every kit, working on whichever is current. The walk
     // works out farLod's two distances in place: it is the far side's busiest loop.
-    const visit=(n,checkPlanes)=>{
+    const visit=(n,mask)=>{
       const o=n.at;
-      if(checkPlanes&&cullOutside(B,o))return;
+      if(mask){mask=cullCutMask(B,o,mask);if(mask<0)return}
       let dx=max(B[o]-ex,0,ex-B[o+3]),dy=max(B[o+1]-ey,0,ey-B[o+4]),dz=max(B[o+2]-ez,0,ez-B[o+5]);
       let d=sqrt(dx*dx+dy*dy+dz*dz),l=0;
       while(l<lods.length&&!(d<=lods[l].until))l++;
       if(l===lods.length)return; // Even the nearest point of this subtree is out of range.
       const allSafe=mirrorY===null||B[o+1]>=mirrorY;
-      const partial=checkPlanes&&n.count>1&&!cullInside(B,o);
-      let descend=n.kids&&(partial||!allSafe);
+      let descend=n.kids&&(mask||!allSafe);
       if(n.kids&&!descend){
         // One level of detail for the whole of it only if its farthest corner agrees.
         dx=max(abs(ex-B[o]),abs(ex-B[o+3]));dy=max(abs(ey-B[o+1]),abs(ey-B[o+4]));dz=max(abs(ez-B[o+2]),abs(ez-B[o+5]));
@@ -971,12 +1028,15 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       if(descend){
         const kids=n.kids;
         // A split for distance or mirror height alone needs no more plane tests.
-        for(let c=0;c<kids.length;c++)visit(kids[c],partial);
+        for(let c=0;c<kids.length;c++)visit(kids[c],mask);
         return;
       }
       const r=(allSafe?runsSafe:runsCross)[l];
-      if(partial&&kit.boxes)visibleInstances(r,n.first,n.count,kit.boxes);
-      else appendInstances(r,n.first,n.count);
+      if(mask){
+        if(n.count>1){visibleInstances(r,n.first,n.count,kit.boxes,mask,lods[l].hull,kit.data);return}
+        if(farHullOutside(mask,lods[l].hull,kit.data,n.first*12))return;
+      }
+      appendInstances(r,n.first,n.count);
     };
     const emit=(runs,cross)=>{
       for(let l=0;l<runs.length;l++){
@@ -993,15 +1053,17 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       lods=kit.lods;B=kit.nodeBox;
       // Fast path for single-cell kits (many unique buildings/props): one box test, no runs.
       if(!root.kids&&!kit.boxes){
-        if(planes&&cullOutside(B,root.at))continue;
+        const mask=cullCutMask(B,root.at,active);
+        if(mask<0)continue;
         const l=farLod(lods,eye,B,root.at,false);
         if(l<0||!lods[l].stream.count)continue;
+        if(mask&&farHullOutside(mask,lods[l].hull,kit.data,root.first*12))continue;
         draws.push([kit,l,kit.instances,root.first,root.count,mirrorY!==null&&B[root.at+1]<mirrorY]);
         continue;
       }
       runsSafe=kit.runs[0];runsCross=mirrorY!==null?kit.runs[1]:null;
       for(let l=0;l<lods.length;l++){runsSafe[l].length=0;if(runsCross)runsCross[l].length=0}
-      visit(root,!!planes);
+      visit(root,active);
       emit(runsSafe,false);
       if(runsCross)emit(runsCross,true);
     }
@@ -1069,7 +1131,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       // keep lights reaching the camera ahead of more distant ones.
       const d=sqrt(dx*dx+dy*dy+dz*dz);
       const facing=clamp((dx*forward[0]+dy*forward[1]+dz*forward[2])/max(.001,d));
-      const energy=min(4,sqrt(max(...l.color)*l.gain));
+      const energy=min(4,sqrt(max(l.color[0],l.color[1],l.color[2])*l.gain));
       const weight=(1+.18*energy+.03*r)*(1+.52*facing);
       lightPick.offer(d<r?d-r:(d-r+2)/weight,i);
     }

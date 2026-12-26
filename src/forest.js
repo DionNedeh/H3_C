@@ -140,25 +140,41 @@ function barkColumn(points,radii,sides,col){
     }
   }
 }
-// A round limb along a bent line, with shared rings at every bend and the end drawn out to
-// a point. Roots, fallen branches and lianas are all made with it. radii go with points.
-function sweep(points,radii,K,col,mat=BARK){
-  const spin=rnd(0,TAU),t0=rnd(0,9),girth=TAU*max(...radii);
-  let last,s=rnd(0,9);
-  points.forEach((p,j)=>{
-    const from=points[max(0,j-1)],to=points[min(points.length-1,j+1)],d=norm(sub(to,from));
-    const x=norm(cross(d,abs(d[1])<.92?Y:Z)),y=cross(x,d),r=radii[j];
-    if(j)s+=hypot(...sub(p,points[j-1]));
-    const ring=Array.from({length:K+1},(_,i)=>{
-      const a=spin+i%K*TAU/K,n=add(mul(x,cos(a)),mul(y,sin(a)));
-      return [at(p,n,r),n,s,t0+girth*i/K];
-    });
-    if(last)for(let i=0;i<K;i++){
-      const [a,b,c,e]=[last[i],ring[i],ring[i+1],last[i+1]];
-      for(const [p,n,u,v] of radii[j]?[a,c,b,a,e,c]:[a,e,b])V(p,n,u,v,col,mat);
+// A single skin of bark. Carry the same edge around each bend so that
+// neither the grain nor the silhouette breaks when a limb turns upright.
+function sweep(points,radii,K,col,grain=null){
+  const spin=grain?0:rnd(0,TAU),t=grain?grain[1]:rnd(0,9),girth=TAU*max(...radii);
+  // Two reusable rings of alternating position, normal. The seam
+  // repeats the first pair at the far edge of the bark texture.
+  let ring=[],last=[],x,s=grain?grain[0]:rnd(0,9);
+  for(let j=0;j<points.length;j++){
+    const p=points[j],a=max(0,j-1),b=min(points.length-1,j+1),axis=sub(points[b],points[a]);
+    const length=hypot(...axis)||1,d=mul(axis,1/length),slope=(radii[a]-radii[b])/length;
+    const tangent=x?dot(x,d):1;
+    x=abs(tangent)<.99?norm(at(x,d,-tangent)):norm(cross(d,abs(d[1])<.92?Y:Z));
+    const y=cross(x,d),r=radii[j];
+    for(let i=0;i<K;i++){
+      const angle=spin+i*TAU/K,n=at(mul(x,cos(angle)),y,sin(angle));
+      ring[2*i]=at(p,n,r);ring[2*i+1]=norm(at(n,d,slope));
     }
-    last=ring;
-  });
+    ring[2*K]=ring[0];ring[2*K+1]=ring[1];
+    if(j){
+      const end=s+hypot(...sub(p,points[j-1]));
+      for(let i=0;i<K;i++){
+        const k=2*i,u=t+girth*i/K,v=t+girth*(i+1)/K;
+        if(r){
+          V(last[k],last[k+1],s,u,col,BARK);
+          V(ring[k],ring[k+1],end,u,col,BARK);
+          V(ring[k+2],ring[k+3],end,v,col,BARK);
+        }
+        V(last[k],last[k+1],s,u,col,BARK);
+        V(ring[k+2],ring[k+3],end,v,col,BARK);
+        V(last[k+2],last[k+3],s,v,col,BARK);
+      }
+      s=end;
+    }
+    const tmp=last;last=ring;ring=tmp;
+  }
 }
 // Fieldstone: a ball split along a dozen planes, with the arrises weathered round. The
 // underside is left open because it always lies in the ground. The stone is grained in
@@ -352,18 +368,20 @@ function deadwood(x,z,H,r,lean,lod=0,arch=false){
   // the same continuous curve at branch junctions and at the bird perches.
   const bendTip=q=>arch?at(q,Y,1.35*(1-smooth(.4,3.42,q[0]))):q;
   function branch(root,d,L,R,depth){
-    let a=root,v=d,k=depth<2?3:5,bend=rnd(-1,1);
+    const points=[bendTip(root)],radii=[R];
+    let a=root,v=d,k=depth<2?3:5,bend=rnd(-1,1),grain;
     for(let i=1;i<=k;i++){
       let end=i/k;
       v=norm(add(v,[rnd(-.253,.253),rnd(-.174,.23),rnd(-.238,.238)]));
       let b=at(a,v,L/k);
       const from=bendTip(a),to=bendTip(b);
-      // The tiny terminal sprays are seen almost entirely in silhouette.
-      // Close their ends with tapered tips. Keep every fork and perch.
-      // Two straight pieces are enough for one, the bend between them kept.
-      const tip=depth===0&&i===k;
-      if(depth===0&&i===1)skip(2);
-      else tube(depth===0&&i===2?bendTip(root):from,to,depth===0&&i===2?R:R*(1-(i-1)/k*.71),tip?0:R*(1-end*.71),c,BARK,depth>2?7:depth<2?3:4);
+      // Two pieces and a tapered tip give the smallest sprays their silhouette.
+      // Keep every fork and perch, including the ones on the skipped section.
+      if(depth||i>1){
+        points.push(to);radii.push(!depth&&i===k?0:R*(1-end*.71));
+      }
+      // Carry the first section's bark offsets all the way to the tip.
+      if(i===(depth?1:2))grain=[rnd(0,9),rnd(0,9)];else skip(2);
       if(log)log.push([from,to,R*(1-end*.71)]);
       if(depth>0&&i>=2&&(i===k||rnd()<.68)){
         let angle=atan2(v[2],v[0])+(i%2?1:-1)*rnd(.77,1.846)*Math.sign(bend);
@@ -372,6 +390,7 @@ function deadwood(x,z,H,r,lean,lod=0,arch=false){
       }
       a=b;
     }
+    sweep(points,radii,depth>2?7:depth<2?3:4,c,grain);
     if(depth>0)branch(a,v,L*rnd(.42,.68),R*.319,depth-1);
   }
   const trunk=[trunkFoot(x,z,r*1.63)],radii=[r*1.63];
@@ -637,7 +656,7 @@ function trailLitter(surface){
     for(let j=0;j<count;j++){
       const a=rnd(-1,1),p=at(at([x,0,z],u,L*a),w,rnd(-.075,.05)*(1.25-abs(a))),y=surface(p[0],p[2]);
       if(y<-.05||y>.045)continue;
-      const lift=rnd(.001,.009);
+      const lift=rnd(.0005,.003);
       fallenLeaf(p[0],p[2],rnd(.024,.046),dir(rnd(0,TAU)),(q,o)=>max(0,surface(q,o))+lift,rnd(1.15,1.75));
     }
   }
@@ -665,15 +684,26 @@ function trailLitter(surface){
 function fallenLeaf(x,z,r,d,surface,light=1){
   r=min(r,.022+.42*r);
   const col=mul(pick([tint(0x885528),tint(0x8b642e),tint(0x4b301d),tint(0x5d472c)]),rnd(.62,1.114)*light);
-  const side=cross(Y,d);
+  const side=cross(Y,d),curl=light>1&&r>.032;
   function contact(u,v,h){
     const p=at(at([x,0,z],d,u*r),side,v*r);
-    p[1]=surface(p[0],p[2])+.003+r*h;
+    p[1]=surface(p[0],p[2])+(curl?.0015:.003)+r*h;
     return p;
   }
   const a=contact(0,0,0),b=contact(1.68,0,.045),mid=contact(.81,0,.23);
   for(const k of [-1,1]){
-    const tip=contact(.81,.48*k,0),n=norm(at(Y,side,k*.47));
+    const tip=contact(.81,.48*k,0),n=norm(mul(cross(sub(b,a),sub(tip,mid)),k));
+    if(curl){
+      // Round out the wet leaves caught against the steps and waterline.
+      // Turn one shoulder up into the light and darken the soaked stem.
+      const roll=d[2]*k,lo=contact(.34,.31*k,.06),hi=contact(1.29,.36*k,.14+.1*roll);
+      const rim=[[a,0,0,.5],[lo,.2,.71,.86],[tip,.5,1,1.12],[hi,.78,.8,1.15],[b,1,0,.78]];
+      for(let j=1;j<rim.length;j++){
+        V(mid,n,.5,.6,col,LEAF);
+        for(const [p,u,v,c] of k>0?[rim[j],rim[j-1]]:[rim[j-1],rim[j]])V(p,n,u,v,mul(col,c),LEAF);
+      }
+      continue;
+    }
     V(a,n,0,0,mul(col,.51),LEAF);V(mid,n,.5,.6,col,LEAF);V(tip,n,.5,1,col,LEAF);
     V(mid,n,.5,.6,col,LEAF);V(b,n,1,0,mul(col,.73),LEAF);V(tip,n,.5,1,col,LEAF);
   }
@@ -813,13 +843,19 @@ function fieldstone(x,y,z,r,h){
 function frond(root,a,L,rise,fall,col,pairs,folded){
   const u=dir(a),v=dir(a+PI/2),rib=t=>at(at(root,u,L*t*(.6+.4*t)),Y,L*t*(rise-fall*t));
   const put=(p,n,t,k)=>V(p,n,.5,t*.7,mul(col,k),GRASS);
+  const joints=[root,rib(.25),rib(.5),rib(.75),rib(1)],along=[];
   for(let i=0;i<4;i++){
-    const t=i/4,q=t+.25,p=rib(t),e=rib(q),w=L*.0085*(1.1-t),z=L*.0085*(1.1-q),k=.34+.3*t;
-    put(at(p,v,-w),Y,t,k);put(at(e,v,-z),Y,q,k);put(at(e,v,z),Y,q,k);
-    put(at(p,v,-w),Y,t,k);put(at(e,v,z),Y,q,k);put(at(p,v,w),Y,t,k);
+    const t=i/4,q=t+.25,p=joints[i],e=joints[i+1],w=L*.0085*(1.1-t),z=L*.0085*(1.1-q);
+    along.push(norm(sub(e,p)));
+    const low=.303+.3*t,high=.303+.3*q,l=at(p,v,-w),g=at(e,v,z);
+    put(l,Y,t,low);put(at(e,v,-z),Y,q,high);put(g,Y,q,high);
+    put(l,Y,t,low);put(g,Y,q,high);put(at(p,v,w),Y,t,low);
   }
   for(let i=0;i<pairs;i++){
-    const x=(i+.4)/pairs,t=.13+.87*x,p=rib(t),r=norm(sub(rib(t+.02),p));
+    // Seat each pair on the straight section actually drawn. Sampling
+    // the curve again left daylight under the blades of the taller ferns.
+    const x=(i+.4)/pairs,t=.13+.87*x,j=floor(4*t);
+    const p=lerp(joints[j],joints[j+1],4*t-j),r=along[j];
     const span=L*.31*pow(sin(PI*pow(x*.95+.03,.58)),.85),w=L*.43/pairs*(1.15-.6*x);
     for(const s of [-1,1]){
       const reach=span*rnd(.86,1.1),d=norm(at(mul(v,s),r,.3+.55*x)),hang=rnd(.08,.36);
@@ -832,10 +868,15 @@ function frond(root,a,L,rise,fall,col,pairs,folded){
       }
       const e=at(at(p,d,reach*.4),Y,-reach*hang*.3-w*.3),lo=at(e,r,-w*.8),hi=at(e,r,w*1.15);
       const back=norm(at(n,r,-.55)),fore=norm(at(n,r,.42));
-      for(const [q,m,k] of [[lo,back,.72],[hi,fore,1]]){
-        const turn=(q===lo)===(s<0);
-        put(p,m,t,k*(.36+.3*t));put(turn?tip:q,m,t,k*(turn?lit*1.12:lit*.86));put(turn?q:tip,m,t,k*(turn?lit*.86:lit*1.12));
-      }
+      // Share the root and the tip across the fold. The two outside
+      // edges keep their separate normals and catch the moon in turn.
+      const foot=.86*(.36+.3*t),end=.96*lit;
+      put(p,Y,t,foot);
+      if(s<0){put(tip,n,t,end);put(lo,back,t,.62*lit)}
+      else{put(lo,back,t,.62*lit);put(tip,n,t,end)}
+      put(p,Y,t,foot);
+      if(s<0){put(hi,fore,t,.86*lit);put(tip,n,t,end)}
+      else{put(tip,n,t,end);put(hi,fore,t,.86*lit)}
     }
   }
 }
@@ -1924,9 +1965,10 @@ function facesAway(){
 // The undergrowth is scattered in no order, so any view of it would draw nearly all of it. Lay the triangles from the given vertex on down again square by square, and leave
 // out what lies wholly in the ground: the undersides of the stones, the feet of posts and roots.
 function layBySquares(stream,size,head,from=0){
-  const all=stream.merged(),rest=all.subarray(from*12),faces=facesAway(),order=new Float64Array(rest.length/36);
-  const square=q=>floor(q/(3*size))+512;
-  let kept=0;
+  const all=stream.merged(),rest=all.subarray(from*12),faces=facesAway();
+  const square=q=>floor(q/(3*size))+512,tiles=new Map(),tileAt=new Uint32Array(rest.length/36);
+  // Count the surviving words in each square. Tile zero marks discarded triangles.
+  const offsets=[0];
   for(let b=0;b<rest.length;b+=36){
     if(faces(rest,b))continue;
     let v=b;
@@ -1934,19 +1976,26 @@ function layBySquares(stream,size,head,from=0){
     if(v===b+36)continue;
     // What is above the head lies apart from the rest, for the views that look up or down.
     const high=rest[b+1]+rest[b+13]+rest[b+25]>3*head?2**22:0;
-    // The square and then the place in the old order, in one number to sort by.
-    order[kept++]=(high+zOrder(square(rest[b]+rest[b+12]+rest[b+24]),square(rest[b+2]+rest[b+14]+rest[b+26])))*2**24+b/36;
+    const key=high+zOrder(square(rest[b]+rest[b+12]+rest[b+24]),square(rest[b+2]+rest[b+14]+rest[b+26]));
+    let id=tiles.get(key);
+    if(!id){id=offsets.length;tiles.set(key,id);offsets.push(0)}
+    offsets[id]+=36;tileAt[b/36]=id;
   }
-  // Read the original stream directly and allocate only the triangles that survive.
-  // A separate copy of the unsorted outdoor geometry would include the buried faces too.
-  const sorted=new Float32Array(from*12+kept*36);
+  // Sort just the occupied squares, turn counts into write offsets, then walk
+  // the triangles once in their original order. The order within each square
+  // stays intact, including all the coincident edges.
+  let n=from*12;
+  for(const key of [...tiles.keys()].sort((a,b)=>a-b)){
+    const id=tiles.get(key),count=offsets[id];offsets[id]=n;n+=count;
+  }
+  const sorted=new Float32Array(n);
   if(from)sorted.set(all.subarray(0,from*12));
-  let o=from*12;
-  for(const k of order.subarray(0,kept).sort()){
-    const b=k%2**24*36;
-    for(let j=0;j<36;j++)sorted[o++]=rest[b+j];
+  for(let i=0,b=0;i<tileAt.length;i++,b+=36){
+    const id=tileAt[i];if(!id)continue;
+    let o=offsets[id];for(let j=0;j<36;j++)sorted[o++]=rest[b+j];
+    offsets[id]=o;
   }
-  stream.parts=[sorted];stream.count=o/12;
+  stream.parts=[sorted];stream.count=n/12;
 }
 function layOutdoors(){
   layBySquares(terrain,4,99);layBySquares(solid,3,4.5,indoorsEnd);layBySquares(plants,4,2.2);layBySquares(woods,8,3);

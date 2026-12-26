@@ -72,12 +72,12 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       // which thins out over the ground's own colors instead.
       SNOW=42;
 let closedDepth=0;
-// Batch disjoint ranges from one VAO when supported. Both paths consume
-// the same ordered index ranges. Only the offsets are measured in bytes.
+// Batch disjoint ranges from one VAO when supported. Both paths keep
+// the supplied order. Only the offsets are measured in bytes.
 function rangeDrawer(gl){
   const multi=gl.getExtension('WEBGL_multi_draw');
   let counts=new Int32Array(32),offsets=new Int32Array(32);
-  return function drawSome(stream,list){
+  function drawSome(stream,list){
     const n=list.length/2;
     if(!n)return;
     const {vao,indexType,indexBytes}=stream;
@@ -92,7 +92,11 @@ function rangeDrawer(gl){
       counts[i]=list[2*i+1];
     }
     multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,indexType,offsets,0,n);
-  };
+  }
+  // With multi-draw, a gap between visible ranges costs a pair of
+  // integers. Keep the longer joins when it costs a full WebGL call.
+  drawSome.maxGap=multi?1536:4608;
+  return drawSome;
 }
 // Culling many boxes by one set of planes. The planes of the pass are laid out flat with,
 // for each, which corner of a box reaches farthest along it; a box is six numbers at o in
@@ -123,6 +127,39 @@ function cullInside(B,o){
   for(let i=0,j=0,n=cull.n;i<n;i++,j+=4)
     if(P[j]*B[o+3-X[i]]+P[j+1]*B[o+5-Y[i]]+P[j+2]*B[o+7-Z[i]]+P[j+3]<0)return false;
   return true;
+}
+// Main and shadow views have six planes. Door and water add five.
+// The far side may conservatively drop excess planes. Stream uses
+// the full tests if the set would exceed a positive mask.
+function cullPlaneMask(){return (1<<min(cull.n,30))-1}
+// Retain only the frustum planes that cut the current box. Its children
+// all clear the other planes. A box outside even one returns -1.
+function cullCutMask(B,o,mask){
+  const P=cull.p,X=cull.x,Y=cull.y,Z=cull.z;
+  let cut=0;
+  while(mask){
+    const bit=mask&-mask,i=31-Math.clz32(bit),j=i*4;
+    if(P[j]*B[o+3-X[i]]+P[j+1]*B[o+5-Y[i]]+P[j+2]*B[o+7-Z[i]]+P[j+3]<0){
+      if(P[j]*B[o+X[i]]+P[j+1]*B[o+Y[i]]+P[j+2]*B[o+Z[i]]+P[j+3]<0)return -1;
+      cut|=bit;
+    }
+    mask-=bit;
+  }
+  return cut;
+}
+// For sets too large for a mask, 1 just means the box needs a closer look.
+function cullFullSet(B,o){
+  if(cullOutside(B,o))return -1;
+  return cullInside(B,o)?0:1;
+}
+function cullMaskedOutside(B,o,mask){
+  const P=cull.p,X=cull.x,Y=cull.y,Z=cull.z;
+  while(mask){
+    const bit=mask&-mask,i=31-Math.clz32(bit),j=i*4;
+    if(P[j]*B[o+X[i]]+P[j+1]*B[o+Y[i]]+P[j+2]*B[o+Z[i]]+P[j+3]<0)return true;
+    mask-=bit;
+  }
+  return false;
 }
 // WebGL copies each upload before returning. Successive streams can use
 // the same staging storage until the last mesh has gone up.
@@ -265,7 +302,8 @@ class Stream {
   }
   // chunk leaves the triangles in the order they were built and cuts that order into runs,
   // starting a new run whenever the next triangle would stretch the run's box past limit
-  // metres on any axis. The builders make one thing at a time, so the runs come out compact.
+  // metres on any axis. Also cut after 256 triangles, so a sliver of
+  // one box can't bring in thousands of faces in a furnished room.
   // reach(data, i, r) puts in r how far the vertex shader may move the vertex at float i,
   // along x, y and z: the wind in the plants, the draught in the curtains.
   chunk(limit,reach){
@@ -291,7 +329,7 @@ class Stream {
           if(q-d<lo[a])lo[a]=q-d;if(q+d>hi[a])hi[a]=q+d;
         }
       }
-      if(run&&max(hi[0],run.hi[0])-min(lo[0],run.lo[0])<=limit&&max(hi[1],run.hi[1])-min(lo[1],run.lo[1])<=limit
+      if(run&&run.count<256*3&&max(hi[0],run.hi[0])-min(lo[0],run.lo[0])<=limit&&max(hi[1],run.hi[1])-min(lo[1],run.lo[1])<=limit
         &&max(hi[2],run.hi[2])-min(lo[2],run.lo[2])<=limit){
         for(let a=0;a<3;a++){run.lo[a]=min(run.lo[a],lo[a]);run.hi[a]=max(run.hi[a],hi[a])}
         run.count+=3;
@@ -361,14 +399,18 @@ class Stream {
       }
     };
     cullBy(planes);
+    // Use only the planes that cut a group when testing its members.
+    const all=cullPlaneMask(),large=cull.n>30;
+    const testGroup=large?cullFullSet:cullCutMask,outside=large?cullOutside:cullMaskedOutside;
     const G=this.groupBox,C=this.cellBox,groupSpan=this.groupSpan,cellSpan=this.cellSpan,cells=cellSpan.length/2;
     for(let g=0,groups=groupSpan.length/2;g<groups;g++){
       const o=g*6,clear=axis<0||G[o+axis]>=minVal;
-      if(cullOutside(G,o)){if(!clear)blocked=true;continue}
-      if(clear&&cullInside(G,o)){take(G,o,groupSpan[2*g],groupSpan[2*g+1]);continue}
+      const cut=testGroup(G,o,all);
+      if(cut<0){if(!clear)blocked=true;continue}
+      if(clear&&!cut){take(G,o,groupSpan[2*g],groupSpan[2*g+1]);continue}
       for(let k=g*16,stop=min(cells,k+16);k<stop;k++){
         const q=k*6;
-        if(!cullOutside(C,q))take(C,q,cellSpan[2*k],cellSpan[2*k+1]);
+        if(!outside(C,q,cut))take(C,q,cellSpan[2*k],cellSpan[2*k+1]);
         else if(!clear&&C[q+axis]<minVal)blocked=true;
       }
     }
@@ -491,6 +533,12 @@ function beam(a,b,w,h,col,m=WOOD,up=Y,roll=0){
   let r=norm(cross(axis,up)),v=cross(r,axis);
   if(roll){r=add(mul(r,cos(roll)),mul(v,sin(roll)));v=cross(r,axis)}
   block(lerp(a,b,.5),u,mul(v,w),mul(r,h),col,m);
+}
+// A pitched member with plumb cuts at both ends. Opposing slopes
+// share a vertical joint at the ridge, even on a very steep gable.
+function plumbBeam(a,b,h,depth,col,m=WOOD){
+  const u=sub(b,a),side=cross(u,Y);
+  block(lerp(a,b,.5),u,mul(Y,h*hypot(...u)/hypot(...side)),mul(norm(side),depth),col,m);
 }
 function tube(a,b,ra,rb,col,mat=BARK,K=7,caps=false,angle=0){
   const u=sub(b,a),l=hypot(u[0],u[1],u[2]),d=mul(u,1/(l||1));

@@ -32,6 +32,69 @@ function check(){
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
 
+  // Both sides of a pointed gable must terminate in the same plane
+  // without overlapping the opposite slope. Try a rotated wall too.
+  for(const along of [X,dir(.74)]){
+    const ends=[];
+    for(const side of [-1,1]){
+      const a=mesh(()=>plumbBeam(Y,mul(along,side*.67),.15,.09,paint),12);
+      const ridge=new Set();
+      for(let i=0;i<a.length;i+=12){
+        const p=a.slice(i,i+3),d=dot(along,p);
+        assert(d*side>=-1e-6,'Gable crosses ridge');
+        if(abs(d)<1e-6)ridge.add(p.join());
+      }
+      assert.equal(ridge.size,4);
+      ends.push(ridge);
+    }
+    assert.deepEqual(ends[0],ends[1]);
+  }
+  // The UV seam on worn turned stone must split neither the
+  // silhouette nor the shading normal, including the fluted portion.
+  {
+    const profile=[[.5,0],[.52,.4,.08],[.49,.65]];
+    const a=mesh(()=>weatheredTurn([2,3,-5],profile,24,paint,ROCK,{wear:.021,lobes:6}),96);
+    const start=new Set(),end=new Set();
+    for(let i=0;i<a.length;i+=12){
+      const u=a[i+6];
+      if(!u||abs(u-TAU*.52)<1e-6)(u?end:start).add(a.slice(i,i+6).join());
+    }
+    assert.equal(start.size,profile.length);
+    assert.deepEqual(start,end);
+  }
+  // Adjacent lengths of the rail share a complete ring at the turn,
+  // including its normals and the UV seam. Keep the old texture seed.
+  {
+    const path=[[0,0,0],[1,0,0],[1,1,.2]],initial=seed;
+    const a=mesh(()=>farMoulding(path,.02,paint,IRON,6),24);
+    const first=new Set(),second=new Set();
+    for(let i=0;i<a.length;i+=12)
+      (i<a.length/2?first:second).add(a.slice(i,i+8).join());
+    assert.equal([...first].filter(p=>second.has(p)).length,7);
+    const after=seed;
+    seed=initial;
+    mesh(()=>wire(path,.02,paint,IRON,6),24);
+    assert.equal(seed,after);
+  }
+
+  // The leaflets of a folded fern must meet the rendered rib, including
+  // halfway between its joints, where the curved growth line is furthest away.
+  {
+    const saved=batch;
+    let bases=0;
+    try{
+      batch={vertex([x,y,z],n,u,v){
+        if(abs(z)>1e-6)return;
+        const t=v/.7,a=floor(t*4)/4,b=a+.25;
+        const lift=q=>q*(1.2-.72*q);
+        assert(abs(y-mix(lift(a),lift(b),4*(t-a)))<1e-6,'Detached fern leaflet');
+        bases++;
+      }};
+      aside(17,()=>frond([0,0,0],0,1,1.2,.72,[1,1,1],15,true));
+    }finally{batch=saved}
+    assert(bases>=30);
+  }
+
   // Builders pass slopes of two numbers as well as directions of three.
   for(const v of [[3,4],[3,4,0],[-2,3,6],[0,0,1e-3]]){
     const n=norm(v),l=Math.hypot(...v);
@@ -81,6 +144,33 @@ function check(){
       assert.equal(stream.cullable,stream.count>3); // Only closed shapes may lose their backs.
       const a=stream.merged();
       for(let i=0;i<a.length;i+=12)for(let k=0;k<3;k++)assert(a[i+k]>=lo[k]-1e-5&&a[i+k]<=hi[k]+1e-5);
+    }
+  }
+
+  // A float rounds both faces of this boundary to 32. Keep the cell
+  // choice and bounds in metres, even after returning to a prior cell.
+  {
+    const t=new FarTiles(32),left=32-1e-8;
+    const addFace=(x,id,m)=>{
+      for(const p of [[x,0,1],[x,1,1],[x,0,2]])t.vertex(p,X,id,0,paint,m);
+    };
+    addFace(left,0,ROCK);addFace(left,1,FIR);addFace(32,2,ROCK);addFace(left,3,ROCK);
+    assert.equal(t.cells.size,2);
+    const [a,b]=t.cells.values();
+    assert.equal(a.hi[0],left);assert.equal(b.lo[0],32);
+    assert.equal(a.stream.cutout,true);assert.equal(b.stream.cutout,false);
+    assert.deepEqual(Array.from(a.stream.merged().filter((_,i)=>i%36===6)),[0,1,3]);
+  }
+  // Just one corner carries snow. Keep the visible triangle in its
+  // original winding with each depth attached to the right corner.
+  {
+    const points=[[[0,0,0],[1,0,0]],[[0,0,1],[1,0,1]]],depth=[[0,1],[0,0]];
+    for(const make of [
+      ()=>villageSheet(points,depth,{paint:(i,j)=>[paint,SNOW,depth[i][j]]}),
+      ()=>rvSheet(points,Y,()=>paint,SNOW,(i,j)=>[depth[i][j],0])
+    ]){
+      const a=mesh(make,1);
+      assert.deepEqual([0,12,24].map(i=>[a[i],a[i+2],a[i+6]]),[[0,0,0],[1,1,0],[1,0,1]]);
     }
   }
 
@@ -175,6 +265,7 @@ function check(){
       }};
     };
     const draw=rangeDrawer(gl);
+    assert(draw.maxGap<fallback.maxGap);
     draw(s,[]);draw(s,runs);draw(s,runs.slice(0,4));
     assert.deepEqual(batched,[...calls,...calls.slice(0,2)]);
     assert.equal(calls.length,40);
@@ -196,8 +287,11 @@ function check(){
       s.triangle(tri);
     }
     s.chunk(2);
-    assert.deepEqual([...s.cellSpan],[0,513,513,count*3-513]);
-    assert.deepEqual([...s.cellBox],[0,0,-3,1,1,-3,9,0,-3,10,1,-3]);
+    // Dense triangles at the second site split without changing their
+    // order, and both parts must have their own accurate box.
+    const right=[9,0,-3,10,1,-3];
+    assert.deepEqual([...s.cellSpan],count===520?[0,513,513,768,1281,279]:[0,513,513,9]);
+    assert.deepEqual([...s.cellBox],[0,0,-3,1,1,-3,...right,...(count===520?right:[])]);
     s.upload({
       createVertexArray(){},createBuffer(){},bindVertexArray(){},bindBuffer(){},
       vertexAttribPointer(){},enableVertexAttribArray(){},bufferData(target,data){buffers.push(data.slice())}
@@ -208,6 +302,24 @@ function check(){
       assert.equal(vertices[indices[i]*12+k],raw[i*12+k]);
   }
 
+  // The cabin prefix stays put. Sort the rest by square and height,
+  // preserving ties and omitting a roof face that nobody can see.
+  {
+    const s=new Stream(),expected=[];
+    function leaf(x,y,z,id,m=FIR){
+      for(const p of [[x,y,z],[x,y,z+.2],[x+.2,y,z]])s.vertex(p,Y,id,0,paint,m);
+    }
+    leaf(9,6,9,-1);
+    for(let i=0;i<200;i++){
+      const x=i%5-2,z=i%7-3,y=i%3;
+      leaf(x,y,z,i);
+      expected.push([i,zOrder(512+x,512+z)+(y>1?2**22:0)]);
+      if(i%5===0)leaf(x,8,z,-2,SHINGLE);
+    }
+    layBySquares(s,1,1,3);
+    const ids=Array.from(s.merged().filter((_,i)=>i%36===6));
+    assert.deepEqual(ids,[-1,...expected.sort((a,b)=>a[1]-b[1]).map(q=>q[0])]);
+  }
   // Terrain is already ordered by square. Build the spans in place, and
   // keep culling with the packed bounds once the construction rows are gone.
   {
@@ -372,6 +484,16 @@ function check(){
       u0=max(u0,0);v0=max(v0,0);u1=min(u1,1);v1=min(v1,1);
       return u0<u1&&v0<v1?[u0,v0,u1,v1]:null;
     }
+    // Keep the same projector for the whole sweep. Check the eight
+    // padded corners directly, then project the surviving water quads.
+    const cells=[[-11,-10,1,2],[-1.5,-1,-4,-3],[.2,1,4,5],[5,6,3,3.5],[7,8,-8,-7]];
+    const puddles=puddleProjector(cells);
+    const patches=cells.map(([x0,x1,z0,z1])=>{
+      const corners=[];
+      for(const x of [x0-.003,x1+.003])for(const y of [-.003,.003])
+        for(const z of [z0-.003,z1+.003])corners.push([x,y,z]);
+      return {corners,quad:[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]};
+    });
     let shown=0,hidden=0,cut=0;
     for(let trial=0;trial<3000;trial++){
       const eye=[rnd(-9,9),rnd(.2,4),rnd(-9,9)];
@@ -386,11 +508,39 @@ function check(){
       }
       const want=plain(vp,polys);
       assert.deepEqual(screenCover(vp,polys),want);
+      const planes=farFrustum(vp);
+      const wet=patches.filter(({corners})=>planes.every(p=>corners.some(c=>dot(p,c)+p[3]>=0)));
+      assert.deepEqual(puddles(vp,planes),plain(vp,wet.map(p=>p.quad)));
       if(want)shown++;else hidden++;
     }
     assert(shown>300&&hidden>300&&cut>300);
     assert.equal(screenCover(perspective(1,1),[[]]),null);
   });
+  // Puddles beyond opposite edges shouldn't open a full-width mirror.
+  // A long cell can cover the trail even when all four corners miss.
+  {
+    const vp=product(perspective(1,1,.055,135),view([0,2,0],[0,0,-3])),planes=farFrustum(vp);
+    const sides=[[-10,-9,-4,-2],[9,10,-4,-2]],middle=[-.4,.4,-4,-2],across=[-9,9,-4,-2];
+    const project=puddleProjector([...sides,middle]);
+    const expected=screenCover(vp,[[[-.4,0,-4],[.4,0,-4],[.4,0,-2],[-.4,0,-2]]]);
+    assert(expected);
+    assert.equal(puddleProjector(sides)(vp,planes),null);
+    assert.deepEqual(project(vp,planes),expected);
+    assert.deepEqual(puddleProjector([across])(vp,planes),[0,expected[1],1,expected[3]]);
+    assert.equal(project(vp,[[1,0,0,-11]]),null);
+    assert.deepEqual(project(vp,planes),expected);
+  }
+  // The second half of rainVS only fills the space outside the fixed
+  // shower. Check the opening view and a look through each of its edges.
+  {
+    const eye=[5.247,1.306,13.862],vp=product(perspective(.879,16/9),view(eye,[-.427,3.51,-.71]));
+    assert.equal(rainCount(vp,eye,3),18200);
+    assert.equal(rainCount(vp,eye,7400),36400);
+    for(const [x,z,u,v] of [[-3,2,-17,2],[5,2,19,2],[1.5,-4,1.5,-18],[1.5,8,1.5,22]]){
+      const e=[x,1.42,z],aim=[u,1.42,v];
+      assert.equal(rainCount(product(perspective(.5,1),view(e,aim)),e,4),36400);
+    }
+  }
   // The lights and rooms a frame keeps are the first few of a stable sort.
   aside(60331,()=>{
     for(let trial=0;trial<400;trial++){
@@ -484,6 +634,13 @@ function check(){
       }
       s.count=first;s.group();
       assert.equal(s.groups.length,Math.ceil(cells/16));
+      // Only the last plane cuts the geometry. Cover the high bit
+      // of the mask, the full-set fallback and the empty set.
+      for(const n of [0,30,31,67]){
+        const planes=Array(n).fill([0,0,0,1]);
+        if(n)planes[n-1]=[1,0,0,0];
+        for(const args of [[planes],[planes,1,0,[0,1,0],0]])assert.deepEqual(s.visiblePass(...args),plain(s,...args));
+      }
       for(let trial=0;trial<160;trial++){
         const eye=[rnd(-30,30),rnd(.5,5),rnd(-30,30)];
         const planes=farFrustum(product(perspective(rnd(.4,1.6),rnd(.6,2),.06,rnd(15,300)),
@@ -692,8 +849,39 @@ function check(){
     assert(kept>2000);
   });
 
+  // One triangle spans several local boxes. Each of its corners can
+  // fail a different plane even while its middle is visible.
+  {
+    const shape=new BoundStream(),data=new Float32Array(24),bounds=new Float32Array(12);
+    shape.vertex([0,0,0],Z,0,0,paint,ROCK);shape.grow();
+    shape.vertex([2,0,0],Z,0,0,paint,ROCK);
+    shape.vertex([0,2,0],Z,0,0,paint,ROCK);
+    // Give the first cluster real width on both axes. A negative
+    // plane must test its low corner, even with the tilted placement.
+    for(const p of [[0,0,0],[.4,0,0],[0,.4,0]])shape.vertex(p,Z,0,0,paint,ROCK);
+    const hull=farLodHull(shape);
+    data.set([2,0,0,5,.5,1,0,3,0,.5,1,-1],12);
+    includePlacement({lo:[5,3,-1],hi:[5,3,-1]},shape,data.subarray(12),bounds,6);
+    const selection=planes=>{
+      cullBy(planes);
+      const r=[];
+      visibleInstances(r,1,1,bounds,cullPlaneMask(),hull,data);
+      return r;
+    };
+    assert.deepEqual(selection([[1,0,0,-6],[0,1,0,-4.1]]),[1,1]);
+    assert.deepEqual(selection([[-1,-1,0,8]]),[1,1]);
+    // The transformed triangle reaches x+y+z=12. The world box
+    // reaches 15. Respect the clearance along all three axes.
+    assert.deepEqual(selection([[1,1,1,-12.008]]),[1,1]);
+    assert.deepEqual(selection([[1,1,1,-12.01]]),[]);
+    // Auxiliary water and doorway planes use the original world box.
+    const planes=Array(10).fill([1,0,0,0]).concat([[1,1,1,-12.01]]);
+    assert.deepEqual(selection(planes),[1,1]);
+    assert.equal(cullCutMask(bounds,6,cullPlaneMask()),1<<10);
+  }
+
   // A stationary main view can keep disjoint instance rows across a reflection.
-  // When the buffer wraps, even the unchanged reflection must be uploaded again.
+  // A change in projection jitter can revisit a previous selection.
   {
     let gpu,uploads=0;
     const draws=farInstanceBatch({
@@ -715,13 +903,19 @@ function check(){
     runs[2]=3;
     assert.deepEqual(pass(runs),[1,4]);
     assert.deepEqual(pass(mirror,0),[2,4]);
-    assert.equal(uploads,4);
-    // Only the group that crosses the water needs fresh storage.
+    // The store is full but every row we need is already on the GPU.
+    assert.deepEqual(pass([0,1,2,1]),[1,3]);
+    assert.deepEqual(pass(runs),[1,4]);
+    assert.equal(uploads,3);
+    // A new crossing group now forces a wrap. Reissue the cached
+    // mirror group in the same upload and invalidate the main view.
     const safe=draws.queue(kit,0,mirror,false,false,0);
     const crossing=draws.queue(kit,0,runs,true,false,0);
     draws.upload();
-    assert.deepEqual([safe[3],crossing[3],uploads],[0,2,5]);
+    assert.deepEqual([safe[3],crossing[3],uploads],[0,2,4]);
     assert.deepEqual([gpu[0],gpu[12],gpu[24],gpu[36]],[2,4,1,4]);
+    assert.deepEqual(pass([0,1,2,1]),[1,3]);
+    assert.equal(uploads,5);
   }
 }
 // Load the same definitions as the game, omitting startup and the DOM.

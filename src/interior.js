@@ -142,10 +142,11 @@ function roomLeaf(path,half,out,rise,col,m=BRASS){
 }
 // A round dish hung flat against a wall, its bottom toward the room. profile is [radius,
 // height off the wall] from the rim inward.
-function roomDish(c,profile,k,col,m=BRASS){
+function roomDish(c,profile,k,col,m=BRASS,out=Z){
   const row=v=>{const j=clamp(floor(v),0,profile.length-2),t=v-j;return [0,1].map(i=>mix(profile[j][i],profile[j+1][i],t))};
-  roomSheet((u,v)=>{const [r,h]=row(v);return [c[0]+r*cos(u*TAU),c[1]+r*sin(u*TAU),c[2]+h]},
-    roomSteps(k),profile.map((_,i)=>i),u=>[cos(u*TAU)*.4,sin(u*TAU)*.4,1],
+  const right=cross(Y,out),radial=u=>at(mul(right,cos(u*TAU)),Y,sin(u*TAU));
+  roomSheet((u,v)=>{const [r,h]=row(v);return at(at(c,radial(u),r),out,h)},
+    roomSteps(k),profile.map((_,i)=>i),(u,v)=>v?at(out,radial(u),.4):radial(u),
     (u,v)=>mul(col,.8+.2*sin(u*TAU*2+v)*sin(v*1.7)),m,.02,.012);
 }
 const roomSteps=(n,a=0,b=1)=>Array.from({length:n+1},(_,i)=>mix(a,b,i/n));
@@ -878,21 +879,56 @@ function hearthLitter(){
 // A pair of old boots left by the wall beside the door, one shaft gone soft.
 function wallBoots(){
   const hide=tint(0x3b2a20),sole=tint(0x17110d);
-  const boot=(o,turn,flop)=>{
+  const boot=(x,z,turn,flop)=>{
+    // Seat each sole on its own floorboard. The folded shaft needs
+    // a little more room at the rear to stay clear of the wall lining.
+    const o=[x,roomPlanks[floor((x+3.28)/plankWidth)].tops[1]-.0022,z];
     const f=dir(turn),s=dir(turn+PI/2),at3=(a,b,h)=>add(o,add(add(mul(f,a),mul(s,b)),[0,h,0]));
     // Stations from the toe back to the heel, up the shaft and down inside its mouth:
     // [forward, height, tilt of the ring, half width, half thickness].
-    const rows=[[.137,.034,0,.006,.005],[.132,.037,0,.029,.02],[.112,.04,.06,.04,.026],[.07,.045,.16,.043,.032],[.025,.06,.5,.038,.043],[-.012,.088,1.05,.036,.052],
+    const rows=[[.137,.034,0,.006,.005],[.132,.037,0,.029,.02],[.112,.04,.06,.04,.026],[.07,.045,.16,.043,.032],[.025,.06,.5,.038,.043],[-.019,.065,.84,.034,.073],
       [-.03,.13,1.45,.036,.046],[-.034,.19,1.57,.042,.048],[-.034,.262,1.62,.046,.052],[-.034,.264,1.62,.041,.046],[-.034,.2,1.57,.034,.038]];
     const row=v=>{const j=clamp(floor(v),0,rows.length-2),t=v-j;return rows[0].map((_,i)=>mix(rows[j][i],rows[j+1][i],t))};
-    const p=(u,v)=>{
-      const [a,h,q,w,k]=row(v),c=u*TAU,up=smooth(5.5,9,v),fold=1+.05*sin(h*95+c)*smooth(4,6,v);
-      const x=a-k*sin(q)*sin(c)*fold,y=max(.0135,h+k*cos(q)*sin(c)*fold);
-      return at3(x-flop*.05*up*up,w*cos(c)*fold+flop*.085*up*up,y-abs(flop)*.05*up*up);
+    const place=(a,w,h,v)=>{
+      const sag=flop*smooth(5.5,8,v)**2;
+      return at3(a-.05*sag,w+.067*sag,h-.05*abs(sag));
     };
-    const spine=v=>{const [a,h]=row(v);return at3(a,0,max(.02,h))};
-    roomSheet(p,roomSteps(12),rows.map((_,i)=>i),(u,v)=>{const g=sub(p(u,v),spine(min(v,9)));return v>8.99?mul(g,-1):v<.5?f:g},
-      (u,v)=>mul(hide,v>9.5?.12:v>8.9?.9:v<2.5?1.35:1),CLOTH,.6,.12);
+    const p=(u,v)=>{
+      const [a,h,q,w,k]=row(v),c=u*TAU,fold=1+.05*sin(h*95+c)*smooth(4,6,v);
+      // Turn the top of the foot towards the shin. Turning it back
+      // towards the heel twists the leather through itself at the ankle.
+      const x=a+k*sin(q)*sin(c)*fold,y=max(.0135,h+k*cos(q)*sin(c)*fold);
+      return place(x,w*cos(c)*fold,y,v);
+    };
+    const spine=v=>{const [a,h]=row(v);return place(a,0,max(.02,h),v)};
+    const shade=(u,v)=>mul(hide,v>9.5?.12:v>8.9?.9:v<2.5?1.35:1);
+    roomSheet(p,roomSteps(12),roomSteps(8,0,8),(u,v)=>v<.5?f:sub(p(u,v),spine(v)),shade,CLOTH,.6,.12);
+    roomSheet(p,roomSteps(12),[9,10],(u,v)=>sub(spine(v),p(u,v)),shade,CLOTH,.6,.12);
+    // A crisp top edge and a soft round toe. Keep the slumped rim just
+    // inside the curtain post at x = 1.308.
+    const toe=at3(.139,0,.034),centre=at(toe,f,-.022),polish=shade(0,0);
+    for(let i=0;i<12;i++){
+      const a=i/12,b=(i+1)/12;
+      face(p(a,8),p(b,8),p(b,9),p(a,9),Y,hide,CLOTH,.025,.006);
+      V(toe,f,.3,-.006,polish,CLOTH);
+      for(const u of [b,a]){
+        const q=p(u,0);
+        V(q,norm(sub(q,centre)),u*.6,0,polish,CLOTH);
+      }
+    }
+    // The ankle straps follow the creases between the same two rows
+    // of leather. Both buckles face outwards.
+    const axis=t=>lerp(spine(6),spine(7),t);
+    const band=(i,t)=>{
+      const q=lerp(p(i/12,6),p(i/12,7),t);
+      return at(q,norm(sub(q,axis(t))),.002);
+    };
+    for(let i=0;i<12;i++)
+      face(band(i,.18),band(i+1,.18),band(i+1,.47),band(i,.47),
+        norm(sub(band(i+.5,.325),axis(.325))),sole,CLOTH,.021,.017);
+    const j=flop?1:5,c=band(j,.325),u=norm(sub(band(j+1,.325),band(j-1,.325)));
+    const buckle=(w,h)=>at(at(c,u,w*.012),Y,h*.01);
+    wire([buckle(-1,-1),buckle(1,-1),buckle(1,1),buckle(-1,1),buckle(-1,-1)],.0023,agedGold,BRASS,4);
     const rim=[[.139,0],[.125,.03],[.095,.043],[.04,.039],[-.02,.03],[-.07,.033],[-.086,.018]];
     const line=[...rim,...rim.slice(1).reverse().map(([a,b])=>[a,-b])];
     for(let i=0;i<line.length;i++){
@@ -903,7 +939,7 @@ function wallBoots(){
       for(const v of t)V(v,Y,v[0],v[2],sole,CLOTH);
     }
   };
-  boot([1.075,.804,-.475],-1.75,0);boot([1.215,.804,-.468],-1.3,1);
+  boot(1.075,-.475,-1.75,0);boot(1.215,-.505,-1.3,1);
 }
 // The stone breast rises from the floor, round an open firebox facing the room, up through
 // the roof to meet the chimney outside at x = 2.595, z = -3.568.
@@ -1235,6 +1271,60 @@ function lampChimney(L){
     for(const [e,k] of [[j-1,i],[j,i+1],[j-1,i+1],[j-1,i],[j,i],[j,i+1]]){const [q,n,lip]=point(e,k);V(q,n,lip,0,Y,GLASS)}
   batch=saved;
 }
+// Twin brass gongs, a pierced rosette and the speaking trumpet on the
+// cut telephone. The player can look straight down the horn. Turn its
+// flared shell, rolled rim and throat together to close the old seams.
+function telephoneFace(z,bakelite,brass){
+  const gilt=tint(0xd19f5f),shadow=tint(0x0c0908);
+  const screw=(p,r)=>{
+    const tip=at(p,X,r*.62),a=rnd(0,PI);
+    tube(p,tip,r,r*.81,gilt,BRASS,9,true);
+    const q=(u,v)=>add(tip,[.00028,r*(u*sin(a)+v*cos(a)),r*(u*cos(a)-v*sin(a))]);
+    face(q(-.61,-.1),q(.61,-.1),q(.61,.1),q(-.61,.1),X,tar,IRON);
+  };
+  for(const d of [-1,1]){
+    const bell=[-3.09,2.2,z+d*.055];
+    roomDish(bell,[[.039,0],[.043,.004],[.042,.01],[.039,.012],[.038,.031],
+      [.034,.044],[.023,.054],[.009,.058]],16,brass,BRASS,X);
+    screw(at(bell,X,.056),.011);
+    for(const y of [1.878,2.12])screw([-3.031,y,z+d*.071],.008);
+    // Inlaid lines stop short of each of the four corner screws.
+    box(-3.029,2,z+d*.081,.003,.204,.0035,brass,BRASS);
+    box(-3.029,2+d*.127,z,.003,.0035,.105,brass,BRASS);
+  }
+  // Eight petal-shaped openings through to the dark case.
+  const hub=[-3.03,1.949,z];
+  roomDish(hub,[[.057,-.001],[.059,.003],[.056,.006],[.052,.006],[.048,.003]],24,gilt,BRASS,X);
+  roomDish(hub,[[.019,.003],[.017,.006],[.009,.008]],16,brass,BRASS,X);
+  screw(at(hub,X,.006),.01);
+  const edge=[[.018,.39],[.028,.136],[.04,.084],[.051,.309]];
+  for(let i=0;i<8;i++){
+    const p=(r,a)=>add(hub,[.003,r*sin(i*PI/4+a),-r*cos(i*PI/4+a)]);
+    for(let j=1;j<edge.length;j++){
+      const [r,a]=edge[j-1],[s,b]=edge[j];
+      face(p(r,-a),p(s,-b),p(s,b),p(r,a),X,brass,BRASS,s-r,s*b);
+    }
+  }
+  const axis=norm([2,1,0]),up=cross(Z,axis),base=[-3.03,2.05,z];
+  const radial=u=>at(mul(Z,cos(u*TAU)),up,sin(u*TAU));
+  const point=(h,r,u)=>at(at(base,axis,h),radial(u),r);
+  // Distance along the tilted axis, radius, finish of the preceding strip.
+  const profile=[[-.015,.024],[.009,.029,brass],[.017,.029,gilt],[.022,.021,brass],
+    [.05,.021],[.061,.028],[.075,.032],[.088,.041],[.093,.05],[.097,.052,brass],
+    [.101,.051,gilt],[.102,.047,brass],[.096,.0425],[.086,.033],[.077,.02,shadow]];
+  roomSheet((u,v)=>{
+    const j=clamp(floor(v),0,profile.length-2),a=profile[j],b=profile[j+1];
+    return point(mix(a[0],b[0],v-j),mix(a[1],b[1],v-j),u);
+  },roomSteps(20),profile.map((_,i)=>i),(u,v)=>v>=10?axis:radial(u),
+    (u,v,i,j)=>profile[j][2]||bakelite,(i,j)=>j<=3||j>=9&&j<=11?BRASS:IRON,.12,.008);
+  // The dark perforations are set into the small disc at the back.
+  tube(at(base,axis,.074),at(base,axis,.078),.022,.022,brass,BRASS,20,true);
+  for(let i=0;i<7;i++){
+    const c=point(.0783,i?.012:0,i/6);
+    for(let j=0;j<6;j++)for(const p of [c,at(c,radial((j+1)/6),.0036),at(c,radial(j/6),.0036)])
+      V(p,axis,0,0,shadow,IRON);
+  }
+}
 function furnish(soot){
   const bakelite=tint(0x1b1714),brass=tint(0xa0703e),dull=tint(0x6b5233);
   // The plank table, the oil lamp, an enamel mug and an ink sketch.
@@ -1330,9 +1420,8 @@ function furnish(soot){
   const tz=-2.15;
   roomTimber(-3.16,2.05,tz,.025,.62,.26,mul(oak,.55));
   box(-3.09,2.0,tz,.12,.3,.2,bakelite,IRON);
-  aside(5178,()=>{for(const d of [-1,1])lump([-3.06,2.2,tz+d*.055],[.035,.04,.035],dull,BRASS,12,5,0)});skip(82);
-  tube([-3.03,2.05,tz],[-2.97,2.08,tz],.022,.034,bakelite,IRON,9,true);
-  skip(2); // The plain receiver is now turned in the fitting pass below.
+  aside(5178,()=>telephoneFace(tz,bakelite,brass));
+  skip(86); // Old gongs, trumpet stem and plain receiver.
   wire([[-3.13,2.1,tz+.1],[-3.06,2.1,tz+.135]],.005,steel);
   tube([-3.09,1.98,tz-.1],[-3.09,1.98,tz-.15],.008,.008,steel,IRON,5);
   const coil=[],top=[-3.07,1.84,tz+.03],end=[-3.0,.96,tz+.07];
@@ -1341,31 +1430,21 @@ function furnish(soot){
     p[0]+=.06*sin(t*PI);
     coil.push([p[0]+.012*cos(a),p[1],p[2]+.012*sin(a)]);
   }
-  aside(5177,()=>wire(coil,.0042,bakelite,IRON,3));skip(528);
+  roomPipe(coil,.0042,bakelite,IRON,4);skip(528);
   aside(73028,()=>{
     // Receiver cradle and the missing strain relief over the cut cord.
     tube([-3.07,1.81,tz+.03],[-3.07,1.861,tz+.03],.016,.021,brass,BRASS,8);
     roomLathe([-3.06,1.881,tz+.125],[[.038,.001],[.0435,.006],[.0425,.014],[.029,.034],[.0215,.056],[.019,.12],[.0215,.182],
       [.0285,.203],[.027,.217],[0,.2275]],12,bakelite,IRON);
     for(const y of [1.892,2.075])tube([-3.06,y,tz+.125],[-3.06,y+.008,tz+.125],
-      y<2?.043:.031,y<2?.038:.031,brass,BRASS,10);
+      y<2?.045:.031,y<2?.043:.031,brass,BRASS,12);
     for(const d of [-1,1]){
       // The bells have stems and share a clapper.
-      tube([-3.15,2.2,tz+d*.055],[-3.06,2.2,tz+d*.055],.013,.012,dull,BRASS,6);
-      for(const y of [1.878,2.12])tube([-3.031,y,tz+d*.071],[-3.022,y,tz+d*.071],.008,.007,brass,BRASS,6,true);
+      tube([-3.15,2.2,tz+d*.055],[-3.033,2.2,tz+d*.055],.013,.011,dull,BRASS,6);
+      skip(4); // The two case screws are now in telephoneFace.
     }
     tube([-3.065,2.144,tz],[-3.065,2.2,tz],.006,.005,steel,IRON,5);
     lump([-3.065,2.206,tz],[.014,.014,.014],brass,BRASS,7,4,0);
-    // Flared speaking trumpet with a shadowed throat and a brass lip.
-    const point=t=>[-2.97+t,2.08+.5*t,tz];
-    const bell=(list,col,m)=>roomPipe(list.map(([t])=>point(t)),t=>list[Math.round(t*(list.length-1))][1],col,m,16);
-    bell([[-.004,.031],[.006,.0335],[.015,.0395],[.0225,.049]],bakelite,IRON);
-    bell([[.0225,.05],[.0265,.0518],[.0295,.049]],brass,BRASS);
-    const throat=[[.0295,.049],[.027,.0455],[.017,.035],[.004,.021],[.003,.001]];
-    roomSheet((u,v)=>{
-      const j=clamp(floor(v),0,3),[t,r]=[0,1].map(i=>mix(throat[j][i],throat[j+1][i],v-j));
-      return add(point(t),add(mul(Z,r*cos(u*TAU)),mul([-.447,.894,0],r*sin(u*TAU))));
-    },roomSteps(16),[0,1,2,3,4],[.894,.447,0],(u,v,i,j)=>j===1?brass:tint(0x0b0908),(i,j)=>j===1?BRASS:IRON,.1,.03);
   });
   const copper=tint(0xa8643a),fray=coil[coil.length-1];
   aside(23071,()=>{

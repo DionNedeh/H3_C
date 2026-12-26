@@ -64,6 +64,21 @@ function screenCover(vp,polys){
   u0=max(u0,0);v0=max(v0,0);u1=min(u1,1);v1=min(v1,1);
   return u0<u1&&v0<v1?[u0,v0,u1,v1]:null;
 }
+// Two puddles outside opposite edges can span the whole screen if
+// combined first. Discard only cells entirely beyond one view plane,
+// keeping a few millimetres of clearance around the water.
+function puddleProjector(cells){
+  const quads=cells.map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
+  const visible=[];
+  return (vp,planes)=>{
+    visible.length=0;
+    for(const quad of quads){
+      const a=quad[0],b=quad[2];
+      if(!farBoxOutside(planes,a[0]-.003,-.003,a[2]-.003,b[0]+.003,.003,b[2]+.003))visible.push(quad);
+    }
+    return screenCover(vp,visible);
+  };
+}
 // The shader programs of one context. Compiling and linking carry on in the background
 // from the moment a program is asked for, several at a time where the browser has
 // KHR_parallel_shader_compile, and nothing waits for one before it is first used. So the
@@ -349,12 +364,13 @@ function renderer(canvas,exact=false){
   const eyes=wallEyes(gl,program),bats=batFlock(gl,program),spiders=houseSpiders(gl,program),fires=hearthFire(gl,program);
   const corpseLights=processionRenderer(gl,program);
   // Where the puddles actually expose the water plane at y = 0 (tight 4 mm margin, 1 m cells).
-  const puddles=terrain.below(.004,1,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
+  const puddles=puddleProjector(terrain.below(.004,1,[-12,13,-5,19]));
   // Cut the still streams into visible runs, using the ground's existing 4 m squares.
   terrain.partition(4);
-  // Tighter bounds for the cabin's densely furnished rooms.
+  // Tighter bounds for the furnished rooms and trail undergrowth.
   solid.chunk(4,swayReach);
-  for(const s of [plants,woods])s.chunk(6,swayReach);
+  plants.chunk(4,swayReach);
+  woods.chunk(6,swayReach);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   // The front's moving parts; the far side keeps its own.
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
@@ -485,8 +501,8 @@ function renderer(canvas,exact=false){
     const vpFrustum=farFrustum(vp);
     const portalActive=portalOpen&&!farOutside(vpFrustum,[PORTAL.x0-.05,PORTAL.y0-.05,PORTAL.z-.09],[PORTAL.x1+.05,PORTAL.y1+.05,PORTAL.z+.09])?1:0;
     const frontShows=side===0||portalActive,showFar=side===1||portalActive;
-    // Compute Black Mere mirror frustum/scissor up front so far-side light & room culling
-    // stays exact for both the main view and the lake reflection.
+    // Compute the full Black Mere frustum before choosing the lights and
+    // rooms shared by the main view and the reflection.
     let farMirror=null;
     if(farWater){
       const L=far.waterLevel,box=far.waterBox;
@@ -496,10 +512,8 @@ function renderer(canvas,exact=false){
         const flipL=[1,0,0,0,0,-1,0,0,0,0,1,0,0,2*L,0,1],rvp=product(vp,flipL);
         const mx=.013+2/mirror.w,my=.013+2/mirror.h;
         const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];
-        const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);
-        const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];
         const planes=[...farFrustum(product(narrow(part),rvp)),...(box?farThroughWater(eye,box,L):[])];
-        farMirror={L,rvp,planes,scissor};
+        farMirror={L,rvp,planes,part,mx,my};
       }
     }
     const portalPlanes=portalActive?vpFrustum.concat(farThroughDoor(eye)):null;
@@ -508,13 +522,16 @@ function renderer(canvas,exact=false){
     // collecting any lights or rooms for a completely hidden far side.
     if(showFar)farSide.follow(eye,forward,side);
     const farValues=showFar?farSide.uniforms(eye,forward,mainFarPlanes,farMirror&&farMirror.planes):farSide.unlit;
-    const all={...base,...farValues,...driveLights,vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
+    // Put the fixed fields first. This gives the engine a stable shape to copy
+    // when preparing the mirror and the view beyond the doorway.
+    const all={vp,eye,clock,fire,hearth,rays,pixel:[1/w,1/h],reflected:0,
       mirrorMap:mirror.color,mirrorMode:inside?2:1,mirrorLevel:0,region:0,side,portalOpen:portalActive,
       depthK:[near*farPlane,farPlane,farPlane-near],
       eyes:scene.eyes,guide:1-far.door,eclipse:scene.eclipse,
       breath:scene.breath,ring:scene.ring,
       rainClock:clock-scene.rainLag,stormFlow:scene.stormFlow,dustClock:clock-scene.dustLag,lampDim:scene.lampDim,coldPulse:scene.coldPulse,
-      dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse};
+      dread:scene.dread,seamA:scene.seamA,seamB:scene.seamB,presence:scene.presence,vapor:scene.vapor,glimpse:scene.glimpse,
+      ...base,...farValues,...driveLights};
     // Phase 8 (far-director.js): the far side's director adds its own, and puts the table
     // lamp out while the room shows empty.
     Object.assign(all,farDirectorUniforms(all.lampDim));
@@ -532,7 +549,7 @@ function renderer(canvas,exact=false){
       const mirrorSplit=show.front&&r>0&&!clipFront;
       const mAxis=r===1?1:2,mMin=r===1?.002:-5.53;
       const runs=(stream,eye)=>show.front&&stream?
-        stream.visiblePass(show.frontPlanes,mirrorSplit?mAxis:-1,mMin,eye):[[],[],[]];
+        stream.visiblePass(show.frontPlanes,mirrorSplit?mAxis:-1,mMin,eye,drawSome.maxGap):[[],[],[]];
       const [solidColour,solidPreSafe,solidPreCross]=runs(solid,params.eye);
       const [terrColour,terrSafe,terrCross]=runs(r===1?null:terrain);
       const [plantsColour,plantsSafe,plantsCross]=runs(plants);
@@ -639,15 +656,30 @@ function renderer(canvas,exact=false){
       // The scene reads only the reflection's colour. Its next pass clears depth.
       if(r)gl.invalidateFramebuffer(fb,[gl.DEPTH_ATTACHMENT]);
     }
-    if(farMirror){
-      const {L,rvp,planes,scissor}=farMirror;
+    // Keep the rectangle's reflection planes for selecting lights and
+    // rooms above, even if the water itself is wholly out of frame.
+    if(farMirror&&(!far.waterInView||far.waterInView(vpFrustum))){
+      const {L,rvp,mx,my}=farMirror;
+      let {planes,part}=farMirror;
+      // Both rectangles leave room for the full ripple and blur
+      // (at most .0105 in UV), plus two texels for filtering.
+      const area=far.waterCover&&far.waterCover(vp);
+      if(area){
+        const rect=[max(part[0],area[0]-mx),max(part[1],area[1]-my),min(part[2],area[2]+mx),min(part[3],area[3]+my)];
+        if(rect[2]>rect[0]&&rect[3]>rect[1]){
+          part=rect;
+          planes=[...farFrustum(product(narrow(rect),rvp)),...planes.slice(6)];
+        }
+      }
+      const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);
+      const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];
       all.mirrorMode=3;all.mirrorLevel=L;
       world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},
         {front:false,far:true,planes,scissor});
     }else if(farWater){
       all.mirrorMode=0;
     }else if(side===0){
-      const seen=screenCover(vp,inside?glassOfMirror:puddles);
+      const seen=inside?screenCover(vp,glassOfMirror):puddles(vp,vpFrustum);
       if(seen){
         const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
           :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
@@ -713,7 +745,7 @@ function renderer(canvas,exact=false){
     if(side===0){
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       gl.bindVertexArray(particleVAO);
-      useRain(postParams);drawParticles(36400);
+      useRain(postParams);drawParticles(rainCount(vp,eye,postParams.rainClock));
       if(hypot(eye[0],eye[2]+2.94)<8){useDust(postParams);drawParticles(650)}
       gl.bindVertexArray(null);
       gl.disable(gl.BLEND);

@@ -387,17 +387,30 @@ function birchFoot(s,tree){
   const o=s.pts[0],r=s.r[0],root=at(o,Y,.25);
   if(r<.095)return;
   for(let i=0;i<4;i++){
-    const d=dir(i*PI/2+rnd(-.43,.43)),bend=at(root,d,1.24*r);
-    const toe=at(at(bend,d,r*rnd(1.1,1.95)),Y,-.159);
-    tube(at(root,Y,r*1.2),bend,r*.44,r*.235,tree.twig,BARK,4);
-    tube(bend,toe,r*.235,.009,tree.twig,BARK,4);
+    // Broad buttresses, with a continuous crest round the bend.
+    // Sink the sides and the toe where the ground drops away.
+    const d=dir(i*PI/2+rnd(-.43,.43)),side=cross(Y,d);
+    const reach=r*rnd(2.34,3.19),sway=r*rnd(-.4,.4);
+    skip(3); // The two old root sections.
+    const section=(x,h,w,bend)=>{
+      const p=at(at(at(root,d,x),side,bend*sway),Y,h);
+      return [[-1,-.34],[-.21,-.024],[.22,0],[1,-.37]].map(([q,k])=>
+        at(at(p,side,w*q),Y,abs(q)===1?min(k*r,-h-.12):k*r));
+    };
+    rvSheet([section(.36*r,1.22*r,.42*r,0),section(.91*r,.38*r,.36*r,.1),
+      section(1.37*r,.162*r,.235*r,.63),section(reach,-.217,.024,1)],Y,()=>tree.twig,BARK);
   }
   for(let i=0;i<5;i++){
-    const t=rnd(.062,.28),a=rnd(0,TAU),n=dir(a),u=dir(a+PI/2),p=at(pwStemAt(s,t),n,pwStemR(s,t)*.89);
-    const reach=rnd(.036,.105),h=rnd(.013,.04),warm=tint(0xc4a582);
-    const edge=(x,y)=>at(at(at(p,u,x*reach),Y,h*y-.018*x),n,.076*x);
-    face(edge(0,0),edge(1,0),edge(.93,1),edge(0,.9),n,warm,CLOTH);
-    face(edge(1,0),edge(1.12,-.32),edge(.96,.64),edge(.93,1),u,tree.bark,CLOTH);
+    const t=rnd(.062,i<2?.131:.28),a=rnd(0,TAU),n=dir(a),u=dir(a+PI/2),p=at(pwStemAt(s,t),n,pwStemR(s,t)*.89);
+    const reach=rnd(.045,.117),h=rnd(.017,.039),warm=tint(0xc4a582);
+    // The thin skin rolls back on itself, showing buff inner bark.
+    const edge=(x,y,z)=>at(at(at(p,u,x*reach),Y,h*y),n,z);
+    let prev;
+    for(const [x,y,z,k] of [[0,0,0,1],[.71,-.21,.043,.94],[.99,-.4,.059,.91],[.95,-.58,.082,.8],[.67,-.78,.088,.53]]){
+      const a=edge(x,y,z),b=edge(x,y+k,z);
+      if(prev)face(prev[0],a,b,prev[1],norm(cross(Y,sub(a,prev[0]))),x>.9?warm:tree.bark,CLOTH,.036,h);
+      prev=[a,b];
+    }
   }
 }
 // Bracket fungi growing out of a dead birch. The upper surface is
@@ -777,12 +790,16 @@ function birchStumpKit(name,sawn){
 const pwIron=tint(0x262422),pwTin=tint(0x45433f);
 function pwLantern(p,lit,glow=1){
   const o=add(p,[0,-.42,0]);
-  lathe(o,[[0,0],[.074,.004],[.08,.045],[.058,.065]],10,pwTin,IRON);
-  lathe(add(o,[0,.065,0]),[[.05,0],[.074,.055],[.074,.115],[.042,.17]],10,lit?tint(0xffb56a,1.6):tint(0x2c3134),lit?LAMP:GLASS);
-  lathe(add(o,[0,.235,0]),[[.068,0],[.058,.03],[.02,.075],[.012,.1]],10,pwTin,IRON);
+  // Turn the rims back into the globe. From below the eaves the
+  // underside of the cowl and the amber foot of the glass both show.
+  lathe(o,[[0,0],[.074,.004],[.08,.045],[.047,.069]],10,pwTin,IRON);
+  const glass=lit?[tint(0xc55d25),tint(0xffc175,1.96),tint(0xffb56a,1.64),tint(0x974223)]:null;
+  weatheredTurn(o,[[.05,.065],[.074,.12],[.074,.18],[.042,.235]],10,
+    lit?j=>glass[j]:tint(0x2c3134),lit?LAMP:GLASS);
+  lathe(add(o,[0,.235,0]),[[.038,-.006],[.068,0],[.058,.03],[.02,.075],[.012,.1],[0,.104]],10,pwTin,IRON);
   // Seat each guard in the flared base and the shoulder of the cowl.
   for(let j=0;j<4;j++){const a=j/4*TAU+.4;tube(add(o,[cos(a)*.075,.041,sin(a)*.075]),add(o,[cos(a)*.062,.24,sin(a)*.062]),.004,.004,pwIron,IRON,4)}
-  wire([add(o,[-.07,.2,0]),add(o,[-.05,.36,0]),p,add(o,[.05,.36,0]),add(o,[.07,.2,0])],.005,pwIron,IRON,4);
+  farMoulding([add(o,[-.061,.2,0]),add(o,[-.05,.36,0]),p,add(o,[.05,.36,0]),add(o,[.061,.2,0])],.005,pwIron,IRON,4);
   return lit?farLight(add(o,[0,.13,0]),[5.6*glow,3*glow,1.35*glow],13):null;
 }
 // The gate and the fork in the paths share a brass knop and a strip
@@ -1146,15 +1163,47 @@ function pwBier(){
   const u=[1,(yb-ya)/(2*l),0],o=[x,(ya+yb)/2,z];
   const p=(a,h,b=0)=>at(at(at(o,u,a),Y,h),Z,b);
   const ebony=tint(0x30201e),brass=tint(0xba9253),red=tint(0x7b1c31),silk=tint(0xad8152);
+  // Mitre the runners in elevation and the coffin mouldings in plan.
+  // Both use the bank's incline. One section at a bend replaces two
+  // overlapping boards and the hidden end grain between them.
+  const trim=(path,point,w,d,col,mat,offset=0,closed=false)=>{
+    const count=path.length,steps=closed?count:count-1;
+    const across=path.slice(0,steps).map(([x,y],i)=>{
+      const [a,b]=path[(i+1)%count];
+      return norm([y-b,a-x,0]);
+    });
+    const rows=path.map(([x,y],i)=>{
+      const a=across[i-1]||(closed?across.at(-1):across[0]),b=across[i]||a;
+      const joint=mul(add(a,b),1/(1+dot(a,b)));
+      const at2=(s,t)=>point(x+joint[0]*(offset+w*s),y+joint[1]*(offset+w*s),d*t);
+      return [at2(-.5,-.5),at2(.5,-.5),at2(.5,.5),at2(-.5,.5),at2(0,0)];
+    });
+    const panel=(a,b,c,d,inside,material,length,width,s=0,t=0)=>{
+      const n=norm(cross(sub(b,a),sub(d,a)));
+      face(a,b,c,d,dot(n,sub(a,inside))<0?mul(n,-1):n,col,material,length,width,s,t);
+    };
+    let s=rnd(0,8),t=rnd(0,8);
+    skip((steps-1)*2);
+    for(let i=0;i<steps;i++){
+      const a=rows[i],b=rows[(i+1)%count],length=hypot(...sub(b[4],a[4]));
+      for(let j=0;j<4;j++){
+        const k=(j+1)%4;
+        panel(a[j],b[j],b[k],a[k],a[4],mat,length,j%2?d:w,s,t+j);
+      }
+      s+=length;
+    }
+    if(!closed)for(const i of [0,count-1]){
+      const [a,b,c,e]=rows[i];
+      panel(a,b,c,e,rows[i?i-1:1][4],mat===WOOD?END_GRAIN:mat,w,d);
+    }
+  };
   farBox(x-1.33,x+1.58,z-.54,z+.54,min(ya,yb)-.25,max(ya,yb)+1.06);
   for(const s of [-1,1]){
     const b=.41*s;
     const runner=[[-1.324,.14],[-1.103,.054],[1.118,.054],[1.363,.138],[1.548,.33],[1.564,.48],[1.452,.554],[1.377,.501]];
-    for(let j=1;j<runner.length;j++){
-      const a=p(...runner[j-1],b),c=p(...runner[j],b);
-      beam(a,c,.121,.078,pwDark);
-      beam(at(a,Y,-.057),at(c,Y,-.057),.019,.081,pwIron,IRON);
-    }
+    const rail=(x,h,z)=>p(x,h,b+z);
+    trim(runner,rail,.121,.078,pwDark,WOOD);
+    trim(runner,rail,.019,.081,pwIron,IRON,-.057);
     for(const a of [-.97,0,.97]){
       beam(p(a,.092,b),p(a,.336,b),.093,.09,pwGrey);
       tube(p(a,.212,b),p(a,.212,b+s*.053),.025,.016,brass,BRASS,6,true);
@@ -1163,13 +1212,10 @@ function pwBier(){
   }
   for(let i=-6;i<=6;i++)beam(p(i*.189,.39,-.501),p(i*.189,.39,.501),.058,.183,mul(pwPlank,rnd(.72,1.06)));
   const rim=[[-1.03,-.242],[-.57,-.397],[1.037,-.216],[1.037,.216],[-.57,.397],[-1.03,.242]];
+  for(const [h,w,t,col] of [[.614,.397,.043,ebony],[.447,.059,.071,pwDark],[.805,.062,.09,pwDark],[.764,.021,.054,brass]])
+    trim(rim,(x,z,y)=>p(x,h+y,z),t,w,col,col===brass?BRASS:WOOD,0,true);
   for(let i=0;i<rim.length;i++){
     const [a,b]=rim[i],[c,d]=rim[(i+1)%rim.length];
-    for(const [h,w,t,col] of [[.614,.397,.043,ebony],[.447,.059,.071,pwDark],[.805,.062,.09,pwDark],[.764,.021,.054,brass]]){
-      const from=p(a,h,b),to=p(c,h,d),v=sub(to,from);
-      const side=norm(cross(v,Y));
-      block(lerp(from,to,.5),mul(v,1.012),mul(Y,w),mul(side,t),col,col===brass?BRASS:WOOD);
-    }
     const n=norm([-u[1],1,0]);
     for(const q of [p(0,.831),p(c,.831,d),p(a,.831,b)])V(q,n,dot(q,u),q[2],ebony,WOOD);
   }
@@ -1379,7 +1425,7 @@ function pwWindlass(x,y,z){
     }
     tube(W(t,axle),W(t+s*.136,axle),.153,.117,pwTin,IRON,8,true);
     for(const sign of [-1,1]){
-      beam(W(t,2.006),W(t,2.374,.403*sign),.084,.072,pwDark);
+      plumbBeam(W(t,2.006),W(t,2.374,.403*sign),.084,.072,pwDark);
     }
     beam(W(t,2.321,-.493),W(t,2.321,.493),.096,.126,pwPlank);
   }
@@ -1437,14 +1483,14 @@ function pwWindlass(x,y,z){
     const a=W(0,2.813),b=W(0,2.266,s*.62),across=sub(b,a);
     const up=norm([s*.547,.62,0]);
     const middle=lerp(a,b,.5);
-    block(middle,mul(Z,2.65),across,mul(up,.074),slate,SHINGLE);
+    block(middle,mul(Z,2.576),across,mul(Y,.074/up[1]),slate,SHINGLE);
     skip(2);
     pwSnowPad(at(middle,up,.037),mul(Z,1.29),mul(across,.485),.07,{slip:.25});
     beam(at(b,Z,-1.352),at(b,Z,1.352),.114,.056,pwDark);
     for(const k of [-1,1]){
       const e=W(k*1.317,2.266,s*.62),high=W(k*1.317,2.813);
-      beam(e,high,.083,.058,wood);
-      beam(W(k*1.317,2.28),e,.065,.069,pwDark);
+      plumbBeam(e,high,.083,.058,wood);
+      plumbBeam(W(k*1.317,2.28),at(e,X,-s*.014),.065,.069,pwDark);
       for(let j=0;j<4;j++){
         const drop=lerp(e,high,(j+.45)/4);
         tube(drop,at(drop,Y,-.132),.043,0,pwPlank,WOOD,4);
@@ -1526,15 +1572,34 @@ function woodSignpost(){
 // ajar and its lamp lit. Its frame: x along the ridge, east to the door.
 // A split sill with a projecting weather lip, housed uprights and a
 // shallow hood. Both window openings use the same section, turned 90°.
-function pwSash(origin,u,out,w,h){
+function pwSash(origin,u,out,w,h,outer,inner){
   const brass=tint(0xb68952),sawn=tint(0x685040);
   const p=(x,y,z)=>at(at(at(origin,u,x),Y,y),out,z);
   const bar=(x,y,z,width,height,depth,c)=>block(p(x,y,z),mul(u,width),mul(Y,height),mul(out,depth),c);
+  // A pool of lamplight in the middle of each window. The old panes
+  // go smoky at the rebates, a little more so in the top corners.
+  for(const sign of [-1,1]){
+    const n=mul(out,sign),c=tint(0xffb36c,sign>0?outer:inner);
+    const row=v=>[0,.14,.5,.86,1].map(t=>{
+      const lit=1.1-.25*(2*t-1)**2-.35*(v-.36)**2;
+      return [p((t-.5)*w,v*h,.005*sign),mul(c,lit)];
+    });
+    let prev=row(0);
+    for(const v of [.18,.68,.92,1]){
+      const next=row(v);
+      for(let i=1;i<next.length;i++){
+        const a=prev[i-1],b=prev[i],d=next[i-1],e=next[i];
+        for(const [q,tone] of dot(cross(u,Y),n)>0?[a,b,e,a,e,d]:[a,e,b,a,d,e])
+          V(q,n,q[0]+q[2],q[1],tone,LAMP);
+      }
+      prev=next;
+    }
+  }
   // Single full-depth head and stepped sill. The inside and outside
   // muntins meet the same pair of jambs on either side of the glass.
   bar(0,-.061,.081,w+.235,.128,.281,sawn);
   bar(0,-.018,.188,w+.263,.036,.138,pwGrey);
-  bar(0,-.033,-.134,w+.213,.072,.179,pwPlank);
+  bar(0,-.041,-.134,w+.213,.072,.179,pwPlank);
   bar(0,h+.056,.049,w+.214,.119,.305,sawn);
   for(const sign of [-1,1]){
     bar(0,h/2,.032*sign,.03,h,.046,pwDark);
@@ -1556,8 +1621,8 @@ function pwSash(origin,u,out,w,h){
 
 // The snow pack thins over the verge. The outer edge sags in short
 // scallops and curls down over a fascia supporting the icicles.
-function pwShelterEave(cx,half,low,along,up,side){
-  const edge=[cx,low[1],low[2]],out=mul(Z,side);
+function pwShelterEave(edge,half,along,up,side){
+  const out=mul(Z,side);
   beam(at(edge,X,-half),at(edge,X,half),.133,.106,pwDark);
   const point=(x,t,d)=>at(at(at(edge,X,x),along,t),up,d);
   let prev;
@@ -1576,6 +1641,59 @@ function pwShelterEave(cx,half,low,along,up,side){
   }
 }
 
+// A small set of antlers mounted on the gable. Sweep the south
+// antler under the purlin, with a broken tine just below the timber.
+function pwAntlers(skull){
+  const bone=tint(0xe2d3b6),ivory=tint(0xeee4cd),dark=tint(0x3c3127);
+  const p=(x,y,z=0)=>add(skull,[x,y,z]);
+  lump(p(.057,.003),[.064,.067,.072],bone,ROCK,7,4,.093);
+  tube(p(.079,-.013),p(.137,-.124),.046,.021,ivory,ROCK,7,true);
+  for(const s of [-1,1]){
+    const q=(z,y,x)=>p(x,y,z*s);
+    tube(q(.033,.007,.086),q(.055,.002,.111),.022,.017,dark,ROCK,7,true);
+    tube(q(.005,-.098,.135),q(.01,-.121,.149),.006,.005,dark,ROCK,5,true);
+    const a=q(.051,.034,.068),b=q(.119,.079,.112),c=q(.21,s<0?.088:.107,.139);
+    const d=q(.291,s<0?.113:.151,.166),e=q(.363,s<0?.19:.256,.188);
+    tube(a,b,.024,.017,bone,ROCK,6);
+    tube(a,lerp(a,b,.37),.026,.027,bone,ROCK,6,true);
+    tube(b,c,.018,.014,bone,ROCK,5);
+    tube(c,d,.015,.011,bone,ROCK,5);
+    tube(d,e,.012,0,ivory,ROCK,5);
+    const elbow=q(.132,.147,.14);
+    tube(b,elbow,.014,.008,bone,ROCK,5);
+    tube(elbow,q(.116,.241,.19),.009,0,ivory,ROCK,5);
+    if(s<0)tube(c,q(.205,.134,.16),.012,.007,bone,ROCK,5,true);
+    else tube(c,q(.24,.261,.203),.014,0,ivory,ROCK,5);
+  }
+}
+
+// Bent ash with crossed rawhide lacing. The toe turns up beyond
+// the lashings and the leather binding arches over the instep.
+function pwSnowshoe(base,tip){
+  const pale=tint(0xb4986b),ash=tint(0xb27d49),leather=tint(0x8a3922);
+  const axis=norm(sub(tip,base)),front=norm(cross(axis,Z));
+  const p=(t,w,h=0)=>at(at(lerp(base,tip,t),Z,w),front,h+.037*smooth(.82,1,t));
+  const rows=[[0,0],[.104,.028],[.187,.061],[.316,.102],[.476,.129],
+    [.641,.14],[.783,.134],[.886,.111],[.957,.072],[1,0]];
+  for(const s of [-1,1]){
+    wire(rows.map(([t,w])=>p(t,w*s)),.013,ash,WOOD,5);
+    for(let j=1;j<=6;j++){
+      const [t,w]=rows[j],[v,k]=rows[j+2];
+      const a=p(t,w*s,s*.002),b=p(v,-k*s,s*.002),d=mul(axis,.008);
+      face(a,b,add(b,d),add(a,d),front,pale,CLOTH,.22,.008);
+    }
+    const foot=p(.494,.128*s),knee=p(.515,.081*s,.077);
+    beam(foot,knee,.013,.058,leather,CLOTH,front);
+    const pin=p(.494,.128*s,.021);
+    tube(foot,pin,.012,.009,tint(0xba9254),BRASS,6,true);
+  }
+  beam(p(.515,-.081,.077),p(.515,.081,.077),.014,.059,leather,CLOTH,front);
+  for(const j of [3,4,6]){
+    const [t,w]=rows[j];
+    beam(p(t,-w),p(t,w),.017,.023,ash,WOOD,front);
+  }
+}
+
 function pwShelter(){
   const [cx,cz]=PW.shelter,g=farGround(cx,cz),F=g+.26,hx=2.1,hz=1.8,R=.12,course=.22,eave=F+1.86,rise=1.15;
   const X0=cx-hx,X1=cx+hx,Z0=cz-hz,Z1=cz+hz;
@@ -1583,21 +1701,24 @@ function pwShelter(){
   // Sill logs, then the courses: north and south walls on the even heights, east and west
   // half a course up, every log running past the corners.
   pwLogPiece([X0-.3,g+.02,Z0],[X1+.3,g+.02,Z0],.15,.8);pwLogPiece([X0-.3,g+.02,Z1],[X1+.3,g+.02,Z1],.15,.8);
-  const cut=(from,to,holes)=>{
+  const cut=(from,to,holes,k)=>{
     let parts=[[from,to]];
-    for(const [h0,h1] of holes)parts=parts.flatMap(([s,e])=>[[s,min(e,h0)],[max(s,h1),e]]).filter(([s,e])=>e-s>.05);
+    const recess=k%2?.006:0;
+    for(const [h0,h1] of holes)parts=parts.flatMap(([s,e])=>[[s,min(e,h0-recess)],[max(s,h1+recess),e]]).filter(([s,e])=>e-s>.05);
     return parts;
   };
   for(let k=0;k<9;k++){
-    const y=F-.1+k*course;
-    pwLogPiece([X0-.28,y,Z0],[X1+.28,y,Z0],R);
-    for(const [s,e] of cut(X0-.28,X1+.28,y>sill-.15&&y<lintel+.15?[[cx-1.25,cx-.55]]:[]))pwLogPiece([s,y,Z1],[e,y,Z1],R);
+    // The saw left each course a little proud or shy of its neighbours.
+    // Perfectly flush log ends overlap by up to two centimetres.
+    const end=i=>.249+.062*farHash(k,i),y=F-.1+k*course;
+    pwLogPiece([X0-end(1),y,Z0],[X1+end(2),y,Z0],R);
+    for(const [s,e] of cut(X0-end(3),X1+end(4),y>sill-.15&&y<lintel+.15?[[cx-1.25,cx-.55]]:[],k))pwLogPiece([s,y,Z1],[e,y,Z1],R);
     const ye=y+course/2;
-    pwLogPiece([X0,ye,Z0-.28],[X0,ye,Z1+.28],R);
+    pwLogPiece([X0,ye,Z0-end(5)],[X0,ye,Z1+end(6)],R);
     const holes=[];
     if(ye<doorTop+.1)holes.push(door);
     if(ye<lintel+R&&ye>sill-R)holes.push(win);
-    for(const [s,e] of cut(Z0-.28,Z1+.28,holes))pwLogPiece([X1,ye,s],[X1,ye,e],R);
+    for(const [s,e] of cut(Z0-end(7),Z1+end(8),holes,k))pwLogPiece([X1,ye,s],[X1,ye,e],R);
     if(k===7)skip(3); // One continuous log over the east window.
   }
   // The gables: logs shortening up to the ridge, and the ridge pole and purlins.
@@ -1611,13 +1732,13 @@ function pwShelter(){
   for(const t of [.5,1])for(const sg of [-1,1])pwLogPiece([X0-.55,eave+rise*(1-t)-.08,cz+sg*hz*t],[X1+.55,eave+rise*(1-t)-.08,cz+sg*hz*t],.075,.9);
   // The roof: bark slabs on boards, snow over them, an overhang at the eaves.
   for(const sg of [-1,1]){
-    const top=[0,ridge+.02,cz],low=[0,eave-rise*.45/hz+.02,cz+sg*(hz+.45)],dirv=norm(sub(low,top));
+    const top=[cx,ridge+.02,cz],low=[cx,eave-rise*.45/hz+.02,cz+sg*(hz+.45)],dirv=norm(sub(low,top));
     const nrm=norm(cross([1,0,0],dirv)),up=nrm[1]<0?mul(nrm,-1):nrm,len=hypot(...sub(low,top));
     const mid=lerp(top,low,.5);
-    block([cx,mid[1]+up[1]*.04,mid[2]+up[2]*.04],[2*hx+1.15,0,0],mul(dirv,len+.05),mul(up,.08),tint(0x4b3d32),SHINGLE);
+    block(at(mid,Y,.04/up[1]),[2*hx+1.15,0,0],sub(low,top),mul(Y,.08/up[1]),tint(0x4b3d32),SHINGLE);
     skip(2);
-    pwSnowPad([cx,mid[1]+up[1]*.078,mid[2]+up[2]*.078],[hx+.525,0,0],mul(dirv,len/2-.05),.07,{nu:10});
-    aside(farSeed('shelter/eave'+sg),()=>pwShelterEave(cx,hx+.527,low,dirv,up,sg));
+    pwSnowPad(at(mid,up,.078),[hx+.525,0,0],mul(dirv,len/2-.05),.07,{nu:10});
+    aside(farSeed('shelter/eave'+sg),()=>pwShelterEave(low,hx+.527,dirv,up,sg));
     // Icicles along the eave.
     for(let x=X0-.5;x<X1+.5;x+=rnd(.12,.3))if(rnd()<.65)pwIcicle([x,low[1]-.02,low[2]-sg*.03],rnd(.05,.42),rnd(.008,.018));
   }
@@ -1628,16 +1749,12 @@ function pwShelter(){
   for(const y of [eave-.3,ridge+.2])tube([pipe[0],y,pipe[2]],[pipe[0],y+.03,pipe[2]],.075,.075,pwIron,IRON,8);
   // The window, lit, in a frame of split poles, and its sash bars.
   const wz=(win[0]+win[1])/2,ww=win[1]-win[0],wh=lintel-sill;
-  face([X1+.005,sill,win[0]],[X1+.005,sill,win[1]],[X1+.005,lintel,win[1]],[X1+.005,lintel,win[0]],X,tint(0xffb36c,.95),LAMP);
-  face([X1-.005,sill,win[1]],[X1-.005,sill,win[0]],[X1-.005,lintel,win[0]],[X1-.005,lintel,win[1]],mul(X,-1),tint(0xffb36c,.7),LAMP);
   // A second, smaller window in the north wall, toward the heart of the wood.
-  const nw=[cx-1.25,cx-.55],nx=(nw[0]+nw[1])/2;
-  face([nw[1],sill,Z1+.005],[nw[0],sill,Z1+.005],[nw[0],lintel,Z1+.005],[nw[1],lintel,Z1+.005],Z,tint(0xffb36c,.85),LAMP);
-  face([nw[0],sill,Z1-.005],[nw[1],sill,Z1-.005],[nw[1],lintel,Z1-.005],[nw[0],lintel,Z1-.005],mul(Z,-1),tint(0xffb36c,.6),LAMP);
+  const nx=cx-.9;
   skip(20); // Both old window frames, now built as a pair below.
   aside(farSeed('shelter/reveals'),()=>{
-    pwSash([X1,sill,wz],Z,X,ww,wh);
-    pwSash([nx,sill,Z1],X,Z,.7,wh);
+    pwSash([X1,sill,wz],Z,X,ww,wh,.95,.7);
+    pwSash([nx,sill,Z1],X,Z,.7,wh,.85,.6);
     // Iron dogs turn round the pintle to bear on the shutter boards.
     for(const y of [sill+.055,lintel-.055]){
       const pivot=[X1+.185,y,win[1]+.053];
@@ -1688,23 +1805,16 @@ function pwShelter(){
   // The doorstep: a split log.
   beam([X1+.35,g+.08,door[0]-.15],[X1+.35,g+.08,door[1]+.15],.16,.32,pwGrey,WOOD);
   // Antlers over the door, bleached.
-  const skull=[X1+.12,doorTop+.3,(door[0]+door[1])/2],bone=tint(0xd8d0bf);
-  lump(skull,[.05,.06,.07],bone,ROCK,7,4,.1);
-  for(const sg of [-1,1]){
-    let p=add(skull,[0,.04,sg*.05]),d=norm([.35,.6,sg*.75]);
-    for(let i=0;i<4;i++){
-      const q=at(p,d,.13);tube(p,q,.017-i*.003,.014-i*.003,bone,ROCK,5);
-      const tine=at(q,norm([.45,1,sg*.1]),.09+.03*i);tube(q,tine,.01,.003,bone,ROCK,4);
-      p=q;d=norm(add(d,[0,.18,-sg*.22]));
-    }
-  }
+  const skull=[X1+.12,doorTop+.3,(door[0]+door[1])/2];
+  skip(54); // The old skull and sixteen branches.
+  aside(farSeed('shelter/antlers'),()=>pwAntlers(skull));
   aside(farSeed('shelter/snow'),()=>{
-    // Dark moss and clay between log courses, stopping at each opening.
+    // Recess the clay behind the cut ends, under the jambs.
     const clay=tint(0x4e4539),mid=F+.84;
     wallWithOpening([X1,mid,cz],Z,X,hz*2,2.04,.073,
-      [[skull[2]-cz,(doorTop-mid-1.02)/2,dw,doorTop-mid+1.02],[wz-cz,(sill+lintel)/2-mid,ww,wh]],clay,PLASTER);
-    wallWithOpening([cx,mid,Z1],X,Z,hx*2,2.04,.073,[[nx-cx,(sill+lintel)/2-mid,.7,wh]],clay,PLASTER);
-    box(cx,mid,Z0,hx*2,2.04,.073,clay,PLASTER);
+      [[skull[2]-cz,(doorTop-mid-1.02)/2,dw+.028,doorTop-mid+1.02],[wz-cz,(sill+lintel)/2-mid,ww+.028,wh]],clay,PLASTER);
+    wallWithOpening([cx,mid,Z1],X,Z,hx*2-.073,2.04,.073,[[nx-cx,(sill+lintel)/2-mid,.728,wh]],clay,PLASTER);
+    box(cx,mid,Z0,hx*2-.073,2.04,.073,clay,PLASTER);
     box(X0,mid,cz,.073,2.04,hz*2,clay,PLASTER);
     for(const side of [-1,1]){
       const x=cx+side*hx,n=mul(X,side);
@@ -1716,7 +1826,7 @@ function pwShelter(){
       aside(farSeed('shelter/gable'+side),()=>{
         const q=(u,y,d=.128)=>[x-side*d,y,cz+u];
         for(const s of [-1,1])
-          beam(q(s*1.803,eave-.089),q(0,ridge-.087),.177,.096,pwPlank);
+          plumbBeam(q(s*1.803,eave-.089),q(0,ridge-.087),.177,.096,pwPlank);
         beam(q(-1.778,eave+.048,.113),q(1.778,eave+.048,.113),.132,.133,pwGrey);
         for(const s of [-1,1]){
           const t=q(1.524*s,eave+.048,.169);
@@ -1725,8 +1835,9 @@ function pwShelter(){
       });
       for(const s of [-1,1]){
         const a=[x+side*.537,ridge+.022,cz],b=[a[0],eave-.3,cz+s*2.27];
-        beam(a,b,.16,.1,pwDark,WOOD,Y);
-        beam(add(a,[0,.09,0]),add(b,[0,.09,0]),.038,.128,pwGrey);
+        plumbBeam(a,b,.16,.1,pwDark);
+        const lip=[0,.099*hypot(1,(a[1]-b[1])/2.27),0];
+        plumbBeam(add(a,lip),add(b,lip),.038,.128,pwGrey);
         for(let k=0;k<13;k++){
           const t=(k+.4)/13,q=lerp(a,b,t);
           if(k%3===0)tube(at(q,X,.03*side),at(q,X,.063*side),.03,.023,pwTin,IRON,6,true);
@@ -1816,13 +1927,26 @@ function pwShelter(){
   for(const [dx,dz] of [[-.24,-.4],[.24,-.4],[-.24,.4],[.24,.4]])post(table[0]+dx,F+.35,table[1]+dz,.05,.7,.05,pwPlank);
   aside(farSeed('shelter/supper'),()=>pwTable(table,F));
   box(X0+.172,F+1.25,cz+.4,.22,.03,1.1,pwPlank);
-  for(let i=0;i<5;i++)lathe([X0+.191,F+1.265,cz-.05+i*.21],[[.045,0],[.045,.11],[.048,.113],[0,.115]],8,mul(pwTin,rnd(.7,1.3)),IRON);
+  const brass=tint(0xae874d);
+  for(let i=0;i<5;i++){
+    const base=[X0+.191,F+1.265,cz-.05+i*.21];
+    const r=[.048,.042,.054,.039,.047][i],h=[.105,.143,.097,.129,.16][i];
+    // The paper and its gilt stripe share their edges with the tin.
+    // Turn the shoulder back out under the rolled lip of the lid.
+    const metal=mul(pwTin,rnd(.7,1.3)),paper=i%2?pwGrey:tint(0x681927);
+    lathe(base,[[r,0],[r,.018]],8,metal,IRON);
+    lathe(base,[[r,.018],[r+.001,h*.695]],8,paper,CLOTH);
+    lathe(base,[[r+.001,h*.695],[r+.001,h*.74]],8,brass,BRASS);
+    lathe(base,[[r+.001,h*.74],[r,h*.76]],8,paper,CLOTH);
+    lathe(base,[[r,h*.76],[r,h*.89],[r*.81,h],[r*.94,h]],8,metal,IRON);
+    lathe(at(base,Y,h),[[r*.94,0],[r*.94,.019],[r*.63,.025],[.01,.025],[.009,.035],[0,.035]],8,brass,BRASS);
+  }
   aside(farSeed('shelter/hearth'),()=>{
     // A cast frame around the glowing stove door, a brass latch and fire bars.
     const [x,z]=stove;
     for(const s of [-1,1]){
       box(x+.33,F+.4,z+s*.12,.045,.23,.024,pwTin,IRON);
-      box(x+.33,F+.4+s*.1,z,.045,.024,.24,pwTin,IRON);
+      box(x+.33,F+.4+s*.1,z,.045,.024,.216,pwTin,IRON);
     }
     for(let i=-2;i<=2;i++)box(x+.337,F+.4,z+i*.042,.02,.19,.014,pwIron,IRON);
     tube([x+.35,F+.46,z+.12],[x+.358,F+.36,z+.19],.011,.016,tint(0xa18153),BRASS,6,true);
@@ -1844,20 +1968,26 @@ function pwShelter(){
   tube([cx-.2,ridge-.12,cz+.1],[cx-.2,ridge-.055,cz+.054],.009,.009,pwIron,IRON,5);
   // Outside: snowshoes against the wall, a frozen bucket, the chopping block and its
   // axe, and a stack of birch firewood under the south eave.
-  for(let i=0;i<2;i++){
-    const z=Z0+.18+i*.381,base=[X1+.47,farGround(X1+.47,z),z],top=[X1+.115,F+.85,z-.028];
-    const ring=[];for(let j=0;j<=14;j++){const a=j/14*TAU;ring.push(add(lerp(base,top,.5+.5*cos(a)),[0,0,sin(a)*.17*(1-.35*max(0,cos(a)))]))}
-    wire(ring,.012,tint(0x6a5038),WOOD,4);
-    for(let j=1;j<6;j++)wire([ring[j],ring[14-j]],.005,tint(0x8a7a60),CLOTH,3);
-    aside(farSeed('shelter/lacing'+i),()=>{
-      for(const row of [1,2,3,4,5,6])wire([ring[row],ring[13-row]],.004,tint(0x9e8261),CLOTH,3);
-    });
-  }
+  skip(76); // Two frames and their old crossbars.
+  aside(farSeed('shelter/lacing'),()=>{
+    for(let i=0;i<2;i++){
+      // The first frame leans against the projecting log ends.
+      const z=Z0+.047+i*.33,x=X1+(i?.47:.573);
+      pwSnowshoe([x,farGround(x,z)-.01,z],[X1+(i?.078:.238),F+.866,z-.024]);
+    }
+  });
   const bucket=[X1+.55,farGround(X1+.55,door[1]+.4)-.012,door[1]+.4];
   aside(farSeed('shelter/roses'),()=>pwDriedRoses(X1,F,cz));
   lathe(bucket,[[.123,0],[.127,.018],[.124,.025],[.148,.248],[.156,.26],[.15,.27],[.142,.26],[.137,.21]],10,pwTin,IRON);
   lathe(add(bucket,[0,.22,0]),[[.145,0],[0,.004]],10,pwIce,ICE);
-  wire([add(bucket,[-.15,.27,0]),add(bucket,[0,.42,0]),add(bucket,[.15,.27,0])],.005,pwIron,IRON,4);
+  skip(4);
+  aside(farSeed('shelter/bail'),()=>{
+    const p=(w,h)=>at(at(bucket,dir(1.17),w),Y,h);
+    for(const s of [-1,1])tube(p(.13*s,.225),p(.17*s,.225),.02,.015,brass,BRASS,6,true);
+    const bail=Array.from({length:9},(_,j)=>p(.161*cos(j*PI/8),.225+.198*sin(j*PI/8)));
+    wire([...bail.slice(0,4),...bail.slice(5)],.006,pwTin,IRON,4);
+    tube(bail[3],bail[5],.015,.015,pwPlank,WOOD,6,true);
+  });
   const block0=[cx+3.4,farGround(cx+3.4,cz-2.3),cz-2.3];
   birchTube(add(block0,[0,-.1,0]),add(block0,[0,.48,0]),.3,.28,pwBark(.85),10,0,.6,3);
   lathe(add(block0,[0,.48,0]),[[.28,0],[0,.01]],10,tint(0x8d775c),WOOD);
@@ -1980,8 +2110,8 @@ function pwAxe(stump){
 function pwTable([x,z],F){
   const t=(a,b,h=0)=>[x+a,F+.745+h,z+b],brass=tint(0xa57848);
   for(const s of [-1,1]){
-    beam(t(.24*s,-.4,-.092),t(.24*s,.4,-.092),.09,.037,pwDark);
-    for(const h of [-.092,-.56])beam(t(-.24,.4*s,h),t(.24,.4*s,h),.09,.038,pwDark);
+    beam(t(.24*s,-.375,-.092),t(.24*s,.375,-.092),.09,.037,pwDark);
+    for(const h of [-.092,-.56])beam(t(-.215,.4*s,h),t(.215,.4*s,h),.09,.038,pwDark);
     for(const b of [-.4,.4]){
       lathe(t(.24*s,b,-.744),[[.041,0],[.036,.047],[.039,.062],[.026,.092]],6,pwDark);
       const p=t(-.26,b,-.107);
@@ -2061,11 +2191,6 @@ function pwBedAndHearth(X0,Z1,cz,F,stove){
   const elbow=add(o,[.024,.073,.128]);
   tube(add(o,[0,.055,.071]),elbow,.031,.024,copper,BRASS,7);
   tube(elbow,add(o,[.043,.14,.169]),.025,.014,brass,BRASS,7);
-  for(let i=0;i<5;i++){
-    const base=[X0+.191,F+1.265,cz-.05+i*.21];
-    lathe(at(base,Y,.11),[[.049,0],[.049,.015],[.037,.024],[.011,.024],[.008,.034],[0,.034]],7,brass,BRASS);
-    lathe(at(base,Y,.019),[[.046,0],[.046,.063]],8,i%2?pwGrey:red,CLOTH);
-  }
   // Curved iron bedstead with cast brass finials.
   for(const end of [-1,1]){
     const xx=X0+1.35+end*.898,h=end<0?.767:.571;
@@ -2160,7 +2285,7 @@ function pwHighSeat(){
     box(...seat(0,.508,-.314),.143,.024,.244,pwDark,CLOTH);
     box(...seat(.073,.489,-.314),.014,.037,.033,brass,BRASS);
     for(const s of [-1,1]){
-      box(...seat(0,.484,-.314+s*.079),.147,.078,.013,tint(0x80492c),CLOTH);
+      box(...seat(0,.484,-.314+s*.079),.147,.082,.013,tint(0x80492c),CLOTH);
       box(...seat(0,.486,.216+s*.17),.302,.063,.018,tint(0x894434),CLOTH);
       // Side joists lap underneath the transverse bearers. Two
       // string courses on the shooting rail catch every loose paling.
@@ -2194,22 +2319,29 @@ function pwHighSeat(){
     // An extended brass glass resting on the shooting rail, held
     // between a pair of low wooden stops. A silk strap drops over it.
     const p=(x,h,d=0)=>[cx+x,P+1.07+h,cz-.85+d];
-    const lens=tint(0x284856),leather=tint(0x66302b);
+    const lens=tint(0x284856),leather=tint(0x66302b),height=.0645;
     for(const s of [-1,1]){
-      for(const d of [-1,1])box(...p(-.15+.248*s,.015,d*.064),.062,.031,.031,pwDark);
+      for(const d of [-1,1])box(...p(-.15+.248*s,.018,d*(s>0?.063:.053)),.062,.036,.034,pwDark);
     }
+    const glass=x=>p(x,height);
     for(const [a,b,r,col,mat] of [[-.559,-.413,.038,brass,BRASS],[-.419,-.233,.045,pwTin,IRON],
-      [-.238,.19,.059,leather,CLOTH],[.186,.283,.063,brass,BRASS]]){
-      tube(p(a,.06),p(b,.06),r,r,col,mat,10,true);
+      [-.238,.186,.059,leather,CLOTH],[.184,.283,.063,brass,BRASS]]){
+      tube(glass(a),glass(b),r,r,col,mat,10,true);
     }
     for(const [a,r] of [[-.558,.047],[-.418,.052],[-.228,.065],[.176,.066],[.278,.068]]){
-      tube(p(a-.014,.06),p(a+.014,.06),r,r,brass,BRASS,10,true);
+      tube(glass(a-.014),glass(a+.014),r,r,brass,BRASS,10,true);
     }
-    tube(p(.292,.06),p(.297,.06),.052,.05,lens,IRON,10,true);
+    tube(glass(.29),glass(.297),.052,.05,lens,IRON,10,true);
+    aside(farSeed('seat/glass'),()=>{
+      // Rolled brass edges on the leather, with two studs for the strap.
+      for(const x of [-.199,.147])tube(glass(x-.004),glass(x+.004),.061,.061,brass,BRASS,10,true);
+      for(const x of [-.224,.181])tube(p(x,height,.058),p(x,height,.078),.014,.01,brass,BRASS,6,true);
+      tube(glass(-.351),glass(-.338),.048,.048,brass,BRASS,10,true);
+    });
     const strap=[];
     for(let j=0;j<=12;j++){
       const f=j/12,w=sin(f*PI);
-      strap.push(p(-.224+.405*f,.063-.296*w*w,.062+.114*w));
+      strap.push(p(-.224+.405*f,height-.296*w*w,.066+.114*w));
     }
     wire(strap,.009,leather,CLOTH,4);
     // The dark lantern needs a hanger down from the sloping boards.
@@ -2379,18 +2511,36 @@ const rvQuad=(a,b,c,d,out,col,m)=>{rvFacet(a,b,c,out,col,m);rvFacet(a,c,d,out,co
 // snow, turf and ice. col(r, c) colours each point; for SNOW lay(r, c) gives how deep it lies
 // there and whether it lies on open ground. Rows may run round in rings, down to a point.
 function rvSheet(rows,out,col,m,lay){
-  const R=rows.length-1,C=rows[0].length-1,N=rows.map((row,r)=>row.map((_,c)=>{
-    const ring=hypot(...sub(row[0],row[C]))<1e-9,n=cross(sub(rows[min(R,r+1)][c],rows[max(0,r-1)][c]),sub(row[c<C?c+1:ring?1:C],row[c?c-1:ring?C-1:0])),l=hypot(...n);
-    return l<1e-9?norm(out):mul(n,(dot(n,out)<0?-1:1)/l);
-  }));
+  const R=rows.length-1,C=rows[0].length-1,N=rows.map((row,r)=>{
+    const ring=hypot(...sub(row[0],row[C]))<1e-9,prev=rows[max(0,r-1)],next=rows[min(R,r+1)];
+    return row.map((_,c)=>{
+      const n=cross(sub(next[c],prev[c]),sub(row[c<C?c+1:ring?1:C],row[c?c-1:ring?C-1:0])),l=hypot(...n);
+      return l<1e-9?norm(out):mul(n,(dot(n,out)<0?-1:1)/l);
+    });
+  });
   // Lay the grain so that it runs on up a slope: height and depth must add, not cancel.
-  const deep=N.reduce((t,row)=>t+row.reduce((q,n)=>q+n[2],0),0)>0?-.8:.8;
-  const grain=m===SNOW?lay:(r,c)=>{const q=rows[r][c];return m===ICE?[c*.2,r*.3]:[q[0]*.8+q[2]*.6,q[1]+q[2]*deep]};
-  for(let r=1;r<=R;r++)for(let c=1;c<=C;c++)for(const tri of [[[r-1,c-1],[r-1,c],[r,c]],[[r-1,c-1],[r,c],[r,c-1]]]){
-    const [a,b,d]=tri.map(([i,j])=>rows[i][j]),n=cross(sub(b,a),sub(d,a));
-    if(hypot(...n)<1e-5||m===SNOW&&max(...tri.map(([i,j])=>lay(i,j)[0]))<=0)continue;
-    const [i,j]=tri[0];
-    for(const [i2,j2] of dot(n,N[i][j])<0?[tri[0],tri[2],tri[1]]:tri)V(rows[i2][j2],N[i2][j2],...grain(i2,j2),col(i2,j2),m);
+  const deep=m!==SNOW&&m!==ICE&&N.reduce((t,row)=>t+row.reduce((q,n)=>q+n[2],0),0)>0?-.8:.8;
+  function point(r,c){
+    const p=rows[r][c];
+    let u,v;
+    if(m===SNOW)[u,v]=lay(r,c);
+    else if(m===ICE){u=c*.2;v=r*.3}
+    else{u=p[0]*.8+p[2]*.6;v=p[1]+p[2]*deep}
+    V(p,N[r][c],u,v,col(r,c),m);
+  }
+  // Work in row and column numbers. The two triangles share the
+  // first point and need no temporary arrays of corner pairs.
+  function tri(r,c,br,bc,cr,cc){
+    const a=rows[r][c],n=cross(sub(rows[br][bc],a),sub(rows[cr][cc],a));
+    if(hypot(...n)<1e-5||m===SNOW&&max(lay(r,c)[0],lay(br,bc)[0],lay(cr,cc)[0])<=0)return;
+    const flip=dot(n,N[r][c])<0;
+    point(r,c);
+    if(flip){point(cr,cc);point(br,bc)}
+    else{point(br,bc);point(cr,cc)}
+  }
+  for(let r=1;r<=R;r++)for(let c=1;c<=C;c++){
+    tri(r-1,c-1,r-1,c,r,c);
+    tri(r-1,c-1,r,c,r,c-1);
   }
 }
 // Snow over rows of points: lay(r, c) is how deep it lies, and it thins out into the colour
@@ -2649,7 +2799,13 @@ const pwIceTone=(a,b,edge)=>pwMix3(pwClearIce,pwMilkIce,clamp(smooth(.4,.68,farF
 // higher the ice lies a metres along u.
 function pwIceHole(o,u,L,r,K=18,level=()=>0){
   const v=[-u[2],0,u[0]],ph=rnd(0,TAU),black=tint(0x060c10);
-  const edge=k=>{const a=k/K*TAU,wob=1+.14*sin(a*3+ph)+.09*sin(a*5+ph*2);return [cos(a)*L*wob,(sin(a)*r+.3*r*sin(cos(a)*2.2+ph))*wob]};
+  // Let the banks meander independently, but pair them at the
+  // same distance along the lead. Crossed spans flicker on the water.
+  const bias=.14*sin(ph)+.09*sin(ph*2);
+  const edge=k=>{
+    const a=k/K*TAU,c=cos(a),wob=1+.14*sin(a*3+ph)+.09*sin(a*5+ph*2);
+    return [L*c*(1+c*bias),r*(sin(a)+.3*sin(c*2.2+ph))*wob];
+  };
   // d out from the water's edge, square to it, so the lip is as wide at the ends as beside.
   const pt=(k,d,h)=>{const [a,b]=edge(k),[c,e]=edge(k+.5),[f,g]=edge(k-.5),l=hypot(c-f,e-g);const s=a+(e-g)/l*d;return at(at(at(o,u,s),v,b-(c-f)/l*d),Y,h+level(s))};
   for(let k=0;k<K/2;k++){
@@ -3070,6 +3226,20 @@ function pwBridgeCrest(F,s,top,iron){
   // A bronze escutcheon where the lamp hangs.
   tube(P(0,.045,-.112),P(0,.045,.112),.093,.093,iron,IRON,8,true);
   for(const d of [-1,1])tube(P(0,.045,d*.108),P(0,.045,d*.132),.061,.032,brass,BRASS,8,true);
+  // One open eye between the two inner bars. The garnet is pinned
+  // through the upright and can be seen from either bank.
+  aside(farSeed('ravine/eye'+s),()=>{
+    tube(P(0,.301,-.05),P(0,.301,.05),.093,.093,brass,BRASS,12,true);
+    for(const sign of [-1,1]){
+      const rim=[];
+      for(let j=-4;j<=4;j++){
+        const t=j/4;
+        rim.push(P(.255*t,.301+sign*.122*(1-t*t)));
+      }
+      wire(rim,.017,brass,BRASS,5);
+      tube(P(0,.301,sign*.048),P(0,.301,sign*.082),.078,.045,tint(0xa13435),GARNET,10,true);
+    }
+  });
 }
 
 // An open lych gate above each end of the bridge. The old iron crest
@@ -3169,19 +3339,24 @@ function pwGateRoof(F,s,top){
 const PW_LAY=.5;
 function pwRopeKit(r,col,m){
   const near=()=>{
-    const n=12,ring=i=>Array.from({length:6},(_,k)=>{
-      const a=(i+k)*TAU/6,ridge=k%2,out=[0,cos(a),sin(a)];
-      return {p:[(i/n-.5)*PW_LAY,...mul(out,ridge?r:r*.7).slice(1)],n:norm(out),c:mul(col,ridge?1.25:.4)};
+    // Two crowns and a dark groove across each strand. The old six-sided
+    // sections turned a full facet per step, giving both edges saw teeth.
+    // End exactly one turn round so the next length picks up the twist.
+    const n=8,sides=9,ring=i=>Array.from({length:sides},(_,k)=>{
+      const a=(k/sides+i/n)*TAU,y=cos(a),z=sin(a),flank=1-k%3;
+      const radius=r*(flank?1:.691),slope=.46*flank;
+      return {p:[(i/n-.5)*PW_LAY,radius*y,radius*z],
+        n:norm([-slope*r*TAU/PW_LAY,y-slope*z,z+slope*y]),c:mul(col,flank?1.23:.18)};
     });
+    let A=ring(0);
     for(let i=0;i<n;i++){
-      const A=ring(i),B=ring(i+1);
-      for(let k=0;k<6;k++){
-        const j=(k+1)%6;
-        for(const t of [[A[k],A[j],B[j]],[A[k],B[j],B[k]]]){
-          const turned=dot(cross(sub(t[1].p,t[0].p),sub(t[2].p,t[0].p)),add(t[0].n,add(t[1].n,t[2].n)))<0;
-          for(const q of turned?[t[0],t[2],t[1]]:t)V(q.p,q.n,q.p[0]*4,(q.n[1]+1)*.05,q.c,m);
-        }
+      const B=ring(i+1);
+      for(let k=0;k<sides;k++){
+        const j=(k+1)%sides;
+        // Take the short diagonal across the helix.
+        for(const q of [A[k],A[j],B[k],A[j],B[j],B[k]])V(q.p,q.n,q.p[0]*4,(q.n[1]+1)*.05,q.c,m);
       }
+      A=B;
     }
   };
   return farKit([[near,5],[()=>tube([-PW_LAY/2,0,0],[PW_LAY/2,0,0],r*.93,r*.93,mul(col,.85),m,5),Infinity]]);
@@ -3191,6 +3366,23 @@ function pwRope(kit,points){
     const a=points[i-1],b=points[i],d=sub(b,a),l=hypot(...d),m=lerp(a,b,.5);
     farPlace(kit,m[0],m[2],{y:m[1],turn:atan2(d[2],d[0]),scale:[(l+.004)/PW_LAY,1,1],lean:[Math.asin(d[1]/l),0]});
   }
+}
+
+// Windblown snow caught at the feet of the nets. Follow each plank's own
+// camber and end grain so it never bridges the gaps or the snapped tread.
+function pwTreadSnow(end,inward,along,k,side){
+  const depth=farNoise(k*.33+1-side,side+2.4)-.58+.25*(farHash(k,side)-.5);
+  if(depth<=0)return;
+  const left=-.1+.073*farHash(k*side,9),right=.1-.068*farHash(k*side,8);
+  const rows=[0,.22,.67,1].map((t,i)=>{
+    const reach=.051+depth*(.252+.295*farHash(k*side,i))+.034*farHash(i,k);
+    const lift=.005+depth*(.029+.025*farHash(i,k+side));
+    const p=at(end,along,mix(left,right,t));
+    return [[.009,-.004],[.027,lift],[reach*.68,lift*.49],[reach,-.003]].map(([x,h])=>
+      at(at(p,inward,x),Y,.0225+(i===0||i===3?-.003:h)));
+  });
+  rvSnowSheet(rows,Y,(i,j)=>i===0||i===3||j===0||j===3?0:
+    clamp(.024+depth*2.6+.27*farHash(k+i,j))*(j===1?1:.51),pwPlank);
 }
 // The footbridge: a timber deck hung from iron cables between two frames of squared
 // posts, each with a lit lantern under its head beam, anchored to stone on both banks.
@@ -3211,6 +3403,8 @@ function pwFootbridge(){
     beam(a,b,.045,.2,mul(timber,rnd(.75,1.1)),WOOD);
     aside(farSeed('ravine/tread'+k),()=>{
       const d=norm(sub(b,a)),u=[F.u[0],0,F.u[1]];
+      if(!short)pwTreadSnow(a,d,u,k,-1);
+      pwTreadSnow(b,mul(d,-1),u,k,1);
       for(const t of short?[.676]:[.184,.816]){
         const p=at(lerp(a,b,t),Y,.026),edge=mul(d,.016),off=mul(u,.016);
         face(sub(sub(p,edge),off),sub(add(p,edge),off),add(add(p,edge),off),add(sub(p,edge),off),Y,iron,IRON);
