@@ -326,23 +326,33 @@ const field={
 // ---- Geometry gathered by place: triangles fall into square cells by their middle, so
 // each cell can be culled whole.
 class FarTiles {
-  constructor(size){this.size=size;this.cells=new Map();this.held=new Float64Array(36);this.corner=0}
+  constructor(size){
+    this.size=size;this.cells=new Map();this.lastKey=NaN;this.lastCell=null;
+    // Match the stream's format for a direct copy. Keep the original
+    // positions alongside for cell boundaries and exact culling boxes.
+    this.xyz=new Float64Array(9);this.held=new Float32Array(36);this.corner=0;
+  }
   // Two million corners pass through here at load, so they wait for their triangle in
   // plain numbers: an array for each would keep the garbage collector busy for a second.
   vertex(p,n,u,v,c,m){
-    const h=this.held,o=this.corner*12;
-    h[o]=p[0];h[o+1]=p[1];h[o+2]=p[2];h[o+3]=n[0];h[o+4]=n[1];h[o+5]=n[2];
+    const h=this.held,o=this.corner*12,x=this.xyz,t=this.corner*3;
+    h[o]=x[t]=p[0];h[o+1]=x[t+1]=p[1];h[o+2]=x[t+2]=p[2];
+    h[o+3]=n[0];h[o+4]=n[1];h[o+5]=n[2];
     h[o+6]=u;h[o+7]=v;h[o+8]=c[0];h[o+9]=c[1];h[o+10]=c[2];h[o+11]=m;
     if(++this.corner<3)return;
     this.corner=0;
     // A cell's key in one number; the valley spans far fewer than 2048 cells a side.
-    const i=floor((h[0]+h[12]+h[24])/3/this.size),j=floor((h[2]+h[14]+h[26])/3/this.size),key=(i+1024)*2048+j+1024;
-    let cell=this.cells.get(key);
-    if(!cell)this.cells.set(key,cell={stream:new Stream(),lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
-    cell.stream.triangle(h);
-    const {lo,hi}=cell;
-    for(let k=0;k<36;k+=12)for(let a=0;a<3;a++){
-      const q=h[k+a];
+    const i=floor((x[0]+x[3]+x[6])/3/this.size),j=floor((x[2]+x[5]+x[8])/3/this.size),key=(i+1024)*2048+j+1024;
+    // Neighbouring triangles usually stay in the same cell.
+    if(key!==this.lastKey){
+      let cell=this.cells.get(key);
+      if(!cell)this.cells.set(key,cell={stream:new Stream(),lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
+      this.lastKey=key;this.lastCell=cell;
+    }
+    const {stream,lo,hi}=this.lastCell;
+    stream.triangle(h);
+    for(let k=0;k<9;k+=3)for(let a=0;a<3;a++){
+      const q=x[k+a];
       if(q<lo[a])lo[a]=q;
       if(q>hi[a])hi[a]=q;
     }

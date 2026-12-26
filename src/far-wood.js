@@ -2506,18 +2506,36 @@ const rvQuad=(a,b,c,d,out,col,m)=>{rvFacet(a,b,c,out,col,m);rvFacet(a,c,d,out,co
 // snow, turf and ice. col(r, c) colours each point; for SNOW lay(r, c) gives how deep it lies
 // there and whether it lies on open ground. Rows may run round in rings, down to a point.
 function rvSheet(rows,out,col,m,lay){
-  const R=rows.length-1,C=rows[0].length-1,N=rows.map((row,r)=>row.map((_,c)=>{
-    const ring=hypot(...sub(row[0],row[C]))<1e-9,n=cross(sub(rows[min(R,r+1)][c],rows[max(0,r-1)][c]),sub(row[c<C?c+1:ring?1:C],row[c?c-1:ring?C-1:0])),l=hypot(...n);
-    return l<1e-9?norm(out):mul(n,(dot(n,out)<0?-1:1)/l);
-  }));
+  const R=rows.length-1,C=rows[0].length-1,N=rows.map((row,r)=>{
+    const ring=hypot(...sub(row[0],row[C]))<1e-9,prev=rows[max(0,r-1)],next=rows[min(R,r+1)];
+    return row.map((_,c)=>{
+      const n=cross(sub(next[c],prev[c]),sub(row[c<C?c+1:ring?1:C],row[c?c-1:ring?C-1:0])),l=hypot(...n);
+      return l<1e-9?norm(out):mul(n,(dot(n,out)<0?-1:1)/l);
+    });
+  });
   // Lay the grain so that it runs on up a slope: height and depth must add, not cancel.
-  const deep=N.reduce((t,row)=>t+row.reduce((q,n)=>q+n[2],0),0)>0?-.8:.8;
-  const grain=m===SNOW?lay:(r,c)=>{const q=rows[r][c];return m===ICE?[c*.2,r*.3]:[q[0]*.8+q[2]*.6,q[1]+q[2]*deep]};
-  for(let r=1;r<=R;r++)for(let c=1;c<=C;c++)for(const tri of [[[r-1,c-1],[r-1,c],[r,c]],[[r-1,c-1],[r,c],[r,c-1]]]){
-    const [a,b,d]=tri.map(([i,j])=>rows[i][j]),n=cross(sub(b,a),sub(d,a));
-    if(hypot(...n)<1e-5||m===SNOW&&max(...tri.map(([i,j])=>lay(i,j)[0]))<=0)continue;
-    const [i,j]=tri[0];
-    for(const [i2,j2] of dot(n,N[i][j])<0?[tri[0],tri[2],tri[1]]:tri)V(rows[i2][j2],N[i2][j2],...grain(i2,j2),col(i2,j2),m);
+  const deep=m!==SNOW&&m!==ICE&&N.reduce((t,row)=>t+row.reduce((q,n)=>q+n[2],0),0)>0?-.8:.8;
+  function point(r,c){
+    const p=rows[r][c];
+    let u,v;
+    if(m===SNOW)[u,v]=lay(r,c);
+    else if(m===ICE){u=c*.2;v=r*.3}
+    else{u=p[0]*.8+p[2]*.6;v=p[1]+p[2]*deep}
+    V(p,N[r][c],u,v,col(r,c),m);
+  }
+  // Work in row and column numbers. The two triangles share the
+  // first point and need no temporary arrays of corner pairs.
+  function tri(r,c,br,bc,cr,cc){
+    const a=rows[r][c],n=cross(sub(rows[br][bc],a),sub(rows[cr][cc],a));
+    if(hypot(...n)<1e-5||m===SNOW&&max(lay(r,c)[0],lay(br,bc)[0],lay(cr,cc)[0])<=0)return;
+    const flip=dot(n,N[r][c])<0;
+    point(r,c);
+    if(flip){point(cr,cc);point(br,bc)}
+    else{point(br,bc);point(cr,cc)}
+  }
+  for(let r=1;r<=R;r++)for(let c=1;c<=C;c++){
+    tri(r-1,c-1,r-1,c,r,c);
+    tri(r-1,c-1,r,c,r,c-1);
   }
 }
 // Snow over rows of points: lay(r, c) is how deep it lies, and it thins out into the colour

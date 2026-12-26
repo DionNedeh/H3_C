@@ -200,19 +200,22 @@ function villageSheet(P,D,{round=false,gone=null,mid=null,paint=null,ground=0}={
   }
   const s=up<0?-1:1;
   const put=(i,j)=>{
-    const p=P[i][j],n=mul(N[i][j],s),painted=paint&&paint(i%I,j);
+    const p=P[i][j],n=s>0?N[i][j]:mul(N[i][j],-1),painted=paint&&paint(i,j);
     if(painted&&painted[1]!==SNOW)V(p,n,p[0]*.1+p[1]*.07,p[2]*.3+p[1]*.21,...painted);
     else V(p,n,painted?painted[2]:smooth(-.012,ground?.08:.05,D[i][j]),ground,painted?painted[0]:villageUnder,SNOW);
   };
-  const tri=(a,b,c)=>{
-    const [A,B,C]=[a,b,c].map(([i,j])=>P[i][j]);
-    if(max(D[a[0]][a[1]],D[b[0]][b[1]],D[c[0]][c[1]])<=0||hypot(...cross(sub(B,A),sub(C,A)))<1e-6)return;
-    for(const q of s>0?[a,c,b]:[a,b,c])put(...q);
+  const tri=(i,j,bi,bj,ci,cj)=>{
+    if(max(D[i][j],D[bi][bj],D[ci][cj])<=0)return;
+    const a=P[i][j];
+    if(hypot(...cross(sub(P[bi][bj],a),sub(P[ci][cj],a)))<1e-6)return;
+    put(i,j);
+    if(s>0){put(ci,cj);put(bi,bj)}
+    else{put(bi,bj);put(ci,cj)}
   };
   for(let i=0;i<(round?I:I-1);i++)for(let j=0;j<J-1;j++){
     if(gone&&gone(i,j))continue;
     const k=(i+1)%I;
-    tri([i,j],[k,j],[k,j+1]);tri([i,j],[k,j+1],[i,j+1]);
+    tri(i,j,k,j,k,j+1);tri(i,j,k,j+1,i,j+1);
   }
 }
 // Sample positions along a length l: close together at the ends, where the snow rounds off.

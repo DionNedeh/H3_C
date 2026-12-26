@@ -147,6 +147,33 @@ function check(){
     }
   }
 
+  // A float rounds both faces of this boundary to 32. Keep the cell
+  // choice and bounds in metres, even after returning to a prior cell.
+  {
+    const t=new FarTiles(32),left=32-1e-8;
+    const addFace=(x,id,m)=>{
+      for(const p of [[x,0,1],[x,1,1],[x,0,2]])t.vertex(p,X,id,0,paint,m);
+    };
+    addFace(left,0,ROCK);addFace(left,1,FIR);addFace(32,2,ROCK);addFace(left,3,ROCK);
+    assert.equal(t.cells.size,2);
+    const [a,b]=t.cells.values();
+    assert.equal(a.hi[0],left);assert.equal(b.lo[0],32);
+    assert.equal(a.stream.cutout,true);assert.equal(b.stream.cutout,false);
+    assert.deepEqual(Array.from(a.stream.merged().filter((_,i)=>i%36===6)),[0,1,3]);
+  }
+  // Just one corner carries snow. Keep the visible triangle in its
+  // original winding with each depth attached to the right corner.
+  {
+    const points=[[[0,0,0],[1,0,0]],[[0,0,1],[1,0,1]]],depth=[[0,1],[0,0]];
+    for(const make of [
+      ()=>villageSheet(points,depth,{paint:(i,j)=>[paint,SNOW,depth[i][j]]}),
+      ()=>rvSheet(points,Y,()=>paint,SNOW,(i,j)=>[depth[i][j],0])
+    ]){
+      const a=mesh(make,1);
+      assert.deepEqual([0,12,24].map(i=>[a[i],a[i+2],a[i+6]]),[[0,0,0],[1,1,0],[1,0,1]]);
+    }
+  }
+
   // Shallow metalwork is sensitive to inverted vertex normals at the
   // rim. Check all three corners, both faces and the pole fans of each
   // turned shape. Work away from the origin to include float rounding.
@@ -271,6 +298,24 @@ function check(){
       assert.equal(vertices[indices[i]*12+k],raw[i*12+k]);
   }
 
+  // The cabin prefix stays put. Sort the rest by square and height,
+  // preserving ties and omitting a roof face that nobody can see.
+  {
+    const s=new Stream(),expected=[];
+    function leaf(x,y,z,id,m=FIR){
+      for(const p of [[x,y,z],[x,y,z+.2],[x+.2,y,z]])s.vertex(p,Y,id,0,paint,m);
+    }
+    leaf(9,6,9,-1);
+    for(let i=0;i<200;i++){
+      const x=i%5-2,z=i%7-3,y=i%3;
+      leaf(x,y,z,i);
+      expected.push([i,zOrder(512+x,512+z)+(y>1?2**22:0)]);
+      if(i%5===0)leaf(x,8,z,-2,SHINGLE);
+    }
+    layBySquares(s,1,1,3);
+    const ids=Array.from(s.merged().filter((_,i)=>i%36===6));
+    assert.deepEqual(ids,[-1,...expected.sort((a,b)=>a[1]-b[1]).map(q=>q[0])]);
+  }
   // Terrain is already ordered by square. Build the spans in place, and
   // keep culling with the packed bounds once the construction rows are gone.
   {

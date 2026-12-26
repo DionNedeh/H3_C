@@ -1965,9 +1965,10 @@ function facesAway(){
 // The undergrowth is scattered in no order, so any view of it would draw nearly all of it. Lay the triangles from the given vertex on down again square by square, and leave
 // out what lies wholly in the ground: the undersides of the stones, the feet of posts and roots.
 function layBySquares(stream,size,head,from=0){
-  const all=stream.merged(),rest=all.subarray(from*12),faces=facesAway(),order=new Float64Array(rest.length/36);
-  const square=q=>floor(q/(3*size))+512;
-  let kept=0;
+  const all=stream.merged(),rest=all.subarray(from*12),faces=facesAway();
+  const square=q=>floor(q/(3*size))+512,tiles=new Map(),tileAt=new Uint32Array(rest.length/36);
+  // Count the surviving words in each square. Tile zero marks discarded triangles.
+  const offsets=[0];
   for(let b=0;b<rest.length;b+=36){
     if(faces(rest,b))continue;
     let v=b;
@@ -1975,19 +1976,26 @@ function layBySquares(stream,size,head,from=0){
     if(v===b+36)continue;
     // What is above the head lies apart from the rest, for the views that look up or down.
     const high=rest[b+1]+rest[b+13]+rest[b+25]>3*head?2**22:0;
-    // The square and then the place in the old order, in one number to sort by.
-    order[kept++]=(high+zOrder(square(rest[b]+rest[b+12]+rest[b+24]),square(rest[b+2]+rest[b+14]+rest[b+26])))*2**24+b/36;
+    const key=high+zOrder(square(rest[b]+rest[b+12]+rest[b+24]),square(rest[b+2]+rest[b+14]+rest[b+26]));
+    let id=tiles.get(key);
+    if(!id){id=offsets.length;tiles.set(key,id);offsets.push(0)}
+    offsets[id]+=36;tileAt[b/36]=id;
   }
-  // Read the original stream directly and allocate only the triangles that survive.
-  // A separate copy of the unsorted outdoor geometry would include the buried faces too.
-  const sorted=new Float32Array(from*12+kept*36);
+  // Sort just the occupied squares, turn counts into write offsets, then walk
+  // the triangles once in their original order. The order within each square
+  // stays intact, including all the coincident edges.
+  let n=from*12;
+  for(const key of [...tiles.keys()].sort((a,b)=>a-b)){
+    const id=tiles.get(key),count=offsets[id];offsets[id]=n;n+=count;
+  }
+  const sorted=new Float32Array(n);
   if(from)sorted.set(all.subarray(0,from*12));
-  let o=from*12;
-  for(const k of order.subarray(0,kept).sort()){
-    const b=k%2**24*36;
-    for(let j=0;j<36;j++)sorted[o++]=rest[b+j];
+  for(let i=0,b=0;i<tileAt.length;i++,b+=36){
+    const id=tileAt[i];if(!id)continue;
+    let o=offsets[id];for(let j=0;j<36;j++)sorted[o++]=rest[b+j];
+    offsets[id]=o;
   }
-  stream.parts=[sorted];stream.count=o/12;
+  stream.parts=[sorted];stream.count=n/12;
 }
 function layOutdoors(){
   layBySquares(terrain,4,99);layBySquares(solid,3,4.5,indoorsEnd);layBySquares(plants,4,2.2);layBySquares(woods,8,3);
