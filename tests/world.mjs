@@ -347,6 +347,19 @@ function check(){
     }
     assert.equal(face,36);
   }
+  // A vertical cut just outside the grout should meet stone on
+  // all four sides. Check both widths of the chimney breast.
+  {
+    const x=2.595,z=-3.568;
+    const stack=[...far.tiles.cells.values()].filter(c=>c.lo[0]<x+.62&&c.hi[0]>x-.62&&
+      c.lo[2]<z+.62&&c.hi[2]>z-.62&&c.hi[1]>2).map(c=>c.stream.merged());
+    for(const [y,w,d] of [[2.5,.985,1.068],[5.2,.758,.871]]){
+      for(const axis of [X,Z])for(const s of [-1,1]){
+        const p=at([x,y,z],axis,s*((axis===X?w:d)*.5+.001));
+        assert(stack.some(a=>rayHit(p,at(p,Y,.9),a,ROCK)),'Loose chimney facing at '+p);
+      }
+    }
+  }
   // The offerings at both portal stones used to stand in the grass.
   // Probe the actual slate under each group, including the low side
   // where drifting snow used to bury half the row.
