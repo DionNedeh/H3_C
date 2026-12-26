@@ -829,9 +829,77 @@ function check(){
       const p=[x+u,ceiling(d),z+d];
       assert(cells.some(c=>rayHit(p,at(p,Y,.044),c.stream.merged(),SHINGLE)),'Missing shelter roof');
     }
+    // Both pipe bands turn in and meet the flue at the lower edge.
+    for(const h of [1.56,3.21]){
+      const p=[x-1.25+.068,F+h,z-1.05];
+      assert(cells.some(c=>rayHit(at(p,Y,-.004),at(p,Y,.004),c.stream.merged(),IRON)),'Detached stovepipe band');
+    }
     const lip=[x-1.8631,F+1.36,z+.374];
     assert(cells.some(c=>rayHit(lip,at(lip,Y,.004),c.stream.merged(),IRON)),'Detached lid on the middle tin');
     for(const room of far.rooms)assert(room.pitch.length===3&&room.pitch.every(Number.isFinite));
+  }
+  // Keep the lowest stem in each level of bracken and every grass
+  // blade in contact with the soil, including the steeper slopes.
+  for(const kit of [PW.plants.bracken,...PW.plants.tussocks])for(const lod of kit.lods){
+    const a=lod.stream.merged();
+    let roots=0,low=Infinity;
+    for(let i=0;i<a.length;i+=12)low=min(low,a[i+1]);
+    for(let i=0;i<a.length;i+=12){
+      if(a[i+11]!==GRASS||(kit===PW.plants.bracken?a[i+1]!==low:a[i+7]!==0))continue;
+      for(const {rows:r} of kit.places){
+        const world=j=>r[j]*a[i]+r[j+1]*a[i+1]+r[j+2]*a[i+2]+r[j+3];
+        assert(world(4)<=farGround(world(0),world(8))+.003,'Floating blade in the Pale Wood');
+        roots++;
+      }
+    }
+    assert(roots,'Missing Pale Wood stem roots');
+  }
+  // Probe the tilted litter at both distances, including the leaves
+  // near the edge of each patch. Keep the heels grounded and the
+  // blades above the surface even where the trail changes slope.
+  for(const [level,lod] of PW.plants.litter.lods.entries()){
+    const a=lod.stream.merged(),stride=36*(level?2:6);
+    let leaves=0,show=0;
+    for(let i=0;i<a.length&&a[i+11]===GRASS;i+=stride){
+      for(const {rows:r} of PW.plants.litter.places){
+        const gap=k=>{
+          const p=j=>r[j]*a[k]+r[j+1]*a[k+1]+r[j+2]*a[k+2]+r[j+3];
+          return p(4)-farGround(p(0),p(8));
+        };
+        assert(gap(i)<.001,'Loose leaf above the birch trail');
+        for(let j=i+12;j<i+stride;j+=12)if(gap(j)>0){show++;break}
+        leaves++;
+      }
+    }
+    assert(show>leaves*.92,'Buried leaf litter in the Pale Wood');
+  }
+  // Dead grass at the ravine hangs from the torn edge of the turf.
+  // Probe actual triangles around the bridge because the height field
+  // turns under the ledge.
+  {
+    const near=[...far.tiles.cells.values()].filter(c=>c.lo[0]<9&&c.hi[0]>-9&&c.lo[2]<-192&&c.hi[2]>-217);
+    const data=near.map(c=>({lo:c.lo,hi:c.hi,t:c.stream.merged()}));
+    let found=0;
+    for(const {t:a} of data)for(let i=0;i<a.length;i+=36){
+      if(a[i+11]!==GRASS||abs(a[i])>8||abs(a[i+2]+204)>10||a[i+1]-a[i+25]<.07)continue;
+      if(a[i+7]!==0||a[i+19]!==0||a[i+31]!==1)continue;
+      const p=[0,1,2].map(j=>(a[i+j]+a[i+j+12])*.5);
+      assert(data.some(({lo,hi,t})=>p[0]>=lo[0]-.01&&p[0]<=hi[0]+.01&&p[2]>=lo[2]-.01&&p[2]<=hi[2]+.01&&
+        (rayHit(at(p,Y,-.003),at(p,Y,.003),t,MOSS)||
+        rayHit(at(p,Z,-.003),at(p,Z,.003),t,MOSS))),'Loose tuft on the ravine lip');
+      found++;
+    }
+    assert(found,'No tufts on the ravine lip');
+  }
+  // At the far west wall, the ice rides over the gravel hump
+  // before it disappears beneath the lintel.
+  {
+    const {x,z,a}=pwCave();
+    for(const u of [x-.3,x-a]){
+      const p=[u,farGround(u,z)+.01,z];
+      assert([...far.tiles.cells.values()].some(c=>c.lo[0]<=u&&c.hi[0]>=u&&c.lo[2]<=z&&c.hi[2]>=z&&
+        rayHit(p,at(p,Y,.45),c.stream.merged(),ICE)),'Buried ice at ravine cave');
+    }
   }
   // Sample the edge of the spring and confirm that the actual ice lip
   // is exposed all around the pool, including on the bank by the pail.
