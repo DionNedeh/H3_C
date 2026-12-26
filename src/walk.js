@@ -57,11 +57,14 @@ const fenceLines=()=>fences??=[-1,1].map(d=>fencePosts.filter(p=>p[2]===d).sort(
 function blocked(x,z,doorAngle=doorSwing.angle,barredAngle=barredSwing.angle){
   for(const [cx,cz,r] of solidCircles)if(hypot(x-cx,z-cz)<r+BODY)return true;
   for(const [x0,x1,z0,z1] of solidBoxes)if(x>x0-BODY&&x<x1+BODY&&z>z0-BODY&&z<z1+BODY)return true;
-  // Fence posts, and the rails between neighbours on the same side.
+  // Posts are sorted by z. A rail can only reach as far as its two
+  // endpoints, and it has slightly less clearance than a post.
+  const pad=.1+BODY;
   for(const line of fenceLines())for(let i=0;i<line.length;i++){
-    const [px,pz]=line[i],next=line[i+1];
-    if(hypot(x-px,z-pz)<.1+BODY)return true;
-    if(next&&segmentDistance(x,z,px,pz,next[0],next[1])<.08+BODY)return true;
+    const p=line[i],next=line[i+1],dz=z-p[1];
+    if(dz < -pad)break;
+    if(dz<=pad&&hypot(x-p[0],dz)<pad)return true;
+    if(next&&z-next[1]<=pad&&segmentDistance(x,z,p[0],p[1],next[0],next[1])<.08+BODY)return true;
   }
   if(barredAngle>.004){
     const [bx,bz]=barredTip(barredAngle);
@@ -73,7 +76,10 @@ function blocked(x,z,doorAngle=doorSwing.angle,barredAngle=barredSwing.angle){
 const standable=(x,z)=>walkZones.some(inside=>inside(x,z))&&!blocked(x,z);
 // Move by (dx, dz), sliding along whatever stops the full step.
 function walkTo(x,z,dx,dz){
-  for(const [a,b] of [[x+dx,z+dz],[x+dx,z],[x,z+dz]])if(standable(a,b))return [a,b];
+  const a=x+dx,b=z+dz;
+  if(standable(a,b))return [a,b];
+  if(standable(a,z))return [a,z];
+  if(standable(x,b))return [x,b];
   return [x,z];
 }
 // Floor height under the viewer: the ground, the steps up to the porch, or the boards.

@@ -162,7 +162,9 @@ const touchables={
 };
 // The nearest thing within reach along a ray, or null. All of them are in the room.
 function reachFor(o,d){
-  if(region!==0)return null;
+  // Even at the tip of its swing the front door stays behind z = 0,
+  // and the other targets are deeper inside. No trail ray can reach them.
+  if(region!==0||o[2]>REACH)return null;
   let best=null,near=REACH;
   for(const name in touchables){
     if(!available(name))continue;
@@ -460,7 +462,8 @@ function frame(now){
     }
   }
   // The director sees the same view the frame will draw, every frame, drawn or not.
-  const aspect=innerWidth/innerHeight;
+  // Read the viewport once before the prompt and guide update the DOM.
+  const width=innerWidth,height=innerHeight,aspect=width/height;
   const eye=[x,eyeHeight+(walking&&!paused?.018*sin(walk*9.84):0),z];
   let forwardDir=[sin(yaw)*cos(pitch),sin(pitch),-cos(yaw)*cos(pitch)],sight=fov;
   // A closer look turns the view toward the thing and narrows it, on the real clock,
@@ -502,8 +505,8 @@ function frame(now){
   if(sound)sound.update(listener(walking&&!paused),dt);
   if(changed)subframe=0;
   if(!paused||changed||subframe<10){
-    let ratio=still?1:min(devicePixelRatio||1,sqrt(2880000/(innerWidth*innerHeight)))*(paused?1:scale);
-    const w=max(1,Math.round(innerWidth*ratio)),h=max(1,Math.round(innerHeight*ratio));
+    const ratio=still?1:min(devicePixelRatio||1,sqrt(2880000/(width*height)))*(paused?1:scale);
+    const w=max(1,Math.round(width*ratio)),h=max(1,Math.round(height*ratio));
     const shot={eye,focus:add(eye,forwardDir),fov:viewAngle};
     if(still){
       const samples=clamp(floor(+options.get('samples')||12),1,32);

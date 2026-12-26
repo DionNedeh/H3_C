@@ -2,6 +2,7 @@
 // The front bolt catches once per visit from a fresh preset. Only crossing the
 // threshold releases it. Returning from the ruin leaves both doors usable.
 const peakAt=12.6,guideAt=peakAt+.48;
+const pulses=[1,3.7,5.4,6.7,7.8,8.7,9.45,10.1,10.65,11.1,11.47,11.76,12.02];
 const ritual={age:-1,crossed:false,echo:-1,distance:0};
 const sealed=()=>ritual.age>=0&&!ritual.crossed;
 const canLift=()=>ritual.crossed||ritual.age>=guideAt;
@@ -28,8 +29,9 @@ function updateRitual(dt){
   const sc=director.scene;
   if(sealed()&&dt){
     const old=ritual.age,age=ritual.age+=dt;
-    for(const beat of [1,3.7,5.4,6.7,7.8,8.7,9.45,10.1,10.65,11.1,11.47,11.76,12.02]){
-      if(old<beat&&age>=beat)play('pulse',[sin(beat*12)*2,2,-5.5],.48+.041*beat);
+    if(old<peakAt)for(const beat of pulses){
+      if(age<beat)break;
+      if(old<beat)play('pulse',[sin(beat*12)*2,2,-5.5],.48+.041*beat);
     }
     if(old<peakAt&&age>=peakAt)play('rupture',mirrorPoint);
     if(old<guideAt&&age>=guideAt){coldTried=0;play('latch',coldSeam,.58)}
@@ -52,7 +54,9 @@ function updateRitual(dt){
 const mirrorPoint=[...mirrorAt,mirrorZ],barPoint=[-2.3,1.9,-5.43];
 const promptBox=document.getElementById('prompt'),hint=document.getElementById('hint'),mark=document.getElementById('mark');
 const actions={door:'Push door',handset:'Lift receiver',sketch:'Study sketch',journal:'Examine journal'};
-function guidance({eye,forward,fov,aspect},barredMoved){
+let markView=null;
+function guidance(view,barredMoved){
+  const {eye,forward,fov,aspect}=view;
   const held=look&&look.t<look.hold;
   const target=held?null:reachFor(eye,forward);
   const guide=sealed()&&canLift();
@@ -75,7 +79,13 @@ function guidance({eye,forward,fov,aspect},barredMoved){
   if(hint.textContent!==msg)hint.textContent=msg;
   const hideMark=hidden||paused||!guide||held||target==='barred';
   if(mark.hidden!==hideMark)mark.hidden=hideMark;
-  if(!mark.hidden){
+  if(!hideMark){
+    // The bar is fixed. Project the marker again only when the camera changes.
+    const prev=markView;
+    if(prev&&fov===prev.fov&&aspect===prev.aspect&&
+      eye[0]===prev.eye[0]&&eye[1]===prev.eye[1]&&eye[2]===prev.eye[2]&&
+      forward[0]===prev.forward[0]&&forward[1]===prev.forward[1]&&forward[2]===prev.forward[2])return;
+    markView=view;
     const delta=sub(barPoint,eye),right=norm(cross(forward,Y)),up=cross(right,forward);
     const depth=max(.01,dot(forward,delta))*Math.tan(fov*.5);
     let u=dot(delta,right)/(depth*aspect),v=-dot(delta,up)/depth;

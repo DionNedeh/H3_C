@@ -535,9 +535,11 @@ void main(){
 }`;
 // The planes of the view volume, each [a, b, c, d] with a·x + b·y + c·z + d >= 0 inside.
 function farFrustum(m){
-  const row=r=>[m[r],m[4+r],m[8+r],m[12+r]];
-  const w=row(3),planes=[];
-  for(const r of [0,1,2])for(const s of [1,-1])planes.push(w.map((v,i)=>v+s*row(r)[i]));
+  const planes=[];
+  for(let r=0;r<3;r++){
+    planes.push([m[3]+m[r],m[7]+m[4+r],m[11]+m[8+r],m[15]+m[12+r]]);
+    planes.push([m[3]-m[r],m[7]-m[4+r],m[11]-m[8+r],m[15]-m[12+r]]);
+  }
   return planes;
 }
 // Only what shows through the doorway, on the side of it away from the eye: the planes
@@ -647,9 +649,71 @@ function farBoxDistance(p,lo,hi){
   return sqrt(dx*dx+dy*dy+dz*dz);
 }
 
+// Gather disjoint runs into a single instance buffer. Each selection is
+// queued once per view and its final offset is set by upload(), before drawing.
+function farInstanceBatch(gl,size=1<<22){
+  const buffer=gl.createBuffer(),gathered=[];
+  gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+  gl.bufferData(gl.ARRAY_BUFFER,size,gl.STREAM_DRAW);
+  let rows=new Float32Array(1<<14),at=0,bytes=0,generation=0;
+  function queue(kit,l,r,cross=false,shadow=false,mirrorY=null){
+    let total=0;
+    for(let i=1;i<r.length;i+=2)total+=r[i];
+    // The main view, both reflection groups and the shadow pass can
+    // each keep one selection per level without evicting one another.
+    const slots=kit.lods[l].selections??=[];
+    const slot=shadow?3:mirrorY===null?0:cross?2:1;
+    const last=slots[slot]??={generation:-1,first:0,runs:[]};
+    const d=[kit,l,buffer,0,total,cross];
+    gathered.push(d,r,last);bytes+=total*48;
+    return d;
+  }
+  function upload(){
+    if(!gathered.length)return;
+    // Reserve the worst case before reusing any offset. Orphaning the
+    // store invalidates every selection, including those of other views.
+    if(at+bytes>size){
+      size=max(size,bytes*2);at=0;generation++;
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,size,gl.STREAM_DRAW);
+    }
+    // Stage all disjoint runs in order and upload once per pass. Most runs are a copy or
+    // two at a cell's edge: those are moved number by number, without a view made for each.
+    if(rows.byteLength<bytes)rows=new Float32Array(max(bytes/4,rows.length*2));
+    let offset=0;
+    for(let g=0;g<gathered.length;g+=3){
+      const d=gathered[g],r=gathered[g+1],last=gathered[g+2],data=d[0].data;
+      // The transforms are immutable. Identical ordered [first,count]
+      // pairs still name exactly the same rows until the buffer wraps.
+      if(last.generation===generation&&last.runs.length===r.length){
+        let i=0;
+        while(i<r.length&&last.runs[i]===r[i])i++;
+        if(i===r.length){d[3]=last.first;continue}
+      }
+      d[3]=last.first=at/48+offset/12;
+      last.generation=generation;
+      last.runs.length=r.length;
+      for(let i=0;i<r.length;i+=2){
+        last.runs[i]=r[i];last.runs[i+1]=r[i+1];
+        const from=r[i]*12,length=r[i+1]*12;
+        if(length>192)rows.set(data.subarray(from,from+length),offset);
+        else for(let k=0;k<length;k++)rows[offset+k]=data[from+k];
+        offset+=length;
+      }
+    }
+    if(offset){
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      gl.bufferSubData(gl.ARRAY_BUFFER,at,rows,0,offset);
+      at+=offset*4;
+    }
+    gathered.length=0;bytes=0;
+  }
+  return {queue,upload};
+}
+
 // Sets up the far side's drawing in the renderer's context. tools carries the renderer's
 // program(), target(), texture() and its depth-only program.
-function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowSize}){
+function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowSize,bind}){
   const n=FIELD.n,tex2=gl.TEXTURE_2D;
   const useField=program(fieldVS,farFieldFS),useFieldDepth=program(fieldPreVS,prepassPureFS);
   const useFieldPrePure=program(fieldPreVS,prepassPureFS),useFieldPreMirrorY=program(fieldPreVS,prepassMirrorYFS),useFieldPreClip=program(fieldPreVS,prepassClipFS);
@@ -687,7 +751,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   gl.bindVertexArray(null);
   const tileCount=index.length;
   // Every visible tile is one instance of the same grid.
-  const tileRows={buffer:gl.createBuffer(),size:1<<16,at:0};
+  const tileRows={buffer:gl.createBuffer(),size:1<<16,at:0,generation:0};
   gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
   gl.bindVertexArray(tileVAO);
   for(const i of [1,2]){gl.enableVertexAttribArray(i);gl.vertexAttribDivisor(i,1)}
@@ -718,6 +782,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     return {bytes,floats:new Float32Array(bytes.buffer),ints:new Int32Array(bytes.buffer),count:0};
   }
   const safeTiles=tileBatch(),crossTiles=tileBatch();
+  // Keep one list for each of the main view, reflection and shadow map.
+  const tileLists=Array.from({length:3},()=>({generation:-1,at:0,words:[]}));
   function tiles(eye,planes,detail=1.7,smallest=16,mirrorY=null){
     safeTiles.count=crossTiles.count=0;
     const [ex,ey,ez]=eye;
@@ -740,21 +806,28 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       batch.ints[k+4]=Math.round((x0-FIELD.x0)/FIELD.step);
       batch.ints[k+5]=Math.round((z0-FIELD.z0)/FIELD.step);
     })(pyramid.length-1,0,0);
-    // Reserve both groups together so wrapping the buffer cannot orphan
-    // the first upload before the reflection uses it.
-    const bytes=(safeTiles.count+crossTiles.count)*24;
-    gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
-    if(tileRows.at+bytes>tileRows.size){
-      tileRows.at=0;
-      gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
+    // Both groups together fit in one batch. Compare all six words of each
+    // row, including the float bit patterns, before reusing its GPU offset.
+    const last=tileLists[mirrorY!==null?1:smallest===16?0:2];
+    const rows=safeTiles.ints,split=safeTiles.count*6,length=split+crossTiles.count*6;
+    for(let i=split;i<length;i++)rows[i]=crossTiles.ints[i-split];
+    let same=0;
+    if(last.generation===tileRows.generation&&last.words.length===length){
+      while(same<length&&last.words[same]===rows[same])same++;
     }
-    return [uploadTiles(safeTiles),uploadTiles(crossTiles)];
-  }
-  function uploadTiles(batch){
-    const offset=tileRows.at,bytes=batch.count*24;
-    if(bytes)gl.bufferSubData(gl.ARRAY_BUFFER,offset,batch.bytes,0,bytes);
-    tileRows.at+=bytes;
-    return [offset,batch.count];
+    if(same<length){
+      const bytes=length*4;
+      gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
+      if(tileRows.at+bytes>tileRows.size){
+        tileRows.at=0;tileRows.generation++;
+        gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
+      }
+      gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,safeTiles.bytes,0,bytes);
+      last.at=tileRows.at;last.generation=tileRows.generation;tileRows.at+=bytes;
+      last.words.length=length;
+      for(let i=same;i<length;i++)last.words[i]=rows[i];
+    }
+    return [[last.at,safeTiles.count],[last.at+split*4,crossTiles.count]];
   }
   let tileOffset=-1;
   function drawTiles([offset,count]){
@@ -854,8 +927,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       gl.bindVertexArray(null);
     }
   }
-  const gather={buffer:gl.createBuffer(),size:1<<22,at:0,rows:new Float32Array(1<<14)};
-  gl.bindBuffer(gl.ARRAY_BUFFER,gather.buffer);gl.bufferData(gl.ARRAY_BUFFER,gather.size,gl.STREAM_DRAW);
+  const gather=farInstanceBatch(gl);
   // Draws one of kitDraws' draws: [kit, level, buffer, first, count, crossMirror].
   function drawRun(d){
     const lod=d[0].lods[d[1]],buffer=d[2],first=d[3];
@@ -874,8 +946,8 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   for(const kit of far.kits)kit.runs=[kit.lods.map(()=>[]),kit.lods.map(()=>[])];
   // The kits' draws for one pass, each [kit, level, buffer, first, count, crossMirror].
   function kitDraws(eye,planes,shadow=false,mirrorY=null){
-    const draws=[],gathered=[];
-    let bytes=0,kit,lods,B,runsSafe,runsCross;
+    const draws=[];
+    let kit,lods,B,runsSafe,runsCross;
     const ex=eye[0],ey=eye[1],ez=eye[2];
     if(planes)cullBy(planes);
     // One walk and one tally serve every kit, working on whichever is current. The walk
@@ -911,10 +983,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
         const r=runs[l];
         if(!r.length||!lods[l].stream.count)continue;
         if(r.length===2){draws.push([kit,l,kit.instances,r[0],r[1],cross]);continue}
-        let total=0;
-        for(let i=1;i<r.length;i+=2)total+=r[i];
-        const d=[kit,l,gather.buffer,0,total,cross];
-        draws.push(d);gathered.push(d,r);bytes+=total*48;
+        draws.push(gather.queue(kit,l,r,cross,shadow,mirrorY));
       }
     };
     for(let ki=0;ki<far.kits.length;ki++){
@@ -936,29 +1005,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       emit(runsSafe,false);
       if(runsCross)emit(runsCross,true);
     }
-    if(!gathered.length)return draws;
-    gl.bindBuffer(gl.ARRAY_BUFFER,gather.buffer);
-    if(gather.at+bytes>gather.size){
-      gather.size=max(gather.size,bytes*2);gather.at=0;
-      gl.bufferData(gl.ARRAY_BUFFER,gather.size,gl.STREAM_DRAW);
-    }
-    // Stage all disjoint runs in order and upload once per pass. Most runs are a copy or
-    // two at a cell's edge: those are moved number by number, without a view made for each.
-    if(gather.rows.byteLength<bytes)gather.rows=new Float32Array(max(bytes/4,gather.rows.length*2));
-    const rows=gather.rows;
-    let offset=0;
-    for(let g=0;g<gathered.length;g+=2){
-      const d=gathered[g],r=gathered[g+1],data=d[0].data;
-      d[3]=(gather.at/48+offset/12)|0;
-      for(let i=0;i<r.length;i+=2){
-        const from=r[i]*12,length=r[i+1]*12;
-        if(length>192)rows.set(data.subarray(from,from+length),offset);
-        else for(let k=0;k<length;k++)rows[offset+k]=data[from+k];
-        offset+=length;
-      }
-    }
-    gl.bufferSubData(gl.ARRAY_BUFFER,gather.at,gather.rows,0,offset);
-    gather.at+=bytes;
+    gather.upload();
     return draws;
   }
   function drawKits(eye,planes,shadow=false){
@@ -984,7 +1031,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     shadowVP=product(ortho(66,50,1,900),view(at(center,farMoon,420),center));
     // Keep the shadow texel grid fixed in world space when the map recentres.
     for(const i of [12,13])shadowVP[i]=Math.round(shadowVP[i]*shadowMap.w*.5)*2/shadowMap.w;
-    gl.bindFramebuffer(gl.FRAMEBUFFER,shadowMap.buffer);gl.viewport(0,0,shadowMap.w,shadowMap.h);
+    bind(shadowMap);
     // Without the depth test nothing is written to the map, and the frame before left it off.
     gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
     const planes=farFrustum(shadowVP);

@@ -185,6 +185,29 @@ function check(){
     assert(a.visible(planes,product(translation([0,0,-5]),rotation(1,PI))));
   }
 
+  // Keep a run across the first page boundary, then start another on
+  // the next triangle. A shorter second mesh reuses the upload storage.
+  for(const count of [520,174]){
+    const s=new Stream(),raw=new Float32Array(count*36),tri=new Float64Array(36),buffers=[];
+    for(let i=0;i<count;i++){
+      const x=i<171?0:9;
+      for(let k=0;k<3;k++)tri.set([x+(k===1?1:0),k===2?1:0,-3,...Z,i%7,0,...paint,ROCK],12*k);
+      raw.set(tri,i*36);
+      s.triangle(tri);
+    }
+    s.chunk(2);
+    assert.deepEqual([...s.cellSpan],[0,513,513,count*3-513]);
+    assert.deepEqual([...s.cellBox],[0,0,-3,1,1,-3,9,0,-3,10,1,-3]);
+    s.upload({
+      createVertexArray(){},createBuffer(){},bindVertexArray(){},bindBuffer(){},
+      vertexAttribPointer(){},enableVertexAttribArray(){},bufferData(target,data){buffers.push(data.slice())}
+    });
+    const [vertices,indices]=buffers;
+    assert.equal(indices.length,count*3);
+    for(let i=0;i<indices.length;i++)for(let k=0;k<12;k++)
+      assert.equal(vertices[indices[i]*12+k],raw[i*12+k]);
+  }
+
   // Terrain is already ordered by square. Build the spans in place, and
   // keep culling with the packed bounds once the construction rows are gone.
   {
@@ -668,6 +691,38 @@ function check(){
     }
     assert(kept>2000);
   });
+
+  // A stationary main view can keep disjoint instance rows across a reflection.
+  // When the buffer wraps, even the unchanged reflection must be uploaded again.
+  {
+    let gpu,uploads=0;
+    const draws=farInstanceBatch({
+      createBuffer(){return {}},bindBuffer(){},
+      bufferData(target,size){gpu=new Float32Array(size/4)},
+      bufferSubData(target,at,data,start,n){gpu.set(data.subarray(start,start+n),at/4);uploads++}
+    },6*48);
+    const kit={lods:[{}],data:Float32Array.from({length:48},(_,i)=>floor(i/12)+1)};
+    const runs=[0,1,2,1],mirror=[1,1,3,1];
+    const pass=(list,level=null)=>{
+      const d=draws.queue(kit,0,list,false,false,level);
+      draws.upload();
+      return [gpu[d[3]*12],gpu[(d[3]+1)*12]];
+    };
+    assert.deepEqual(pass(runs),[1,3]);
+    assert.deepEqual(pass(mirror,0),[2,4]);
+    assert.deepEqual(pass(runs),[1,3]);
+    assert.equal(uploads,2);
+    runs[2]=3;
+    assert.deepEqual(pass(runs),[1,4]);
+    assert.deepEqual(pass(mirror,0),[2,4]);
+    assert.equal(uploads,4);
+    // Only the group that crosses the water needs fresh storage.
+    const safe=draws.queue(kit,0,mirror,false,false,0);
+    const crossing=draws.queue(kit,0,runs,true,false,0);
+    draws.upload();
+    assert.deepEqual([safe[3],crossing[3],uploads],[0,2,5]);
+    assert.deepEqual([gpu[0],gpu[12],gpu[24],gpu[36]],[2,4,1,4]);
+  }
 }
 // Load the same definitions as the game, omitting startup and the DOM.
 const definitions=scripts.filter(script=>script.startsWith('\n// ')&&
