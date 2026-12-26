@@ -886,7 +886,7 @@ function farInstanceBatch(gl,size=1<<22){
     }
     gathered.length=0;bytes=fresh=0;
   }
-  return {queue,upload};
+  return {buffer,queue,upload};
 }
 
 // Sets up the far side's drawing in the renderer's context. tools carries the renderer's
@@ -1070,6 +1070,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   // buffer, and a quadtree over the cells finds the largest blocks that lie wholly in view
   // at one level of detail: each such block is one draw, and runs that meet are joined.
   // Every copy still shows at the level its own cell's distance picks, as cell by cell.
+  const gather=farInstanceBatch(gl);
   for(const kit of far.kits){
     const byCell=new Map();
     for(const pl of kit.places){
@@ -1123,8 +1124,14 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     // All transforms now live in buffer order. Release the construction
     // objects and their individual 12-float arrays.
     kit.places.length=0;
-    kit.instances=gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    // Dense ground cover nearly always draws disjoint runs. Use the
+    // same staging buffer for its occasional single run too, instead
+    // of keeping another full copy of every placement on the GPU.
+    if(data.byteLength>256*1024)kit.instances=gather.buffer;
+    else{
+      kit.instances=gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    }
     for(const lod of kit.lods){
       lod.hull=farLodHull(lod.stream);
       if(k===1){
@@ -1141,7 +1148,6 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       gl.bindVertexArray(null);
     }
   }
-  const gather=farInstanceBatch(gl);
   const localPlanes=Array.from({length:6},()=>[0,0,0,0]);
   const buildingGap=drawSome.multi?drawSome.maxGap:8192;
   function drawRun(d){
@@ -1206,7 +1212,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       for(let l=0;l<runs.length;l++){
         const r=runs[l];
         if(!r.length||!lods[l].stream.count)continue;
-        if(r.length===2){draws.push([kit,l,kit.instances,r[0],r[1],cross]);continue}
+        if(r.length===2&&kit.instances!==gather.buffer){draws.push([kit,l,kit.instances,r[0],r[1],cross]);continue}
         draws.push(gather.queue(kit,l,r,cross,shadow,mirrorY));
       }
     };

@@ -840,11 +840,19 @@ function check(){
   // The heightmap fetches are unclamped at the centres, including the
   // last column and skirt. Record what reaches WebGL for a split view.
   {
-    const old={height:far.height,tiles:far.tiles,glassTiles:far.glassTiles};
+    const old={height:far.height,tiles:far.tiles,glassTiles:far.glassTiles,kits:far.kits};
     far.tiles=far.glassTiles=new FarTiles(32);
     far.height=new Float32Array(FIELD.n*FIELD.n);
     far.height.fill(10,512*FIELD.n);
-    let verts,index,rows,copies=0;
+    // A dense kit shares the same storage for long and short runs.
+    // Put its only visible copy at the very end of one leaf cell.
+    far.kits=[];
+    const cover=farKit([[()=>{}]]),sprout=cover.bounds=cover.lods[0].stream=new BoundStream();
+    for(const p of [[0,0,0],[.5,0,0],[0,.5,0]])sprout.vertex(p,Z,0,0,paint,ROCK);
+    for(let i=0;i<5500;i++)farPlace(cover,1,-144,{y:5});
+    farPlace(cover,7,-144,{y:5,turn:.7});
+    const last=cover.places.at(-1).rows;
+    let verts,index,rows,copies=0,row;
     const noop=()=>{};
     const gl=new Proxy({
       createBuffer:()=>({}),createVertexArray:()=>({}),
@@ -854,6 +862,7 @@ function check(){
       },
       bufferSubData(t,offset,data,start,length){
         if(data instanceof Int16Array){rows=data.slice(start,start+length);copies++}
+        if(data instanceof Float32Array&&length===12)row={offset,data:data.slice(start,start+length)};
       }
     },{get:(o,k)=>o[k]||noop});
     const field=farRenderer(gl,{program:()=>noop,texture:noop,drawSome:noop});
@@ -893,6 +902,11 @@ function check(){
       assert.deepEqual([...index.subarray(i+6,i+12)],[a,c,b,d,f,e]);
       assert.equal(index[i+2],index[prefix+top+(k+12)%skirt+1]);
     }
+    const clipped=field.plan(view,[[1,0,0,-6]]);
+    const d=clipped.kOpSafeOpen[0];
+    assert(row&&d&&d[2]===cover.instances);
+    assert.equal(d[3]*48,row.offset);assert.equal(d[4],1);
+    assert.deepEqual(row.data,last);
     Object.assign(far,old);
   }
 
