@@ -1681,7 +1681,6 @@ vec3 fromHalf(ivec2 c){
   return rays*vec3(q*2.-1.,1.)*halfZ(c);
 }
 float ambientShadow(ivec2 fc,vec3 p,float z,float seed){
-  if(z>36.)return 1.;
   vec3 a=fromHalf(fc+ivec2(1,0))-p,b=p-fromHalf(fc-ivec2(1,0));
   vec3 c=fromHalf(fc+ivec2(0,1))-p,d=p-fromHalf(fc-ivec2(0,1));
   vec3 n=normalize(cross(dot(a,a)<dot(b,b)?a:b,dot(c,c)<dot(d,d)?c:d));
@@ -1717,6 +1716,7 @@ float ign(vec2 p){return fract(52.9829189*fract(dot(p,vec2(.06711056,.00583715))
 void main(){
   ivec2 fc=ivec2(gl_FragCoord.xy);
   float z=halfZ(fc);
+  if(z>36.){outAV=vec4(0.,0.,0.,1.);return;}
   vec2 q=(vec2(fc)*2.+.5)*pixel;
   vec3 p=rays*vec3(q*2.-1.,1.)*z;
   float seed=fract(ign(gl_FragCoord.xy)+vp[0][0]*1627.+vp[2][1]*421.);
