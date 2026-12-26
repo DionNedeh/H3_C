@@ -2096,7 +2096,7 @@ function farMereBoathouse(){
     farMereCompass(P(-.987,top,bench[2]+.237));
   });
   skip(80); // Four coils of ten sections.
-  for(let i=0;i<4;i++)farMereHoop(P(-1.55,top+.013+i*.027,bench[2]+.32),X,Z,.14-i*.008,.016,10,4,CLOTH,()=>T.rope);
+  for(let i=0;i<4;i++)farMereHoop(P(-1.55,top+.013+i*.023,bench[2]+.32),X,Z,.14-i*.008,.016,10,4,CLOTH,()=>T.rope);
   // Tools hung on a rail over the bench.
   beam(P(-1.9,F+1.98,HL-.09),P(.9,F+1.98,HL-.09),.05,.04,T.dark);
   const steel=tint(0x656466);
