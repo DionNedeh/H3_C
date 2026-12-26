@@ -821,6 +821,16 @@ function check(){
       const [x,,z]=f.p(.596,0,1.497);
       assert(farBlocked(x,z,farGround(x,z)),'No collision for displaced slab');
     }
+    if(build===boatCradle){
+      // The last strake rakes out furthest. The pale caps must
+      // still cover the outer corners of both tarred stems.
+      const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<f.x+3&&c.hi[0]>f.x-3&&
+        c.lo[2]<f.z+3&&c.hi[2]>f.z-3).map(c=>c.stream.merged());
+      for(const end of [-1,1])for(const edge of [-1,1]){
+        const p=f.p(end*(2.678+.09),1.826,edge*.0945);
+        assert(cells.some(c=>rayHit(at(p,Y,.01),at(p,Y,.06),c,WOOD)),'Exposed end of the boat stem');
+      }
+    }
   }
   assert.equal(plots.length,plotSites.length);
   for(const site of plots){

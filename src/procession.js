@@ -52,14 +52,14 @@ function deadLetters(ground,base,light){
   for(let i=-5;i<=5;i++){
     const a=[i*.077,seat+.132,-.299],b=crest(i*.174);
     tube(a,b,.021,.012,iron,IRON,5);
-    tube(lerp(a,b,.67),lerp(a,b,.742),.028,.028,gold,BRASS,5);
+    tube(lerp(a,b,.67),lerp(a,b,.742),.028,.028,gold,BRASS,6,true);
   }
   const W={o:[0,seat+.328,-.311],u:X,n:Z};
   villagePlate(W,[[.213,0],[.083,.098],[-.083,.098],[-.213,0],[-.083,-.098],[.083,-.098]],.035,-.043,iron,IRON);
   for(const s of [-1,1]){
     const eye=[];
     for(let i=0;i<=10;i++)eye.push(villageAt(W,.17*cos(i*PI*.1),s*.064*sin(i*PI*.1),.042));
-    wire(eye,.008,gold,BRASS,5);
+    farMoulding(eye,.008,gold,BRASS,5);
   }
   tube(villageAt(W,0,0,.036),villageAt(W,0,0,.053),.051,.047,gold,BRASS,12,true);
   lump(villageAt(W,0,0,.054),[.023,.043,.014],red,GARNET,8,4,0);
@@ -142,7 +142,7 @@ function deadLetters(ground,base,light){
       tube(at(p,Y,-.031),at(p,Y,.032),.019,.019,iron,IRON,6,true);
     }
     tube([x+.116,y+.909,z+.219],[x+.116,y+.909,z+.243],.016,.015,gold,BRASS,7,true);
-    lathe([x,y+1.555,z],[[.135,0],[.058,.083],[.075,.113],[.035,.157],[0,.175]],9,iron,IRON);
+    lathe([x,y+1.555,z],[[.111,-.023],[.135,0],[.058,.083],[.075,.113],[.035,.157],[0,.175]],9,iron,IRON);
   });
   // A squat glass lantern on a stone pier at the other end of the seat.
   const g=ground(1.488,0),p=[1.488,g,0];
@@ -151,12 +151,64 @@ function deadLetters(ground,base,light){
   box(p[0],g+.681,0,.528,.112,.531,tint(0xa69d93),ROCK);
   lathe(p,[[.184,.729],[.193,.821],[.131,.865],[.149,.901]],8,iron);
   lathe(p,[[.136,.887],[.169,1.187],[0,1.204]],8,[1.34,.641,.243],LAMP);
-  lathe(p,[[.194,1.184],[.204,1.216],[.052,1.359],[.032,1.412],[0,1.453]],8,iron);
+  lathe(p,[[.127,1.175],[.194,1.184],[.204,1.216],[.052,1.359],[.032,1.412],[0,1.453]],8,iron);
   for(let i=0;i<8;i++){
     const d=dir(i*PI/4);
     tube(at(at(p,Y,.86),d,.142),at(at(p,Y,1.192),d,.176),.014,.014,iron,IRON,5);
   }
   light(p[0],g+1.031,.07,[2.93,1.449,.58],5.43);
+}
+
+// In the shelter the ink has bled away to strokes. The enamel line
+// and the four station pins are still bright, like the winged wheel.
+function porterBoard(iron,brass,paper){
+  const red=tint(0x732536),ink=lerp(iron,paper,.13);
+  const dash=(x,y,w,h,col=ink)=>box(x,y,w>h?-.687:-.688,w,h,.006,col,CLOTH);
+  for(const s of [-1,1]){
+    dash(.536*s,1.629,.006,.974);
+    dash(0,1.629+.49*s,1.077,.006);
+    for(const y of [1.172,2.087]){
+      const pin=[.502*s,y,-.689];
+      tube(pin,at(pin,Z,.011),.013,.011,brass,BRASS,7,true);
+    }
+    for(let j=0;j<3;j++)dash((.141-j*.013)*s,2.051-.016*j,.14-j*.032,.01,red);
+  }
+  dash(-.011,1.592,.005,.826,red);
+  dash(0,2.002,.521,.004);
+  const hub=[0,2.051,-.682];
+  tube(at(hub,Z,-.011),hub,.046,.046,iron,IRON,12,true);
+  tube(hub,at(hub,Z,.005),.039,.039,brass,BRASS,12,true);
+  for(let i=0;i<8;i++){
+    const a=i*TAU/8,q=add(hub,[.026*cos(a),.026*sin(a),.003]);
+    tube(q,at(q,Z,.005),.008,.008,iron,IRON,5,true);
+  }
+  tube(hub,at(hub,Z,.011),.015,.011,iron,IRON,8,true);
+
+  // Fine rules and columns of faded marks on the left, keeping
+  // the old twelve rows without adding any readable place names.
+  for(let j=0;j<12;j++){
+    const y=1.237+j*.067;
+    if(j%3===0)dash(-.279,y-.033,.454,.006,red);
+    const a=rnd(.044,.123),b=rnd(.057,.15);
+    dash(-.496+a*.5,y,a,.013);
+    dash(-.473+a+b*.5,y,b,rnd(.008,.014));
+    for(const x of [-.155,-.107,-.072])dash(x,y,rnd(.012,.029),.014,iron);
+  }
+  for(const x of [-.183,-.132])dash(x,1.605,.004,.804,red);
+
+  const stops=[[.133,1.198],[.291,1.482],[.273,1.834],[.466,2.044]];
+  for(let i=1;i<stops.length;i++){
+    const pt=([x,y])=>[x,y,-.681];
+    tube(pt(stops[i-1]),pt(stops[i]),.014,.014,red,CLOTH,6);
+  }
+  for(const [x,y] of stops){
+    const u=x>.244?-.1:.1;
+    dash(x+u,y,.086,.012);
+    dash(x+u*.873,y-.019,.063,.007);
+    tube([x,y,-.689],[x,y,-.665],.045,.041,iron,IRON,12,true);
+    tube([x,y,-.668],[x,y,-.654],.037,.032,brass,BRASS,12,true);
+    tube([x,y,-.655],[x,y,-.652],.021,.019,red,CLOTH,10,true);
+  }
 }
 
 // A wind harp among the first dead trees. The soundboard has split,
@@ -217,7 +269,7 @@ function windHarp(ground,base,light){
       // The three slipped ends curl behind the tensioned strings.
       // A long tail in front crossed the stone in the eye.
       const side=i<12?-1:1;
-      wire([b,add(b,[0,-.307,-.044]),add(b,[.021*side,-.533,-.129]),
+      farMoulding([b,add(b,[0,-.307,-.044]),add(b,[.021*side,-.533,-.129]),
         add(b,[.113*side,-.571,-.158]),add(b,[.163*side,-.498,-.145])],.006,gold,BRASS,4);
     }else tube(a,b,i%3?.005:.009,.005,i%3?gold:marble,BRASS,4);
     tube(b,at(b,Z,.143),.026,.022,iron,IRON,5,true);
@@ -251,8 +303,8 @@ function windHarp(ground,base,light){
     for(const s of [-1,1]){
       const p=soundBoard((s<0?8:9)/24);
       for(let j=-1;j<2;j++){
-        const start=add(p,[0,.036*j,.053*j]);
-        tube(start,add(start,[-s*rnd(.018,.051),.007,.013]),.017,.002,tint(0x937556),WOOD,4);
+        const start=add(p,[s*.022,.036*j,.053*j]);
+        tube(start,add(start,[-s*rnd(.04,.073),.007,.013]),.017,.002,tint(0x937556),WOOD,4);
       }
     }
   });
@@ -264,7 +316,7 @@ function windHarp(ground,base,light){
       const a=i*PI/16;
       arc.push(add(pendant,[.506*cos(a),s*.221*sin(a),.019]));
     }
-    wire(arc,.019,gold,BRASS,6);
+    farMoulding(arc,.019,gold,BRASS,6);
   }
   // Snow along the crest of the upper chord and over the plinth.
   const P=[],D=[];
@@ -339,9 +391,8 @@ function burialPlot({frame,name,sources},ground){
     }
     const line=(a,b,r=.017,c=metal)=>tube(p(...a),p(...b),r,r,c,BRASS,5,true);
     const ring=(cx,cy,r,weight)=>{
-      const pts=[];
-      for(let k=0;k<=16;k++)pts.push(p(cx+r*cos(k*TAU/16),cy+r*sin(k*TAU/16)));
-      wire(pts,weight,metal,BRASS,5);
+      farMereHoop(p(cx,cy),X,Y,r,weight,24,5,BRASS,()=>metal);
+      skip(32);
     };
     if(j){
       line([0,h-.274],[0,h+.136],.026);
@@ -352,8 +403,9 @@ function burialPlot({frame,name,sources},ground){
       line([0,1.758],[0,1.169],.037);
       line([-.24,1.663],[.24,1.663],.026);
       for(const s of [-1,1]){
-        line([0,1.169],[s*.153,1.219],.028);
-        line([s*.153,1.219],[s*.292,1.36],.026);
+        const arm=[p(0,1.169),p(s*.083,1.187),p(s*.153,1.219),p(s*.226,1.278),p(s*.292,1.36)];
+        roomPipe(arm,.027,metal,BRASS,7,true);
+        skip(4);
         villagePlate(W,[[s*.311,1.451],[s*.184,1.342],[s*.323,1.302]],.271,.185,metal,BRASS);
         tube(p(.203*s,1.663,.184),p(.203*s,1.663,.271),.023,.016,metal,BRASS,6,true);
       }
@@ -374,12 +426,12 @@ function burialPlot({frame,name,sources},ground){
       ring(0,1.813,.084,.017);
       line([0,1.908],[0,1.962],.012);
     }else{
-      for(let k=0;k<16;k++){
-        if(k===9||k===10)continue;
-        const tip=(i,r)=>[r*cos(i*TAU/16),1.441+r*sin(i*TAU/16)];
-        line(tip(k,.312),tip(k+1,.312),.033);
-        if(k%2===0)line(tip(k,.079),tip(k,.302),.016);
-      }
+      // Follow the rim between the two broken ends. Leave the
+      // missing spoke out, just as on the wheel at the burned house.
+      const tip=(i,r)=>[r*cos(i*TAU/16),1.441+r*sin(i*TAU/16)];
+      roomPipe(Array.from({length:29},(_,k)=>p(...tip(11+k*.5,.312))),.033,metal,BRASS,7,true);
+      skip(28);
+      for(let k=0;k<16;k+=2)if(k!==10)line(tip(k,.079),tip(k,.302),.016);
       ring(0,1.441,.079,.024);
       line([-.29,.99],[.29,.99]);
     }
@@ -399,7 +451,7 @@ function burialPlot({frame,name,sources},ground){
         rope.push(p(.046*cos(theta),1.622-.39*t,.256+.046*sin(theta)));
       }
       rope.push(p(-.137,1.088,.263),p(-.203,1.115,.237),p(-.249,1.217,.199));
-      wire(rope,.012,tint(0xb29c79),BARK,5);
+      farMoulding(rope,.012,tint(0xb29c79),BARK,5);
     }else if(!j&&woodland){
       for(const s of [-1,1])for(let i=0;i<3;i++){
         const a=s*(.281-i*.051)*.69,b=1.46+.159*i;
@@ -416,8 +468,8 @@ function burialPlot({frame,name,sources},ground){
       villagePlate(W,[[.271,.912],[.221,.966],[-.221,.966],[-.271,.912],
         [-.221,.858],[.221,.858]],.214,.187,iron,IRON);
       for(const s of [-1,1]){
-        line([s*.044,.921,.223],[s*.158,.921,.223],.009);
-        line([s*.044,.895,.223],[s*.132,.895,.223],.006);
+        line([s*.044,.921,.22],[s*.158,.921,.22],.009);
+        line([s*.044,.895,.217],[s*.132,.895,.217],.006);
         lump(p(s*.206,.912,.217),[.018,.018,.009],metal,BRASS,6,3,0);
       }
     }
@@ -484,7 +536,7 @@ function burialPlot({frame,name,sources},ground){
     box(x,y+.014,z,.279,.453,.291,slate,ROCK);
     lathe(a,[[.112,.212],[.133,.29],[.064,.35],[.058,postHeight-.099],
       [.093,postHeight-.044],[.069,postHeight],[0,postHeight+.261]],6,iron,IRON);
-    tube(at(a,Y,postHeight-.045),at(a,Y,postHeight),.097,.074,gold,BRASS,6);
+    tube(at(a,Y,postHeight-.045),at(a,Y,postHeight),.097,.074,gold,BRASS,6,true);
     if(prev){
       frame.wall(prev[0],prev[2],x,z,.126,min(prev[1],y)-.16,max(prev[1],y)+1.3);
       for(const h of [.246,.817])beam(at(prev,Y,h),at(a,Y,h),.056,.043,iron,IRON);
@@ -492,7 +544,10 @@ function burialPlot({frame,name,sources},ground){
         const root=lerp(prev,a,k/7);
         const tip=at(root,Y,.95+.059*cos(k*PI));
         tube(at(root,Y,.138),tip,.022,.019,iron,IRON,4);
-        tube(at(tip,Y,-.016),at(tip,Y,.102),.054,0,k%2?iron:metal,IRON,4);
+        tube(at(tip,Y,-.016),at(tip,Y,.102),.054,0,k%2?iron:metal,IRON,4,true);
+        aside(seed,()=>{
+          lathe(tip,[[.016,-.063],[.03,-.057],[.026,-.032],[.041,-.011]],6,gold,BRASS);
+        });
       }
     }
     prev=a;
