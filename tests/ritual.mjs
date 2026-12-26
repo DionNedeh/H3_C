@@ -217,6 +217,20 @@ function test(){
   lockedViews();
   assert.equal(reachFor(shown.eye,shown.forward),'barred');
   assert(!promptBox.hidden);
+  // A still camera requires no marker writes. A resize changes the projection.
+  {
+    const view={eye:[0,2.22,-1],forward:[0,0,-1],fov:1,aspect:2};
+    guidance(view);
+    const style=mark.style,left=style.left;
+    assert(!mark.hidden&&left);
+    mark.style=new Proxy(style,{set(){assert.fail('Repeated marker write for an unchanged view')}});
+    guidance({...view,eye:view.eye.slice(),forward:view.forward.slice()});
+    mark.style=style;
+    guidance({...view,aspect:1.5});
+    assert.notEqual(style.left,left);
+    guidance(shown);
+    assert(mark.hidden);
+  }
   yaw=PI;advance(.05);assert(!mark.hidden);yaw=0;advance(.05);
   if(mobile)promptBox.click();else key('e');
   advance(.1);key('e');advance(4);

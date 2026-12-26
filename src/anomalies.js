@@ -14,15 +14,15 @@ function zoneAt(x,z){
   return 'TRAIL';
 }
 
-// What blocks a line of sight: the cabin's walls, gables, roof and floors, each a convex
-// piece given as half-spaces [a, b], inside where a·p <= b. Every piece is shrunk by 2 cm
+// The cabin's walls and floors are axis-aligned boxes. The gables and roof are
+// sets of half-spaces [a, b], inside where a·p <= b. Every piece is shrunk by 2 cm
 // so a sight line that grazes an edge counts as seen. Thin or moving things (curtains, the
 // door, furniture, the porch roof) are left out on purpose:
 // a missing occluder can only make a change wait longer, never let one be seen.
 const SHRINK=.02;
 const convex=planes=>planes.map(([a,b])=>[a,b-SHRINK*hypot(...a)]);
 function cuboid(x0,x1,y0,y1,z0,z1){
-  return convex([[X,x1],[[-1,0,0],-x0],[Y,y1],[[0,-1,0],-y0],[Z,z1],[[0,0,-1],-z0]]);
+  return [x0+SHRINK,y0+SHRINK,z0+SHRINK,x1-SHRINK,y1-SHRINK,z1-SHRINK];
 }
 // A wall slab cut round its openings, split the same way wallWithOpening builds it.
 // along is 0 for a wall running in x, 2 for one running in z.
@@ -45,7 +45,7 @@ function wallPieces(center,along,length,height,depth,openings){
   return out;
 }
 const cabinSolids=(()=>{
-  const out=[];
+  const out=[],slopes=[];
   const open=(id,c,axis)=>{const o=windows[id];return [o.p[axis]-c,o.p[1]-2.37,o.w,o.h]};
   for(const d of [-1,1]){
     out.push(...wallPieces([2.082*d,2.37,-.19],0,2.984,3.34,.24,[open(d<0?1:2,2.082*d,0)]));
@@ -59,16 +59,16 @@ const cabinSolids=(()=>{
   // Gables: boards from y = 4 up to 7.127 - 0.857|x|. The front one is cut round Window 3.
   const gable=(z0,z1,extra=[])=>convex([[[0,-1,0],-4],[[.857,1,0],7.127],[[-.857,1,0],7.127],[Z,z1],[[0,0,-1],-z0],...extra]);
   const o=windows[3],a=o.w/2,y0=o.p[1]-o.h/2,y1=o.p[1]+o.h/2;
-  out.push(gable(-5.786,-5.671));
-  out.push(gable(-.0455,.0695,[[X,-a]]),gable(-.0455,.0695,[[[-1,0,0],-a]]));
-  out.push(gable(-.0455,.0695,[[X,a],[[-1,0,0],a],[Y,y0]]),gable(-.0455,.0695,[[X,a],[[-1,0,0],a],[[0,-1,0],-y1]]));
+  slopes.push(gable(-5.786,-5.671));
+  slopes.push(gable(-.0455,.0695,[[X,-a]]),gable(-.0455,.0695,[[[-1,0,0],-a]]));
+  slopes.push(gable(-.0455,.0695,[[X,a],[[-1,0,0],a],[Y,y0]]),gable(-.0455,.0695,[[X,a],[[-1,0,0],a],[[0,-1,0],-y1]]));
   // The roof deck on each side, as roof() lays it.
   const len=hypot(4.059,3.516),peak=[0,7.198,-2.87];
   for(const d of [-1,1]){
     const down=norm([d*4.059,-3.516,0]);
     let n=norm(cross(Z,down));if(n[1]<0)n=mul(n,-1);
     const c=at(peak,down,len/2);
-    out.push(convex([[n,dot(n,c)+.054],[mul(n,-1),.054-dot(n,c)],[down,dot(down,c)+len/2],[mul(down,-1),len/2-dot(down,c)],
+    slopes.push(convex([[n,dot(n,c)+.054],[mul(n,-1),.054-dot(n,c)],[down,dot(down,c)+len/2],[mul(down,-1),len/2-dot(down,c)],
       [Z,-2.87+3.48],[[0,0,-1],2.87+3.48]]));
   }
   // The boards nailed over Window 5 inside, each one alone so the gaps stay open.
@@ -77,12 +77,28 @@ const cabinSolids=(()=>{
   out.push(cuboid(-3.28,3.28,.74,.8,-5.57,-.31));              // the room's floor
   out.push(cuboid(-3.5,3.5,.01,.61,-5.675,-.045));             // the footing under it
   out.push(cuboid(-3.6,3.6,.71,.785,-.25,2.05));               // the porch deck
-  return out;
+  return {boxes:out,slopes};
 })();
 // Does the open segment a-b pass through any solid piece of the cabin?
 function segmentHitsCabinWall(a,b){
   const d=sub(b,a);
-  outer:for(const solid of cabinSolids){
+  // Clip both planes of each box axis at once. Keep the same nearly
+  // parallel test and open ends as for the general half-spaces below.
+  boxes:for(const box of cabinSolids.boxes){
+    let t0=1e-4,t1=1-1e-4;
+    for(let i=0;i<3;i++){
+      const den=d[i],lo=box[i]-a[i],hi=box[i+3]-a[i];
+      if(abs(den)<1e-9){
+        if(lo>0||hi<0)continue boxes;
+      }else{
+        t0=max(t0,(den>0?lo:hi)/den);
+        t1=min(t1,(den>0?hi:lo)/den);
+        if(t0>t1)continue boxes;
+      }
+    }
+    return true;
+  }
+  outer:for(const solid of cabinSolids.slopes){
     let t0=1e-4,t1=1-1e-4;
     for(let i=0;i<solid.length;i++){
       const plane=solid[i],n=plane[0];
@@ -145,7 +161,20 @@ function axisRotation(k,a){
   const c=cos(a),s=sin(a),t=1-c,[x,y,z]=k;
   return [t*x*x+c,t*x*y+s*z,t*x*z-s*y,0, t*x*y-s*z,t*y*y+c,t*y*z+s*x,0, t*x*z+s*y,t*y*z-s*x,t*z*z+c,0, 0,0,0,1];
 }
-const turnOn=(p,k,a)=>product(translation(p),product(axisRotation(k,a),translation(mul(p,-1))));
+function turnOn(p,k,a){
+  // Turning about p only changes the translation column of the rotation.
+  // Accumulate into Float32 just as product() does, including each rounding.
+  const r=axisRotation(k,a),m=new Float32Array(16);
+  for(let i=0;i<12;i++)m[i]+=r[i];
+  for(let i=0;i<3;i++){
+    m[12+i]-=r[i]*p[0];
+    m[12+i]-=r[i+4]*p[1];
+    m[12+i]-=r[i+8]*p[2];
+    m[12+i]+=p[i];
+  }
+  m[15]=1;
+  return m;
+}
 
 // Where the figure can stand. It faces local +Z; yaw turns that toward +X.
 // Window 1: behind the left half of the window, where the painted figure used to be.

@@ -207,7 +207,9 @@ function programMaker(gl){
 }
 // exact is set for a still: every program is waited for before anything is drawn.
 function renderer(canvas,exact=false){
-  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:true,preserveDrawingBuffer:false,powerPreference:'high-performance'});
+  // Depth testing happens in offscreen targets. The canvas only receives
+  // the resolved image and particles, which sample the scene depth themselves.
+  const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});
   if(!gl)throw Error('This scene needs WebGL 2. Please enable graphics acceleration in your browser.');
   const hdrFloat=!!gl.getExtension('EXT_color_buffer_float');
   const hdr=hdrFloat||!!gl.getExtension('EXT_color_buffer_half_float');
@@ -251,15 +253,15 @@ function renderer(canvas,exact=false){
     gl.texParameteri(target,gl.TEXTURE_WRAP_T,wrap);
     return t;
   }
-  function target(w,h,shadow=false,mips=false,resolve=false){
+  function target(w,h,shadow=false,mips=false,sharedDepth=null){
     let buffer=gl.createFramebuffer(),color=null;
     gl.bindFramebuffer(fb,buffer);
-    let depth=null;
-    if(!resolve){
+    let depth=sharedDepth;
+    if(!depth){
       depth=texture(tex2,shadow?gl.LINEAR:gl.NEAREST);
       gl.texStorage2D(tex2,1,gl.DEPTH_COMPONENT24,w,h);
-      gl.framebufferTexture2D(fb,gl.DEPTH_ATTACHMENT,tex2,depth,0);
     }
+    gl.framebufferTexture2D(fb,gl.DEPTH_ATTACHMENT,tex2,depth,0);
     if(shadow){
       gl.texParameteri(tex2,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);
       gl.texParameteri(tex2,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL);
@@ -274,7 +276,9 @@ function renderer(canvas,exact=false){
     }
     validate();
     return {buffer,w,h,depth,color,dispose(){
-      if(depth)gl.deleteTexture(depth);if(color)gl.deleteTexture(color);gl.deleteFramebuffer(buffer);
+      if(!sharedDepth)gl.deleteTexture(depth);
+      if(color)gl.deleteTexture(color);
+      gl.deleteFramebuffer(buffer);
     }};
   }
   function colorTarget(w,h,internalFmt,filter){
@@ -286,9 +290,17 @@ function renderer(canvas,exact=false){
     validate();
     return {buffer,w,h,color,dispose(){gl.deleteTexture(color);gl.deleteFramebuffer(buffer)}};
   }
+  // The viewport belongs to the context. Consecutive passes often change
+  // their framebuffer while keeping exactly the same viewport.
+  let vx,vy,vw,vh;
+  function viewport(x,y,w,h){
+    if(x===vx&&y===vy&&w===vw&&h===vh)return;
+    gl.viewport(x,y,w,h);
+    vx=x;vy=y;vw=w;vh=h;
+  }
   function bind(buf){
     gl.bindFramebuffer(fb,buf?buf.buffer:null);
-    gl.viewport(0,0,buf?buf.w:canvas.width,buf?buf.h:canvas.height);
+    viewport(0,0,buf?buf.w:canvas.width,buf?buf.h:canvas.height);
   }
   const randomMap=texture(tex2,gl.LINEAR,gl.REPEAT);
   const array=new Uint8Array(256*256*4);
@@ -299,7 +311,7 @@ function renderer(canvas,exact=false){
   const fbmMap=texture(tex2,gl.LINEAR_MIPMAP_LINEAR,gl.REPEAT);
   gl.texStorage2D(tex2,10,gl.RGBA8,512,512);
   const bakeFB=gl.createFramebuffer();
-  gl.bindFramebuffer(fb,bakeFB);gl.viewport(0,0,512,512);
+  gl.bindFramebuffer(fb,bakeFB);viewport(0,0,512,512);
   gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,tex2,fbmMap,0);
   validate();useFbmBake({randomMap});drawQuad();
   program.bindTexture(tex2,fbmMap);gl.generateMipmap(tex2);
@@ -315,7 +327,7 @@ function renderer(canvas,exact=false){
   gl.bindFramebuffer(fb,rawFB);
   gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,tex2,rawLayer,0);
   validate();
-  gl.viewport(0,0,1024,1024);
+  viewport(0,0,1024,1024);
   for(let layer=0;layer<4;layer++){
     gl.bindFramebuffer(fb,rawFB);
     useSurface({randomMap,layer});drawQuad();
@@ -348,7 +360,8 @@ function renderer(canvas,exact=false){
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
   const opaque=moving.filter(a=>!a.translucent),veils=moving.filter(a=>a.translucent);
   for(const a of moving)a.upload(gl);
-  const farSide=farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowSize});
+  const farSide=farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowSize,bind});
+  Stream.releaseScratch();
   // Moving parts cast their shadows where they stood at load (the door at rest), unless
   // the director has given one a shadowModel: the rocker and the stool, once turned.
   const loadModel=new Map(casting.map(a=>[a,a.model]));
@@ -379,14 +392,14 @@ function renderer(canvas,exact=false){
   // The table lamp's shadows: one 512 tile for each face of a cube round the flame,
   // matching lampVisibility in the scene shader.
   function bakeRoom(){
-    bind(room);gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.bindFramebuffer(fb,room.buffer);gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
     [X,mul(X,-1),Y,mul(Y,-1),Z,mul(Z,-1)].forEach((w,face)=>{
       const up=abs(w[1])>.5?Z:Y,u=norm(cross(up,w)),v=cross(w,u),L=tableLamp;
       const A=(roomFar+roomNear)/(roomFar-roomNear),B=-2*roomFar*roomNear/(roomFar-roomNear);
       const rows=[mul(u,1/roomTan),mul(v,1/roomTan),mul(w,A),w],shift=[0,0,B,0];
       const vp=new Float32Array(16);
       rows.forEach((r,i)=>{vp[i]=r[0];vp[4+i]=r[1];vp[8+i]=r[2];vp[12+i]=shift[i]-dot(r,L)});
-      gl.viewport(face%3*512,floor(face/3)*512,512,512);
+      viewport(face%3*512,floor(face/3)*512,512,512);
       cast(vp);
     });
   }
@@ -430,12 +443,13 @@ function renderer(canvas,exact=false){
   function draw(cam,clock,w,h,frozen=false,reset=false,scene,present=true){
     if(!warming){warming=true;setTimeout(warm,0)}
     if(!main||w!==main.w||h!==main.h){
-      if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose();halfDepth.dispose();aoVol.dispose();aoVolBlur.dispose()}
+      if(main){mirror.dispose();main.dispose();prev.dispose();next.dispose();halfDepth.dispose();aoVol.dispose();aoVolBlur.dispose()}
       canvas.width=w;canvas.height=h;
       main=target(w,h,false,true);
-      // Reflections at the view's own resolution, scissored to only the water or mirror pixels.
-      mirror=target(w,h);
-      prev=target(w,h,false,false,true);next=target(w,h,false,false,true);
+      // A reflection uses the same resolution and finishes before the main
+      // view clears depth. Only its colour must survive that clear.
+      mirror=target(w,h,false,false,main.depth);
+      prev=colorTarget(w,h,fmt,gl.LINEAR);next=colorTarget(w,h,fmt,gl.LINEAR);
       const hw=max(1,floor(w/2)),hh=max(1,floor(h/2));
       halfDepth=colorTarget(hw,hh,hdrFloat?gl.R32F:gl.RGBA8,gl.NEAREST);
       aoVol=colorTarget(hw,hh,fmt,gl.LINEAR);
@@ -660,8 +674,9 @@ function renderer(canvas,exact=false){
         if(lx>-.35&&lx<1.35&&ly>-.35&&ly<1.35)lampScreen=[lx,ly,lw,1];
       }
     }
-    const postParams={...all,depthMap:main.depth,halfDepth:halfDepth.color,aoVol:aoVol.color,aoVolBlur:aoVolBlur.color,
-      halfPixel:[1/halfDepth.w,1/halfDepth.h],halfMax:[halfDepth.w-1,halfDepth.h-1],lampScreen};
+    // The scene passes are finished. Extend this frame's values in place.
+    const postParams=Object.assign(all,{depthMap:main.depth,halfDepth:halfDepth.color,aoVol:aoVol.color,aoVolBlur:aoVolBlur.color,
+      halfPixel:[1/halfDepth.w,1/halfDepth.h],halfMax:[halfDepth.w-1,halfDepth.h-1],lampScreen});
     useHalfDepth(postParams);drawQuad();
     bind(aoVol);
     // AO writes every pixel, including zero RGB outside the doorway where

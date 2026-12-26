@@ -124,19 +124,35 @@ function cullInside(B,o){
     if(P[j]*B[o+3-X[i]]+P[j+1]*B[o+5-Y[i]]+P[j+2]*B[o+7-Z[i]]+P[j+3]<0)return false;
   return true;
 }
+// WebGL copies each upload before returning. Successive streams can use
+// the same staging storage until the last mesh has gone up.
+let uploadScratch={};
+function staging(key,Type,length,clear=false){
+  const a=uploadScratch[key];
+  if(!a||a.length<length)return uploadScratch[key]=new Type(length);
+  if(clear)a.fill(0,0,length);
+  return a.length===length?a:a.subarray(0,length);
+}
+const emptyPage=new Float32Array(0);
 class Stream {
+  static releaseScratch(){uploadScratch={}}
   constructor(){
     this.parts=[];this.count=0;this.offset=0;this.cutout=false;this.cullable=true;
     // Most prop, distant LOD and glass streams are small. Reserve large
     // pages only for the meshes that have actually grown to that size.
     this.page=new Float32Array(12*512);
   }
+  finishPage(){
+    if(this.offset)this.parts.push(this.offset===this.page.length?this.page:this.page.subarray(0,this.offset));
+    this.page=emptyPage;this.offset=0;
+  }
+  grow(){
+    const size=this.page.length;
+    this.finishPage();
+    this.page=new Float32Array(size?min(size*2,12*32768):12*512);
+  }
   vertex(p,n,u,v,c,m){
-    if(this.offset===this.page.length){
-      this.parts.push(this.page);
-      this.page=new Float32Array(min(this.offset*2,12*32768));
-      this.offset=0;
-    }
+    if(this.offset===this.page.length)this.grow();
     if(m>=13&&m<=16)this.cutout=true;
     if(!closedDepth)this.cullable=false;
     let a=this.page, i=this.offset;
@@ -146,36 +162,36 @@ class Stream {
   }
   // Three corners at once, laid out one after another in h as they are stored here.
   triangle(h){
-    for(let k=0;k<36;k+=12){
-      if(this.offset===this.page.length){
-        this.parts.push(this.page);
-        this.page=new Float32Array(min(this.offset*2,12*32768));
-        this.offset=0;
-      }
-      const a=this.page,o=this.offset,m=h[k+11];
-      if(m>=13&&m<=16)this.cutout=true;
-      for(let i=0;i<12;i++)a[o+i]=h[k+i];
-      this.offset+=12;
-    }
+    if(this.offset+36>this.page.length)this.grow();
+    this.page.set(h,this.offset);this.offset+=36;
+    if(!this.cutout)for(let k=11;k<36;k+=12)if(h[k]>=13&&h[k]<=16)this.cutout=true;
     if(!closedDepth)this.cullable=false;
     this.count+=3;
+  }
+  copyParts(out){
+    let offset=0;
+    for(const part of this.parts){out.set(part,offset);offset+=part.length}
+    return out;
   }
   // The triangles go up as a list of indices into the stream's distinct vertices: a vertex
   // that several triangles share, alike in all twelve numbers, is stored and transformed
   // once. Every triangle keeps its corners, their order and its place in the stream.
   upload(gl){
     this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);
-    // A single page already holds the whole stream and can be compacted directly.
-    const n=this.count,src=this.parts.length?this.merged():this.page;
+    // Compact directly in a single page. For fragmented streams only
+    // one contiguous buffer is needed across all their uploads.
+    const n=this.count;
+    this.finishPage();
+    const src=this.parts.length===1?this.parts[0]:this.copyParts(staging('vertices',Float32Array,n*12));
     const words=new Uint32Array(src.buffer,src.byteOffset,n*12);
     // Compact in place. The next distinct record u never overtakes v,
     // and the original CPU stream is released immediately after upload.
     // Leave 0xffff unused (fixed-index primitive restart in WebGL 2).
-    const short=n<=65535,index=short?new Uint16Array(n):new Uint32Array(n);
+    const short=n<=65535,index=short?staging('short',Uint16Array,n):staging('long',Uint32Array,n);
     // Even a stream with no shared corners fills at most two thirds of
     // the table. One-based entries use the initial zero as the empty slot.
     let size=16;while(size<n*1.5)size*=2;
-    const table=new Uint32Array(size),mask=size-1;
+    const table=staging('table',Uint32Array,size,true),mask=size-1;
     let u=0;
     for(let v=0;v<n;v++){
       const o=v*12;
@@ -197,7 +213,8 @@ class Stream {
     }
     this.distinct=u;
     // Shared edges can also pull a longer stream below the 16-bit limit.
-    const elements=!short&&u<=65535?new Uint16Array(index):index;
+    let elements=index;
+    if(!short&&u<=65535){elements=staging('short',Uint16Array,n);elements.set(index)}
     this.indexBytes=elements.BYTES_PER_ELEMENT;
     this.indexType=this.indexBytes===2?gl.UNSIGNED_SHORT:gl.UNSIGNED_INT;
     gl.bindBuffer(gl.ARRAY_BUFFER,this.buffer=gl.createBuffer());
@@ -217,12 +234,8 @@ class Stream {
   // Everything written so far as one array, which becomes the stream's only part. Only
   // before upload.
   merged(){
-    if(this.offset||this.parts.length!==1){
-      const all=new Float32Array(this.count*12);
-      let o=0;
-      for(const a of [...this.parts,this.page.subarray(0,this.offset)]){all.set(a,o);o+=a.length}
-      this.parts=[all];this.offset=0;
-    }
+    this.finishPage();
+    if(this.parts.length!==1)this.parts=[this.copyParts(new Float32Array(this.count*12))];
     return this.parts[0];
   }
   // Culling: a pass skips the parts of a stream that lie wholly outside its view. Two ways to
@@ -256,10 +269,15 @@ class Stream {
   // reach(data, i, r) puts in r how far the vertex shader may move the vertex at float i,
   // along x, y and z: the wind in the plants, the draught in the curtains.
   chunk(limit,reach){
-    const src=this.merged(),cells=[];
+    // Tile pages end on triangle boundaries, so their boxes can be
+    // built before gathering any of the pages into a staging buffer.
+    this.finishPage();
+    if(this.parts.some(p=>p.length%36))this.merged();
+    const cells=[];
     let run=null;
     const lo=[0,0,0],hi=[0,0,0],r=[0,0,0];
-    for(let b=0;b<src.length;b+=36){
+    let first=0;
+    for(const src of this.parts)for(let b=0;b<src.length;b+=36,first+=3){
       // Seed the bounds with the first corner instead of clearing both
       // arrays and comparing that corner with six infinities per triangle.
       if(reach)reach(src,b,r);
@@ -277,7 +295,7 @@ class Stream {
         &&max(hi[2],run.hi[2])-min(lo[2],run.lo[2])<=limit){
         for(let a=0;a<3;a++){run.lo[a]=min(run.lo[a],lo[a]);run.hi[a]=max(run.hi[a],hi[a])}
         run.count+=3;
-      }else cells.push(run={first:b/12,count:3,lo:lo.slice(),hi:hi.slice()});
+      }else cells.push(run={first,count:3,lo:lo.slice(),hi:hi.slice()});
     }
     this.cells=cells;
     this.group();

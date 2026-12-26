@@ -46,7 +46,7 @@ const farAnySeen=(points,s)=>points.some(p=>farSeen(p,s));
 
 // ---- The viewer's own way across the far side: a point every 30 cm walked this visit,
 // whether they stood on the open ground there, and how far they had come.
-const farTrail={crumbs:[],arc:0};
+const farTrail={crumbs:[],arc:0,heading:null};
 function farTrailStep(e){
   const T=farTrail.crumbs,last=T[T.length-1];
   if(last){
@@ -57,6 +57,8 @@ function farTrailStep(e){
   const ground=abs(e[1]-FAR_EYE-farGround(e[0],e[2]))<.3;
   T.push({x:e[0],z:e[2],s:farTrail.arc,ground});
   while(T.length>400||farTrail.arc-T[0].s>90)T.shift();
+  // The heading follows the stored trail, so only a new point can change it.
+  farTrail.heading=farHeading();
 }
 // Where the way passed, at distance s along it, and which way it ran there.
 function farTrailAt(s){
@@ -135,39 +137,57 @@ function farSwitchUnseen(l,on,s){
 const farLampColor=[6,3.2,1.4];
 const farIsPathLamp=l=>l.radius===14&&l.color.every((c,i)=>c===farLampColor[i])
   &&abs(l.p[1]-farGround(l.p[0],l.p[2])-2.82)<.06;
-const farLampsOut={lamps:null,wait:0};
+const farLampsOut={lamps:null,wait:0,dark:[]};
+const farDarkData=new Float32Array(32);
+// Repack the eight dark slots in original lamp order only when a lamp changes.
+function packDarkLamps(){
+  const {lamps,dark}=farLampsOut;
+  dark.length=0;farDarkData.fill(0);
+  for(const m of lamps)if(m.dark){
+    const offset=4*dark.length;
+    farDarkData.set(m.light.p,offset);farDarkData[offset+3]=.3;
+    dark.push(m);
+  }
+}
+const relightPick=farNearest(8),dimPick=farNearest(4);
 function farLampsUpdate(c,s){
   const L=farLampsOut;
   if(!L.lamps)L.lamps=far.lights.filter(l=>farIsPathLamp(l)&&l.gain>0&&hypot(l.p[0]+.85,l.p[2]+6.9)>1)
     .map(light=>({light,gain:light.gain,dark:false,out:0}));
   L.wait-=c.dt;
-  let dark=0;
-  for(const m of L.lamps)if(m.dark){m.out+=c.dt;dark++}
+  for(const m of L.dark)m.out+=c.dt;
   if(c.region!==1||!c.heading||L.wait>0)return false;
-  const canDim=c.visit>=30&&c.walked>=35&&dark<8;
-  if(!dark&&!canDim){L.wait=.25;return false}
+  const canDim=c.visit>=30&&c.walked>=35&&L.dark.length<8;
+  if(!L.dark.length&&!canDim){L.wait=.25;return false}
+  // Only the nearest four eligible lit lamps get a sight test. Keep those
+  // and the eligible dark lamps in stable distance order without a full sort.
   const e=c.eye,h=c.heading;
-  const all=L.lamps.map(m=>{
+  relightPick.count=dimPick.count=0;
+  for(let i=0;i<L.lamps.length;i++){
+    const m=L.lamps[i];
+    if(m.dark?m.out<8:!canDim)continue;
     const p=m.light.p,dx=p[0]-e[0],dz=p[2]-e[2],d=hypot(dx,dz);
-    return {m,d,along:(dx*h[0]+dz*h[2])/(d||1)};
-  }).sort((a,b)=>a.d-b.d);
+    const along=(dx*h[0]+dz*h[2])/(d||1);
+    if(m.dark){
+      if(along>.35&&d<110||d>120)relightPick.offer(d,i);
+    }else if(d>=16&&d<=90&&along<=-.3)dimPick.offer(d,i);
+  }
   // Lit again: one that has been out a while and lies ahead, or one left far behind.
-  for(const {m,d,along} of all){
-    if(!m.dark||m.out<8||!(along>.35&&d<110||d>120))continue;
+  for(let i=0;i<relightPick.count;i++){
+    const m=L.lamps[relightPick.at[i]];
     if(farAnySeen(farLightPoints(m.light),s)||!farSwitchUnseen(m.light,true,s))continue;
     m.light.gain=m.gain;m.dark=false;m.out=0;L.wait=1.2;
+    packDarkLamps();
     return true;
   }
   // Out: the nearest lit lamp the viewer is walking away from, once they have been here
   // a while and walked some way.
   L.wait=.25;
-  if(!canDim)return false;
-  let tries=0;
-  for(const {m,d,along} of all){
-    if(m.dark||d<16||d>90||along>-.3)continue;
-    if(++tries>4)break;
+  for(let i=0;i<dimPick.count;i++){
+    const m=L.lamps[dimPick.at[i]];
     if(farAnySeen(farLightPoints(m.light),s)||!farSwitchUnseen(m.light,false,s))continue;
     m.light.gain=0;m.dark=true;m.out=0;L.wait=2.2;
+    packDarkLamps();
     return true;
   }
   return false;
@@ -368,7 +388,8 @@ function farSignalUpdate(c,s){
 function farDirectorReset(){
   let changed=false;
   if(resetProcession())changed=true;
-  if(farLampsOut.lamps)for(const m of farLampsOut.lamps)if(m.dark){m.light.gain=m.gain;m.dark=false;m.out=0;changed=true}
+  for(const m of farLampsOut.dark){m.light.gain=m.gain;m.dark=false;m.out=0;changed=true}
+  farLampsOut.dark.length=0;farDarkData.fill(0);
   farLampsOut.wait=0;
   if(farFigure.state===1){farFigureHide();farFigure.state=0;changed=true}
   farFigure.rest=0;
@@ -378,7 +399,7 @@ function farDirectorReset(){
   Object.assign(farEmpty,{on:false,done:false,unseen:0});
   if(farSignalState.aspect){farSignalSet(0);changed=true}
   Object.assign(farSignalState,{seen:0,unseen:0,rest:0});
-  farTrail.crumbs.length=0;farTrail.arc=0;farDirector.visit=0;
+  farTrail.crumbs.length=0;farTrail.arc=0;farTrail.heading=null;farDirector.visit=0;
   return changed;
 }
 
@@ -408,7 +429,7 @@ far.onFrame.push(c=>{
   // From the front, only anomalies still active from the last visit need
   // a frustum. Their clocks keep running on either side of the doorway.
   const s=c.region===1||farEmpty.on||farFigure.state===1||farPrintState.list?farSightOf(c):null;
-  const ctx={eye:c.eye,dt:c.dt,region:c.region,visit:D.visit,walked:farTrail.arc,heading:c.region===1?farHeading():null};
+  const ctx={eye:c.eye,dt:c.dt,region:c.region,visit:D.visit,walked:farTrail.arc,heading:c.region===1?farTrail.heading:null};
   for(const update of [farLampsUpdate,farFigureUpdate,farPrintsUpdate,farEmptyUpdate,farSignalUpdate,processionUpdate])
     if(update(ctx,s))changed=true;
   return changed;
@@ -416,15 +437,10 @@ far.onFrame.push(c=>{
 
 // ---- What the renderer adds to every scene pass (render.js), and the table lamp put out
 // while the room shows empty.
-const farDarkData=new Float32Array(32),farPrintData=new Float32Array(112);
+const farPrintData=new Float32Array(112);
 let lastPrintList=null;
 const farNoSignal=[0,0,0,0];
 function farDirectorUniforms(lampDim){
-  farDarkData.fill(0);
-  let i=0;
-  if(farLampsOut.lamps)for(const m of farLampsOut.lamps)if(m.dark&&i<8){
-    farDarkData.set(m.light.p,4*i);farDarkData[4*i+3]=.3;i++;
-  }
   // Once a trail appears its prints never move. Pack it once, then clear
   // the uniform only when the trail disappears or is replaced.
   if(lastPrintList!==farPrintState.list){
