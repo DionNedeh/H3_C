@@ -124,6 +124,48 @@ function check(){
     }
     assert(checked);
   }
+  // Check low twigs by the cage and the higher fork beside the stack.
+  // Both bark and windblown needles used to poke through the walls.
+  for(const [a,m] of [[timber,BARK],[plants.merged(),FIR]])for(let i=0;i<a.length;i+=12){
+    if(a[i+11]!==m||a[i+1]<=2.38)continue;
+    const x=a[i],y=a[i+1],z=a[i+2];
+    if(x>-3.4&&x<-1.78&&y<3.8&&z>-3.77&&z<1.32)assert.fail('Branch through the west wall or cage');
+    if(y>5.28&&y<7.19-.87*abs(x)&&z>-5.82&&z<0)assert.fail('Branch below the roof');
+    if(y>5.53&&y<7.2&&abs(x-2.595)<.44&&abs(z+3.568)<.44)assert.fail('Branch through the chimney');
+  }
+  // The broad shoulders of the pan and hood must overlap the glass
+  // at both ends. A ring round the rim alone left daylight above it.
+  {
+    const saved=batch,panes=[],metal=[];
+    try{
+      batch={vertex(p,n,u,v,c,m){
+        if(m===GLASS)panes.push(p);
+        if(m===IRON&&abs(n[1])>.999)metal.push([p,n[1]]);
+      }};
+      aside(1,()=>driveLamp([0,0,0],1,false));
+    }finally{batch=saved}
+    for(const s of [-1,1]){
+      const end=max(...panes.map(p=>s*p[1]));
+      const radius=max(...panes.filter(p=>s*p[1]===end).map(p=>hypot(p[0],p[2])));
+      assert(metal.some(([[x,y,z],n])=>s*n<0&&s*y<=end&&s*y>end-.025&&hypot(x,z)>=radius),
+        'Daylight at the end of a gate lamp pane');
+    }
+  }
+  // Check the three points of contact on the pitched woodpile hood.
+  {
+    const saved=batch;
+    let pivot=Infinity,left=Infinity,right=-Infinity;
+    try{
+      batch={vertex([x,y,z],n,u,v,c,m){
+        const gap=y-shelterBoard(x,z)[1]-.024;
+        assert(gap>-.001,'Shears sunk into a board');
+        if(m===IRON)pivot=min(pivot,gap);
+        if(m===WOOD&&gap<.001){left=min(left,x);right=max(right,x)}
+      }};
+      aside(26042,roseShears);
+    }finally{batch=saved}
+    assert(pivot<.001&&right-left>.08,'Shears off the hood');
+  }
   // Check both boards of each porch tread, directly below each nail.
   // A plain diagonal missed the front halves of the top two steps.
   {
