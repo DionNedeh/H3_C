@@ -800,8 +800,35 @@ function check(){
     assert(kept>2000);
   });
 
+  // One triangle spans several local boxes. Each of its corners can
+  // fail a different plane even while its middle is visible.
+  {
+    const shape=new BoundStream(),data=new Float32Array(24),bounds=new Float32Array(12);
+    shape.vertex([0,0,0],Z,0,0,paint,ROCK);shape.grow();
+    shape.vertex([2,0,0],Z,0,0,paint,ROCK);
+    shape.vertex([0,2,0],Z,0,0,paint,ROCK);
+    const hull=farLodHull(shape);
+    data.set([2,0,0,5,.5,1,0,3,0,.5,1,-1],12);
+    includePlacement({lo:[5,3,-1],hi:[5,3,-1]},shape,data.subarray(12),bounds,6);
+    const selection=planes=>{
+      cullBy(planes);
+      const r=[];
+      visibleInstances(r,1,1,bounds,farPlaneMask(),hull,data);
+      return r;
+    };
+    assert.deepEqual(selection([[1,0,0,-6],[0,1,0,-4.1]]),[1,1]);
+    // The transformed triangle reaches x+y+z=12. The world box
+    // reaches 15. Respect the clearance along all three axes.
+    assert.deepEqual(selection([[1,1,1,-12.008]]),[1,1]);
+    assert.deepEqual(selection([[1,1,1,-12.01]]),[]);
+    // Auxiliary water and doorway planes use the original world box.
+    const planes=Array(10).fill([1,0,0,0]).concat([[1,1,1,-12.01]]);
+    assert.deepEqual(selection(planes),[1,1]);
+    assert.equal(farCutMask(bounds,6,farPlaneMask()),1<<10);
+  }
+
   // A stationary main view can keep disjoint instance rows across a reflection.
-  // When the buffer wraps, even the unchanged reflection must be uploaded again.
+  // A change in projection jitter can revisit a previous selection.
   {
     let gpu,uploads=0;
     const draws=farInstanceBatch({
@@ -823,13 +850,19 @@ function check(){
     runs[2]=3;
     assert.deepEqual(pass(runs),[1,4]);
     assert.deepEqual(pass(mirror,0),[2,4]);
-    assert.equal(uploads,4);
-    // Only the group that crosses the water needs fresh storage.
+    // The store is full but every row we need is already on the GPU.
+    assert.deepEqual(pass([0,1,2,1]),[1,3]);
+    assert.deepEqual(pass(runs),[1,4]);
+    assert.equal(uploads,3);
+    // A new crossing group now forces a wrap. Reissue the cached
+    // mirror group in the same upload and invalidate the main view.
     const safe=draws.queue(kit,0,mirror,false,false,0);
     const crossing=draws.queue(kit,0,runs,true,false,0);
     draws.upload();
-    assert.deepEqual([safe[3],crossing[3],uploads],[0,2,5]);
+    assert.deepEqual([safe[3],crossing[3],uploads],[0,2,4]);
     assert.deepEqual([gpu[0],gpu[12],gpu[24],gpu[36]],[2,4,1,4]);
+    assert.deepEqual(pass([0,1,2,1]),[1,3]);
+    assert.equal(uploads,5);
   }
 }
 // Load the same definitions as the game, omitting startup and the DOM.
