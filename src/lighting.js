@@ -274,16 +274,25 @@ uniform float eclipse;
 vec3 farSky(vec3 v){
   float h=max(.0,v.y);
   vec3 c=mix(vec3(.05,.066,.098),vec3(.008,.013,.026),smoothstep(-.02,.6,h));
-  vec2 g=vec2(atan(v.x,-v.z)*180.,asin(clamp(v.y,-1.,1.))*180.);
+  // Fit whole cells around each band of latitude. This keeps the
+  // stars round overhead and closes the seam behind the gallery.
+  float latitude=asin(clamp(v.y,-1.,1.))*180.;
+  float columns=max(1.,round(1131.*cos((floor(latitude)+.5)/180.)));
+  vec2 g=vec2((atan(v.x,-v.z)*.15915494+.5)*columns,latitude);
   vec2 cell=floor(g),f=fract(g)-.5;
-  float r=hash(cell);
   // Integrate the small stars over the pixel footprint, so a slow pan
   // does not switch subpixel pinpoints on and off.
-  float spread=clamp(fwidth(g.y)*.45,.025,.38);
-  float radius=.053+.038*hash(cell+12.);
-  float gap=length(f-(vec2(hash(cell+7.1),hash(cell+3.3))-.5)*.6);
-  float star=step(.988,r)*(1.-smoothstep(0.,radius+spread,gap))*min(1.,.012/(radius*radius+spread*spread));
-  c+=vec3(.75,.82,1.)*star*(.25+2.2*pow(hash(cell+1.7),6.))*smoothstep(.02,.25,h);
+  float spread=clamp(81.*max(length(dFdx(v)),length(dFdy(v))),.025,.38);
+  if(hash(cell)>.988){
+    // A shifted copy of the same hash nearly repeats on every
+    // selected cell. Sample the independent noise channels instead.
+    vec4 seed=nt(cell);
+    float radius=.053+.031*seed.b;
+    float gap=length(f-(seed.rg-.5)*.58);
+    float star=(1.-smoothstep(0.,radius+spread,gap))*min(1.,.012/(radius*radius+spread*spread));
+    vec3 tint=mix(vec3(.68,.79,1.),vec3(1.,.87,.72),smoothstep(.59,.93,seed.a));
+    c+=tint*star*(.56+2.65*pow(seed.b,4.))*smoothstep(.02,.25,h);
+  }
   // Perspective compresses the wisps at the horizon. Use the direction
   // instead of longitude so there is no seam behind the viewer.
   vec2 high=v.xz/(.19+h);
@@ -310,16 +319,28 @@ vec3 farSky(vec3 v){
   float edge=clamp(fwidth(length(disc)),.012,.12);
   float face=m>0.?1.-smoothstep(1.-edge,1.+edge,length(disc)):0.;
   if(face>0.){
-    float maria=fb(disc*2.3+4.)*.6+fb(disc*7.)*.4;
+    // Foreshorten the markings toward the limb. The broad dark plains
+    // should still read when the smaller craters merge into the haze.
+    float depth=sqrt(max(0.,1.-dot(disc,disc)));
+    vec2 rock=disc*(1.29-.29*depth);
+    float maria=fb(rock*2.3+4.)*.64+fb(rock*7.)*.36;
+    float plain=1.-smoothstep(.34,.49,maria);
     // Oblique silver light on shallow impacts around the rim. Keep the
     // centre clear for the slow change after the second exposure.
-    vec2 pits=disc*6.5;
+    vec2 pits=rock*5.4;
     vec4 cellNoise=nt(floor(pits)+36.);
-    vec2 bowl=fract(pits)-.5+(cellNoise.rg-.5)*.34;
-    float rim=length(bowl)-.05-.24*cellNoise.b;
+    vec2 bowl=fract(pits)-.5+(cellNoise.rg-.5)*.45;
+    float rim=length(bowl)-.032-.168*cellNoise.b;
     float relief=(1.-smoothstep(0.,.07,abs(rim)))*(.32+bowl.y)-.24*(1.-smoothstep(-.1,.0,rim));
-    float lunar=.54+.62*maria+relief*cellNoise.a*(1.-smoothstep(.02,.06,edge));
-    c=mix(c,vec3(1.2,1.28,1.36)*lunar*(1.-.25*dot(disc,disc)),face);
+    // A fan of pale ejecta around one large southern impact.
+    vec2 offset=(disc-vec2(-.34,-.52))*vec2(1.,1.18);
+    float range=length(offset);
+    float streaks=fb1(offset/max(.02,range)*9.);
+    float ejecta=smoothstep(.58,.78,streaks)*(1.-smoothstep(.07,.62,range));
+    float scar=1.-smoothstep(.004,.009+edge,abs(range-.055));
+    float lunar=.57+.72*maria-.33*plain+.12*scar+.135*ejecta;
+    lunar+=relief*smoothstep(.25,.87,cellNoise.a)*(1.-smoothstep(.02,.06,edge));
+    c=mix(c,vec3(1.2,1.28,1.36)*lunar*(.72+.28*depth),face);
     // A slow change in the moon after the second exposure. Visible in the Mere too.
     if(eclipse>0.){
       float r2=length(disc),a=atan(disc.y,disc.x);
@@ -458,6 +479,13 @@ const roomGLSL=`
 uniform highp sampler2DShadow roomShadow;
 uniform float hearth,lampDim,coldPulse;
 const vec3 tableLamp=${v3(tableLamp)},hearthPos=${v3(hearthPos)},coldSeam=${v3(coldSeam)},loftLamp=${v3(loftLamp)};
+// The cold windows leave a broad, soft reflection on curved fittings.
+// Measure the miss of the reflected ray in metres at each pane.
+float paneShine(vec3 ray,vec3 toPane){
+  float d=max(0.,dot(ray,toPane));
+  float miss2=dot(toPane,toPane)-d*d;
+  return (1.-smoothstep(.06,1.18,miss2))/(1.+.095*d*d);
+}
 float lampVisibility(vec3 p){
   vec3 r=p-tableLamp,a=abs(r);
   float face;vec3 w;
@@ -805,6 +833,12 @@ void main(){
       float spill=max(0.,.23+dot(n,frontPane))/(1.+dot(frontPane,frontPane));
       spill+=max(0.,.24+dot(n,sidePane))/(1.+dot(sidePane,sidePane));
       warm+=vec3(.067,.123,.196)*spill*spill;
+      if(mat==4||mat==11){
+        vec3 ray=reflect(-v,n);
+        float panes=paneShine(ray,vec3(-2.19,2.12,-.32)-P)
+                   +paneShine(ray,vec3(2.19,2.12,-.32)-P)+paneShine(ray,sidePane);
+        lit+=vec3(.018,.032,.054)*panes*specTint*spec;
+      }
       // The hearth reflects amber light off the boards below the mantel.
       vec3 bounce=P-vec3(1.68,.82,-3.56);
       warm+=vec3(.24,.079,.029)*hearth*(.65-.35*n.y)/(1.+dot(bounce,bounce));
@@ -833,6 +867,13 @@ uniform sampler2D farCover;
 // Frost and snow under the far sky. thick is 0 for rime and 1 for packed snow.
 vec3 snowTone(float thick,vec2 p){
   return mix(vec3(.26,.29,.34),vec3(.4,.44,.5),thick)*(.85+.15*fb1(p*21.));
+}
+// Once a pixel covers several crystals, blend the rare bright
+// samples toward their mean instead of letting them flash on a pan.
+float frostGlint(vec3 p,float footprint,float threshold){
+  vec3 cell=floor(p*140.);
+  float glint=step(threshold,hash(cell.xz+cell.y*7.31));
+  return mix(1.-threshold,glint,1./max(1.,footprint*140.*140.));
 }
 uniform vec4 farBounds;
 uniform vec4 farPrints[28],farPrintBox;
@@ -1027,8 +1068,7 @@ void main(){
     lit+=albedo*moonlight*ndl;
     lit+=moonlight*pow(max(0.,dot(n,normalize(farMoon+v))),gloss)*spec*.6;
     if(frost>.05&&dist<16.){
-      vec3 cell=floor(P*140.);
-      float glint=step(.999,hash(cell.xz+cell.y*7.31));
+      float glint=frostGlint(P,max(dot(px,px),dot(py,py)),.999);
       lit+=vec3(.75,.85,1.)*glint*frost*lunar*pow(max(0.,dot(reflect(-v,n),farMoon)),2.)*(1.-smoothstep(6.,16.,dist))*1.6;
     }
   }
@@ -1069,6 +1109,7 @@ vec3 openGround(float fine,float drift){
 }
 vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,vec3 specTint,bool vegetation){
   bool roomed=farIndoors(P);
+  vec3 px=dFdx(P),py=dFdy(P);
   float frost=0.;
   if(mat==3){
     vec4 k=texture(farCover,(P.xz-farBounds.xy)*farBounds.zw);
@@ -1112,6 +1153,12 @@ vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,vec3 s
   if(!roomed&&!vegetation){
     float rim=1.-abs(dot(n,v));
     lit+=vec3(.047,.07,.11)*(.026+spec*.15)*sky*rim*rim;
+    // The horizon is brighter than the vault, even on the unlit
+    // side of a lantern. Polished metal picks it up on a narrow arc.
+    if(mat==4||mat==11){
+      float band=1.-smoothstep(.04,.49,abs(reflect(-v,n).y-.11));
+      lit+=vec3(.012,.016,.025)*specTint*spec*band*(.24+.76*rim);
+    }
   }
   if(vegetation||ndl>0.){
     float lunar=visibility(farShadow,farShadowVP,P+normalize(Nw)*.05,.00004,.00014);
@@ -1121,8 +1168,7 @@ vec3 farShade(vec3 albedo,vec3 n,vec3 v,float dist,float gloss,float spec,vec3 s
     if(ndl>0.){
       lit+=moonlight*specTint*pow(max(0.,dot(n,normalize(farMoon+v))),gloss)*spec*.6;
       if(frost>.05&&dist<16.){
-        vec3 cell=floor(P*140.);
-        float glint=step(.997,hash(cell.xz+cell.y*7.31));
+        float glint=frostGlint(P,max(dot(px,px),dot(py,py)),.997);
         lit+=vec3(.75,.85,1.)*glint*frost*lunar*pow(max(0.,dot(reflect(-v,n),farMoon)),2.)*(1.-smoothstep(6.,16.,dist))*1.6;
       }
     }
@@ -1302,11 +1348,18 @@ void main(){
   }else if(mat==26){
     vec2 st=uv*vec2(.251,1.071);
     vec4 data=texture(relief,vec3(st,0.));
-    float k=abs(fb(uv*vec2(5.,17.))-.5),crack=1.-smoothstep(.0,.035,k);
+    // A narrow crack in the charcoal is a trough in the relief.
+    // Let it widen and fade together once it falls below a pixel.
+    vec2 grain=uv*vec2(5.,17.);
+    float k=abs(fb(grain)-.5);
+    float width=.035+min(.16,.45*length(fwidth(grain)));
+    float crack=(1.-smoothstep(0.,width,k))*(.035/width);
     n=bumpGrad(n,st,data,.02);
     float scale=fb1(uv*vec2(1.3,4.));
-    float ash=smoothstep(.595,.76,.45*scale+.55*data.r)*(1.-crack);
-    n=bump(n,ash*.002-crack*.004);
+    float ash=smoothstep(.595,.76,.45*scale+.55*data.r);
+    vec3 reliefNormal=bump(n,mix(-.004,ash*.002,smoothstep(0.,.035,k)));
+    n=normalize(mix(n,reliefNormal,.035/width));
+    ash*=1.-crack;
     albedo*=(.55+.9*data.r)*(1.-.7*crack)*(.7+.6*scale);
     albedo+=vec3(.046,.043,.038)*ash;
     gloss=34.;spec=.11*(1.-crack)*(1.-.65*ash);
