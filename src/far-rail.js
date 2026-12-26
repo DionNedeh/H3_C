@@ -1632,7 +1632,10 @@ const farRail=(()=>{
     const clad=(a,b,nrm,holes)=>{
       for(let y=FL-.1;y<EAVES-.05;y+=.2){
         paint(y);skip(2);
-        aside(farSeed('rail/lap'+a+b+floor(y*9)),()=>lapped(a,b,nrm,y,holes.filter(([,,h0,h1])=>y+.2>h0&&y<h1)));
+        // The window heads and lintels fall exactly on a joint. A
+        // rounding error used to omit the entire course above them.
+        const cuts=holes.filter(([,,h0,h1])=>y+.2>h0+.0001&&y<h1-.0001);
+        aside(farSeed('rail/lap'+a+b+floor(y*9)),()=>lapped(a,b,nrm,y,cuts));
       }
     };
     // One course of weatherboards as a single skin. Each board leans out over the one below
@@ -1754,12 +1757,16 @@ const farRail=(()=>{
     const rows=Math.ceil((ZB-ZF-.16)/.145),pitch=(ZB-ZF-.16)/rows;
     for(let row=0;row<rows;row++)for(let x=X0+.08;x<X1-.08;){
       const l=min(X1-.08-x,rnd(1.6,3.6));
-      box(x+l/2,FL-.025,ZF+.08+(row+.5)*pitch,l-min(.008,l*.18),.05,pitch-.005,vary(floorC,.7,1.25),WOOD);
+      // The underside is buried in the subfloor. Keep the exposed
+      // edges, even on short cuts where a board meets the end wall.
+      bedded([x+l/2,FL-.025,ZF+.08+(row+.5)*pitch],[l-min(.008,l*.18),0,0],
+        [0,.05,0],[0,0,pitch-.005],vary(floorC,.7,1.25),WOOD);
       x+=l;
     }
     farFloor((x,z)=>x>X0&&x<X1&&z>ZF-.13&&z<ZB+.13?FL:null,[X0,X1,ZF-.2,ZB+.2]);
     // Ceilings.
-    for(let x=X0+.1;x<X1-.1;x+=.11)box(x+.05,FL+3.02,(ZF+ZB)/2,.1,.02,ZB-ZF-.16,vary(T(0x6a5a48),.8,1.1),WOOD);
+    for(let x=X0+.1;x<X1-.1;x+=.11)
+      bedded([x+.05,FL+3.02,(ZF+ZB)/2],[0,0,ZB-ZF-.16],[0,-.02,0],[.1,0,0],vary(T(0x6a5a48),.8,1.1),WOOD,false);
     // Inside: plaster above a boarded dado in the waiting room, plain boards elsewhere.
     // holes are [from, to, bottom, top] along the lining from a.
     const lining=(a,b,nrm,from,to,holes,m)=>{
@@ -1784,7 +1791,9 @@ const farRail=(()=>{
         if(doors.some(([h0,h1])=>t>h0-.05&&t<h1+.05))continue;
         const h=openings.some(([l,r,y])=>y<FL+1.04&&t>l-.05&&t<r+.05)?1:1.04;
         const l=max(t-.0475,nrm[0]?.02:0),r=min(t+.0475,len-(nrm[0]?.02:0));
-        block(add([a[0],FL+h/2,a[1]],add(mul(u,(l+r)/2),mul(nrm,.012))),[0,h,0],mul(u,r-l),mul(nrm,.016),vary(T(0x4a3527),.8,1.15),WOOD);
+        // Ends lie inside the skirting, rail or window sill.
+        bedded(add([a[0],FL+h/2,a[1]],add(mul(u,(l+r)/2),mul(nrm,.012))),
+          [0,h,0],mul(nrm,.016),mul(u,r-l),vary(T(0x4a3527),.8,1.15),WOOD,false);
       }
       let from=0;
       for(const stop of [...doors.map(([h0,h1])=>[h0,h1]),[len,len]]){
@@ -1793,6 +1802,9 @@ const farRail=(()=>{
           // at the sash casings and the counter of the ticket hatch.
           const end=stop[0],trim=nrm[0]?.055:0;
           const pt=(s,h,d)=>at(at([a[0],FL+h,a[1]],u,s),nrm,d);
+          // A dark lining keeps the light outside from leaking in
+          // through the cracks. Stop at the sill and each doorway.
+          face(pt(from,0,0),pt(end,0,0),pt(end,1,0),pt(from,1,0),nrm,T(0x211c18),WOOD,end-from,1);
           const q=t=>(t-from-trim)/(end-from-2*trim);
           const cuts=openings.map(([l,r])=>[q(l-.024),q(r+.024)]);
           board(pt(from+trim,1.05,.03),pt(end-trim,1.05,.03),mul(Y,.06),mul(nrm,.05),vary(T(0x3a2a1f),.9,1),cuts);
@@ -1904,11 +1916,6 @@ const farRail=(()=>{
     lathe(p(0,2.679,0),[[.05,0],[.117,.075],[.131,.148],[.102,.221],[.044,.257]],8,green,IRON);
   }
 
-  // A pitched board with a plumb cut at the ridge.
-  function vergeBoard(a,b,h,w,color){
-    const u=sub(b,a);
-    block(lerp(a,b,.5),u,mul(Y,h*hypot(...u)/abs(u[2])),mul(X,w),color,WOOD);
-  }
   // Wide painted verges and a fretwork sunburst cut into the space
   // between each gable's existing air vent and wall plate.
   function stationVerges(cream,brown){
@@ -1918,9 +1925,9 @@ const farRail=(()=>{
       const pt=(z,h,k)=>[x+s*k,FL+h,mid+z];
       for(const e of [-1,1]){
         const end=e*(WALL_HALF+OVER);
-        vergeBoard(p(0,-.085),p(end,-.085),.185,.072,brown);
-        vergeBoard(p(0,-.035,.488),p(end,-.035,.488),.044,.013,cream);
-        vergeBoard(p(0,-.131,.488),p(end,-.131,.488),.038,.012,claret);
+        plumbBeam(p(0,-.085),p(end,-.085),.185,.072,brown);
+        plumbBeam(p(0,-.035,.488),p(end,-.035,.488),.044,.013,cream);
+        plumbBeam(p(0,-.131,.488),p(end,-.131,.488),.038,.012,claret);
         for(let i=0;i<9;i++){
           const a=end*(i+.04)/9,b=end*(i+.96)/9;
           const tip=p((a+b)/2,-(i%2?.335:.409));
@@ -2300,7 +2307,7 @@ const farRail=(()=>{
     const halfDisc=(r,h,k,col,m)=>{
       const centre=pt(0,h,k);
       const p=i=>pt(r*cos(i*PI/12),h+r*sin(i*PI/12),k);
-      for(let i=0;i<12;i++)for(const v of [centre,p(i),p(i+1)])V(v,X,v[2],v[1],col,m);
+      for(let i=0;i<12;i++)for(const v of [centre,p(i+1),p(i)])V(v,X,v[2],v[1],col,m);
     };
     halfDisc(.432,1.78,.051,oak,WOOD);
     halfDisc(.372,1.78,.054,T(0x732627),CLOTH);
@@ -2641,12 +2648,14 @@ const farRail=(()=>{
         block(add(p,mul(nrm,.05)),[.26,0,.02],mul(down,.4),mul(nrm,.012),vary(slate,.8,1.2),SLATE);
       }
       // Fascia and gutter along the eaves, a downpipe at each end of the wall.
-      const ez=mid+side*half;
-      box((X0+X1)/2,eaveY-.08,ez+side*.02,X1-X0+.9,.18,.03,vary(cream,.75,.9),WOOD);
-      tube([X0-.45,eaveY-.12,ez+side*.08],[X1+.45,eaveY-.12,ez+side*.08],.06,.06,pipe,IRON,6);
+      // On the platform side the canopy meets this edge. Keep the
+      // drip board and gutter clear of the soffit below.
+      const ez=mid+side*half,fascia=side<0?.135:.18,gutterY=eaveY-(side<0?.072:.12);
+      box((X0+X1)/2,eaveY+.01-fascia/2,ez+side*.02,X1-X0+.9,fascia,.03,vary(cream,.75,.9),WOOD);
+      tube([X0-.45,gutterY,ez+side*.08],[X1+.45,gutterY,ez+side*.08],.06,.06,pipe,IRON,6);
       for(const x of [X0+.15,X1-.15]){
         const wz=mid+side*(WALL_HALF+.07);
-        tube([x,eaveY-.12,ez+side*.08],[x,eaveY-.55,wz],.038,.038,pipe,IRON,6);
+        tube([x,gutterY,ez+side*.08],[x,eaveY-.55,wz],.038,.038,pipe,IRON,6);
         const butt=side===1&&x===X0+.15;
         const stop=butt?farGround(X0+.55,ZB+.5)+1.141:P+.12;
         tube([x,eaveY-.55,wz],[x,stop,wz],.038,.038,pipe,IRON,6);
@@ -2691,7 +2700,7 @@ const farRail=(()=>{
           box(x+side*.035,EAVES+height/2-.02,z+.09,.025,height,.17,vary(cream,.75,1.05),PAINT);
         }
       }
-      for(const sd of [-1,1])vergeBoard([x+side*.12,RIDGE+.02,mid],[x+side*.12,eaveY-.02,mid+sd*half],.24,.04,vary(brown,.85,1));
+      for(const sd of [-1,1])plumbBeam([x+side*.12,RIDGE+.02,mid],[x+side*.12,eaveY-.02,mid+sd*half],.24,.04,vary(brown,.85,1));
       post(x+side*.12,RIDGE+.25,mid,.07,.6,.07,vary(brown,.85,1),WOOD);
       lathe([x+side*.12,RIDGE+.425,mid],[[.08,0],[.061,.062],[.083,.137],[.039,.22],[.057,.248],[0,.43]],7,pipe,IRON);
     }
@@ -2770,8 +2779,12 @@ const farRail=(()=>{
     for(let x=x0+.05;x<=x1;x+=.75)beam([x,ye-.18,ze+.15],[x,yw-.14,zw],.16,.08,vary(brown,.8,1),WOOD);
     const slope=norm([0,yw-ye,zw-ze]),len=hypot(zw-ze,yw-ye);
     for(let x=x0;x<x1;x+=.12){
-      const w=min(.115,x1-x);
-      block([x+w/2,(yw+ye)/2-.08,(zw+ze)/2],[w,0,0],mul(slope,len),[0,.02,0],vary(T(0x6a5c4a),.8,1.1),WOOD);
+      const a=max(x,x0+.013),w=min(x+.115,x1-.013)-a;
+      // The grain runs from the fascia back to the wall. Leave off the
+      // hidden tops inside the deck and the ends inside both fascias.
+      const overhang=a<X0||a+w>X1,span=mul(slope,len+(overhang?0:.033));
+      bedded(at([a+w/2,ye-.08,ze],span,.5),span,
+        [0,-.02,0],[w,0,0],vary(T(0x6a5c4a),.8,1.1),WOOD,overhang);
     }
     aside(farSeed('rail/soffit'),()=>{
       // Felt sits on a solid roof deck. A rebated fascia catches the
@@ -2832,10 +2845,25 @@ const farRail=(()=>{
     // The lantern hung over the waiting room's door.
     const lx=X0+6.7,lz=ze+.9,ly=mix(ye,yw,.9/(zw-ze))-.08;
     tube([lx,ly+.05,lz],[lx,ly-.08,lz],.008,.008,iron,IRON,4);
-    box(lx,ly-.1,lz,.22,.03,.22,iron,IRON);
-    box(lx,ly-.29,lz,.16,.34,.16,T(0xffc07a,1.6),LAMP);
-    for(const [dx,dz] of [[-1,-1],[1,-1],[1,1],[-1,1]])box(lx+dx*.085,ly-.29,lz+dz*.085,.02,.38,.02,iron,IRON);
-    lathe([lx,ly-.5,lz],[[0,0],[.15,.04],[.146,.06]],8,iron);
+    // Four tapered panes, each with an amber transom. Keep the lamp's
+    // original light centre and the full headroom beneath the shoe.
+    const lamp=[lx,ly,lz],bronze=T(0x846746);
+    lathe(lamp,[[0,-.5],[.068,-.491],[.112,-.447],[.095,-.432]],8,iron);
+    lathe(lamp,[[.102,-.466],[.116,-.454],[.113,-.444]],8,bronze,BRASS);
+    lathe(lamp,[[0,-.149],[.15,-.149],[.163,-.133],[.05,-.081],[.038,-.047],[0,-.047]],8,iron);
+    const pane=(i,h)=>{
+      const d=.097+h*.054;
+      return [lx+(i<2?d:-d),ly+h,lz+(i===1||i===2?d:-d)];
+    };
+    const glow=T(0xffcb87,1.68),amber=T(0xfc8f42,.93);
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4,n=dir(i*PI/2,-.054),a=pane(i,-.434),b=pane(i,-.143);
+      tube(at(a,Y,-.026),b,.011,.013,iron,IRON,4);
+      for(const [h,k,c,d] of [[-.441,-.223,amber,glow],[-.223,-.147,amber,mul(amber,.37)]])
+        toned([pane(i,h),pane(j,h),pane(j,k),pane(i,k)],norm(n),[c,c,d,d],LAMP,[[0,0],[1,0],[1,1],[0,1]]);
+      aside(seed,()=>tube(pane(i,-.223),pane(j,-.223),.009,.009,bronze,BRASS,4));
+    }
+    skip(4); // The old hood and glass.
     farLight([lx,ly-.33,lz],[3.6,2.0,.85],10);
   }
 
@@ -2912,9 +2940,17 @@ const farRail=(()=>{
     for(let i=0;i<5;i++){
       const w=rnd(.18,.32),h=rnd(.22,.36),y=ny+rnd(-.25,.25),z=nz+rnd(-.4,.4);
       const x=x0+.047+i*.002,skew=rnd(-.02,.02);
-      block([x,y,z],[0,0,w],[0,h,skew],[.001,0,0],vary(T(0xc4bba4),.75,1.05),PLASTER);
-      const tip=x+.005,back=x0+.034;
-      box((tip+back)/2,y+h/2-.03,z+skew*.4,tip-back,.011,.011,brass,BRASS);
+      // A fold across each sheet and a rolled lower edge on the top
+      // notice. Each paper still has a single tack and no lettering.
+      const paper=vary(T(0xc4bba4),.75,1.05),u=rnd(0,8),v=rnd(0,8);
+      const point=(a,b,d)=>[x+d,y+h*b,z+w*a+skew*b];
+      for(const [b,t,d,e,k] of [[-.5,-.36,i===4?.018:.001,0,.72],[-.36,.05,0,.001,.89],[.05,.5,.001,0,1.06]]){
+        const low=mul(paper,k);
+        toned([point(-.5,b,d),point(.5,b,d),point(.5,t,e),point(-.5,t,e)],norm([1,(d-e)/(h*(t-b)),0]),
+          [low,low,paper,paper],PLASTER,[[u,v+b*h],[u+w,v+b*h],[u+w,v+t*h],[u,v+t*h]]);
+      }
+      const pin=point(0,.5-.03/h,.007);
+      tube([x0+.034,pin[1],pin[2]],pin,.005,.008,brass,BRASS,6,true);
     }
     aside(farSeed('rail/notices'),()=>{
       for(const s of [-1,1]){
@@ -2922,16 +2958,45 @@ const farRail=(()=>{
         post(x0+.044,ny,nz+s*.58,.036,.818,.044,wood);
         for(const dz of [-.578,.578])tube([x0+.059,ny+s*.43,nz+dz],[x0+.072,ny+s*.43,nz+dz],.016,.013,brass,BRASS,5,true);
       }
+      // Three hooks beside the dispatches. The middle key is missing.
+      box(x0+.056,ny+.146,nz+.342,.027,.092,.361,wood);
+      for(const i of [-1,0,1]){
+        const q=(d,h,u=0)=>[x0+d,ny+h,nz+.342+i*.117+u];
+        tube(q(.066,.143),q(.119,.143),.009,.009,brass,BRASS,6);
+        tube(q(.117,.143),q(.129,.143),.015,.012,agedGold,BRASS,6,true);
+        if(!i)continue;
+        const l=i<0?.123:.187;
+        arc(q(.099,.111),Y,Z,.039,0,TAU,.007,agedGold,BRASS,9);
+        tube(q(.099,.075),q(.099,-l),.01,.008,brass,BRASS,6,true);
+        for(const v of [.021,.044])box(...q(.099,v-l,.015),.014,.014,.038,agedGold,BRASS);
+      }
     });
     // A small table under the east front window with a jug and a tin cup.
     const tx=X0+8.75,tz2=ZF+.45;
     box(tx,FL+.72,tz2,.6,.03,.42,vary(wood,.8,1),WOOD);
     for(const [dx,dz] of [[-.26,-.17],[.26,-.17],[.26,.17],[-.26,.17]])box(tx+dx,FL+.36,tz2+dz,.035,.72,.035,vary(wood,.8,1),WOOD);
-    lathe([tx-.1,FL+.735,tz2],[[.06,0],[.07,.06],[.06,.16],[.035,.2],[.045,.24],[.038,.24],[.03,.2],[.053,.16],[.061,.06],[0,.01]],12,T(0x8c8a82),GLASS);
-    lathe([tx+.14,FL+.735,tz2+.05],[[0,0],[.035,0],[.04,.08],[.037,.081],[.032,.006],[0,.006]],10,T(0x6e6c66),IRON);
+    // A striped tea towel hangs over the near edge. Its stripes turn
+    // the corner with it and share vertices with the linen.
+    const clothY=FL+.739,linen=T(0xb2a382),red=T(0x722c24);
+    const edge=x=>[[tx+x,clothY,tz2-.173],[tx+x,clothY,tz2+.207],
+      [tx+x,clothY-.009,tz2+.217],[tx+x,clothY-.131+x*.12,tz2+.221+sin(x*36)*.006]];
+    let left=edge(-.238);
+    for(const [x,c] of [[-.217,linen],[-.202,red],[-.19,linen],[-.184,red],[.184,linen],[.19,red],[.202,linen],[.217,red],[.238,linen]]){
+      const right=edge(x);
+      for(let k=0;k<3;k++){
+        const u=sub(right[k],left[k]),v=sub(left[k+1],left[k]);
+        face(left[k],right[k],right[k+1],left[k+1],norm(cross(v,u)),c,CLOTH,hypot(...u),hypot(...v),x-u[0],k*.38);
+      }
+      left=right;
+    }
+    const jug=[tx-.1,clothY,tz2],cup=[tx+.14,clothY,tz2+.05],glaze=T(0xb4af99),blue=T(0x234158);
+    lathe(jug,[[.06,0],[.07,.06],[.06,.16],[.035,.2],[.045,.24],[.038,.24],[.03,.2],[.053,.16],[.061,.06],[0,.01]],12,glaze,GLASS);
+    lathe(jug,[[.0635,.133],[.0624,.144]],12,blue,GLASS);
+    lathe(jug,[[.062,.149],[.0616,.153]],12,blue,GLASS);
+    lathe(cup,[[0,0],[.035,0],[.04,.08],[.037,.081],[.032,.006],[0,.006]],10,T(0x6e6c66),IRON);
     aside(542,()=>{
-      arc([tx-.1,FL+.866,tz2+.034],Y,Z,.068,0,PI,.008,T(0x8c8a82),GLASS);
-      arc([tx+.14,FL+.78,tz2+.086],Y,Z,.022,0,PI,.004,T(0x6e6c66),IRON);
+      arc(add(jug,[0,.131,.034]),Y,Z,.068,0,PI,.008,glaze,GLASS);
+      arc(add(cup,[0,.045,.036]),Y,Z,.022,0,PI,.004,T(0x6e6c66),IRON);
     });
     farBox(tx-.32,tx+.32,tz2-.23,tz2+.23,FL-1,FL+.8);
     // A folded newspaper left on the bench, and one glove.
@@ -2943,7 +3008,17 @@ const farRail=(()=>{
       block(p,mul(u,.133),[0,.003,0],mul(v,.083),agedGold,BRASS);
       makersMark(at(p,Y,.002),u,v,.121);
     });
-    lump([x1-.33,FL+.468,cz+.4],[.06,.015,.1],T(0x2a2018),CLOTH,6,3,.1);
+    const glove=[x1-.316,FL+.471,cz+.4],leather=T(0x553831);
+    lump(glove,[.052,.014,.068],leather,CLOTH,6,3,.1);
+    aside(1904,()=>{
+      const p=(x,z,h=0)=>add(glove,[x,h,z]);
+      for(const [x,l] of [[-.034,.097],[-.012,.119],[.012,.116],[.034,.093]])
+        tube(p(x,.032),p(x*1.26,l,-.004),.013,.009,leather,CLOTH,5,true);
+      tube(p(-.031,-.019),p(-.073,.034,-.002),.016,.01,leather,CLOTH,5,true);
+      box(...p(0,-.073),.101,.026,.069,leather,CLOTH);
+      box(...p(0,-.058,.014),.095,.008,.019,mul(leather,.64),CLOTH);
+      disc(p(-.029,-.058,.019),Y,.009,agedGold,BRASS,7);
+    });
     // An umbrella stand by the front door with one umbrella furled in it.
     const ux=X0+5.9,uz=ZF+.3;
     lathe([ux,FL,uz],[[.1,0],[.1,.5],[.09,.52]],10,T(0x3a3836),IRON);
@@ -3779,7 +3854,26 @@ const farRail=(()=>{
         for(let k=0;k<5;k++){const a=k/5*TAU;tube(snap,add(snap,[cos(a)*.06,rnd(.1,.35),sin(a)*.06]),.04,.005,wood,WOOD,4)}
         const fall=[x+5.5,farGround(x+5.5,z+.6)+.094,z+.6],base=[x+.3,farGround(x+.3,z+.6)+.112,z+.6];
         tube(base,fall,.13,.1,vary(wood,.8,1),WOOD,8,true);
-        for(const [o,w] of [[-.6,1.8],[-1.3,1.4]])box(...add(lerp(fall,base,-o/5.2),[0,.119,-.2]),.1,.08,w,vary(wood,.7,1),WOOD);
+        const axis=norm(sub(fall,base));
+        for(const [o,w] of [[-.6,1.8],[-1.3,1.4]]){
+          const arm=add(lerp(fall,base,-o/5.2),[0,.119,-.2]);
+          box(...arm,.1,.08,w,vary(wood,.7,1),WOOD);
+          // The pins now face along the fallen pole. Its two nearest
+          // insulators sheared off when the arms twisted on their bolts.
+          aside(farSeed('rail/fallen arm/'+o),()=>{
+            const strap=add(arm,[0,.044,.2]);
+            box(...strap,.107,.016,.165,iron,IRON);
+            stud(at(strap,Y,.007),Y,.026,.016,iron);
+            for(let k=0;k<4;k++){
+              const p=at(arm,Z,-w/2+.12+k*(w-.24)/3),q=d=>at(p,axis,d);
+              tube(q(.043),q(k===2?.089:.136),.011,.01,iron,IRON,4,true);
+              if(k===2)continue;
+              const cracked=k===(w<1.5?0:3);
+              tube(q(.119),q(cracked?.15:.213),.046,cracked?.036:.032,
+                vary(glassy,.62,.9),PLASTER,6,true);
+            }
+          });
+        }
         farWall(fall[0]-5.2,fall[2],fall[0],fall[2],.28,fall[1]-1,fall[1]+.3);
         farPillar(x,z,.18,y-1,y+1.9);
         for(let k=0;k<8;k++)ups.push(null);
@@ -3791,7 +3885,10 @@ const farRail=(()=>{
         for(const [dy,w] of [[-.35,1.9],[-.95,1.5]]){
           const c=at(at(top,up,dy),X,.06);
           box(c[0],c[1],c[2],.085,.11,w,vary(wood,.7,1),WOOD);
-          for(const sd of [-1,1])beam(add(c,[.052,-.46,sd*.02]),add(c,[.052,-.03,sd*.46]),.034,.01,iron,IRON,X);
+          // Seat each brace against the pole's actual lean, especially
+          // on the listing pole just west of the break.
+          const foot=at(at(top,up,dy-.46),X,.094);
+          for(const sd of [-1,1])beam(at(foot,Z,sd*.02),add(c,[.052,-.03,sd*.46]),.034,.01,iron,IRON,X);
           aside(farSeed('rail/arm'+x+dy),()=>{
             box(c[0]+.05,c[1],c[2],.014,.17,.1,iron,IRON);
             stud([c[0]+.056,c[1],c[2]],X,.024,.026,iron);
@@ -4285,27 +4382,40 @@ const farRail=(()=>{
       tube([vx+sd*2.7,vy+.98,SZ+dz],[vx+sd*3.05,vy+.98,SZ+dz],.06,.06,iron,IRON,6);
       aside(seed,()=>tube([vx+sd*3.038,vy+.98,SZ+dz],[vx+sd*3.083,vy+.98,SZ+dz],.157,.17,iron,IRON,10,true));
     }
-    const by2=vy+2.15;
+    const by2=vy+2.15,p=(x,y,z)=>[vx+x,by2+y,SZ+z];
+    // Tongue and groove. Leave the dark lining visible in the joints,
+    // with no pinpricks of sky, and stop it at the open door. The
+    // sill and cant rail cover the ends of the upright boards.
+    const lining=(a,b,n)=>{
+      const h=[0,1.1,0];
+      face(sub(a,h),add(a,h),add(b,h),sub(b,h),n,T(0x251d19),WOOD,2.2,hypot(...sub(b,a)));
+    };
     for(const sd of [-1,1]){
+      const n=mul(Z,sd);
+      if(sd<0)lining(p(-2.6,0,-1.23),p(2.6,0,-1.23),n);
+      else{
+        lining(p(-2.6,0,1.23),p(0,0,1.23),n);
+        lining(p(.8,0,1.23),p(2.6,0,1.23),n);
+      }
+      lining(p(sd*2.6,0,-1.23),p(sd*2.6,0,1.23),mul(X,sd));
       for(let k=0;k<26;k++){
-        const x=vx-2.6+k*.2;
-        if(sd>0&&x>vx-.1&&x<vx+.75)continue;
-        box(x+.1,by2,SZ+sd*1.25,.19,2.2,.04,vary(vb,.75,1.1),WOOD);
+        if(sd>0&&k>=13&&k<17)continue;
+        bedded(p(-2.5+k*.2,0,sd*1.25),[0,2.17,0],mul(n,.04),[.19,0,0],vary(vb,.75,1.1),WOOD,false);
       }
       for(const y of [-1.05,0,1.05]){
         const cut=sd>0&&y===0;
         box(vx-(cut?1.325:0),by2+y,SZ+sd*1.28,cut?2.65:5.3,.1,.04,iron,IRON);
       }
-      for(const dx of [-2.6,-1.3,1.3,2.6])post(vx+dx,by2,SZ+sd*1.296,.08,2.2,.054,iron,IRON);
+      for(const dx of [-2.6,-1.3,1.3,2.6])post(vx+dx,by2,SZ+sd*1.296,.08,2.18,.054,iron,IRON);
     }
-    for(const sd of [-1,1])for(let k=0;k<12;k++)box(vx+sd*2.62,by2,SZ-1.15+k*.21,.04,2.2,.2,vary(vb,.75,1.1),WOOD);
+    for(const sd of [-1,1])for(let k=0;k<12;k++)
+      bedded(p(sd*2.62,0,-1.15+k*.21),[0,2.17,0],[sd*.04,0,0],[0,0,.2],vary(vb,.75,1.1),WOOD,false);
     post(vx+.96,by2,SZ+1.36,1.0,2.0,.05,vary(vb,.8,1),WOOD);
     tube([vx-.2,by2+1.059,SZ+1.35],[vx+1.67,by2+1.059,SZ+1.35],.02,.02,iron,IRON,6,true);
     box(vx+.4,by2,SZ+.427,2.42,2.18,.02,T(0x100f10),WOOD);
     // Leave the opening clear. The van door hangs from two rollers on
     // the outboard rail, with the cut waist strap still visible behind it.
     aside(farSeed('rail/van'),()=>{
-      const p=(x,y,z)=>[vx+x,by2+y,SZ+z];
       box(...p(1.725,0,1.28),1.85,.1,.04,iron,IRON);
       post(...p(-.022,0,1.296),.055,2.18,.054,iron,IRON);
       for(const dx of [-.164,1.638])box(...p(dx,1.076,1.321),.048,.066,.112,iron,IRON);
@@ -4320,6 +4430,7 @@ const farRail=(()=>{
       for(const e of [-1,1]){
         // Buffer beam, iron corner straps and a continuous cant rail
         // under the roof. The pipe ends used to hang off the body.
+        box(...p(0,-1.079,e*1.244),5.196,.068,.069,vb,WOOD);
         box(...p(e*2.641,-1.208,0),.176,.256,2.545,T(0x4d2d22),WOOD);
         block(p(0,1.128,e*1.256),[5.278,0,0],[0,.133,0],[0,-.0473,e*.112],vb,WOOD);
         box(...p(0,1.08,e*1.475),5.51,.056,.041,iron,IRON);
@@ -4336,6 +4447,30 @@ const farRail=(()=>{
         }
       }
     });
+    aside(farSeed('rail/van fittings'),()=>{
+      // The draw hook and its hanging shackle, between the buffers.
+      for(const e of [-1,1]){
+        const a=p(e*2.727,-1.19,0),out=mul(X,e);
+        box(...a,.038,.181,.264,iron,IRON);
+        for(const dz of [-.095,.095])stud(at(at(a,Z,dz),out,.018),out,.021,.016,T(0x886348));
+        const hook=[[0,0],[.177,0],[.229,-.045],[.222,-.109],[.161,-.122],[.135,-.068]]
+          .map(([x,y])=>at(at(a,out,x),Y,y));
+        pipe(hook,.027,Z,iron,IRON,6);
+        disc(hook[5],norm(sub(hook[5],hook[4])),.027,iron,IRON,6);
+        arc(add(a,[e*.186,-.185,0]),Y,Z,.113,0,TAU,.018,T(0x5a4334),IRON,10);
+      }
+      // The guard's unlit tail lamp, hung on the west end. A ruby
+      // bull's eye sits in a white enamel case under a sooted chimney.
+      const q=(d,y,z=0)=>p(-2.64-d,y-.193,z+.965),cream=T(0xbcb39d);
+      box(...q(.017,0),.047,.244,.089,iron,IRON);
+      box(...q(.115,0),.167,.222,.198,cream,PAINT);
+      for(const y of [-.105,.109])box(...q(.116,y),.191,.025,.214,iron,IRON);
+      lathe(q(.116,.115),[[.089,0],[.049,.044],[.048,.09],[.059,.103],[0,.11]],8,iron);
+      tube(q(.191,0),q(.231,0),.092,.086,iron,IRON,10);
+      tube(q(.229,0),q(.247,0),.087,.072,agedGold,BRASS,10);
+      tube(q(.245,0),q(.267,0),.072,.046,T(0x7c171b),GLASS,10);
+      disc(q(.267,0),mul(X,-1),.046,T(0x992a21),GLASS,10);
+    });
     box(vx,by2-1.066,SZ,5.226,.074,2.47,T(0x2a241e),WOOD);
     // Its roof, arched, in tarred canvas.
     const r=3.4,yc=by2+1.1-r*cos(.45);
@@ -4345,8 +4480,7 @@ const farRail=(()=>{
       face([vx-2.75,ya,za],[vx+2.75,ya,za],[vx+2.75,yb,zb],[vx-2.75,yb,zb],norm([0,cos((a+b)/2),sin((a+b)/2)]),vary(roofC,.85,1.05),CLOTH,5.5,.34);
       for(const sd of [-1,1]){
         V([vx+sd*2.62,by2+1.1,SZ],[sd,0,0],0,0,vb,WOOD);
-        V([vx+sd*2.62,ya,za],[sd,0,0],1,0,vb,WOOD);
-        V([vx+sd*2.62,yb,zb],[sd,0,0],0,1,vb,WOOD);
+        for(const i of sd>0?[0,1]:[1,0])V([vx+sd*2.62,i?yb:ya,i?zb:za],[sd,0,0],1-i,i,vb,WOOD);
       }
     }
     aside(farSeed('rail/van snow'),()=>{

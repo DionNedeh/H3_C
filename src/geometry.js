@@ -492,6 +492,12 @@ function beam(a,b,w,h,col,m=WOOD,up=Y,roll=0){
   if(roll){r=add(mul(r,cos(roll)),mul(v,sin(roll)));v=cross(r,axis)}
   block(lerp(a,b,.5),u,mul(v,w),mul(r,h),col,m);
 }
+// A pitched member with plumb cuts at both ends. Opposing slopes
+// share a vertical joint at the ridge, even on a very steep gable.
+function plumbBeam(a,b,h,depth,col,m=WOOD){
+  const u=sub(b,a),side=cross(u,Y);
+  block(lerp(a,b,.5),u,mul(Y,h*hypot(...u)/hypot(...side)),mul(norm(side),depth),col,m);
+}
 function tube(a,b,ra,rb,col,mat=BARK,K=7,caps=false,angle=0){
   const u=sub(b,a),l=hypot(u[0],u[1],u[2]),d=mul(u,1/(l||1));
   const x=norm(cross(d,abs(d[1])<.92?Y:Z)),y=cross(x,d);

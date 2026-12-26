@@ -140,9 +140,10 @@ function check(){
     }
     assert(bob,'Clock bob and observation target diverged');
   }
-  function clearRay(a,b,label,data=timber){
+  function rayHit(a,b,data,material){
     const ray=sub(b,a),z0=min(a[2],b[2]),z1=max(a[2],b[2]),y0=min(a[1],b[1]),y1=max(a[1],b[1]);
     for(let i=0;i<data.length;i+=36){
+      if(material!==undefined&&data[i+11]!==material)continue;
       if(max(data[i+2],data[i+14],data[i+26])<z0||min(data[i+2],data[i+14],data[i+26])>z1)continue;
       if(max(data[i+1],data[i+13],data[i+25])<y0||min(data[i+1],data[i+13],data[i+25])>y1)continue;
       const p=j=>[data[i+j],data[i+j+1],data[i+j+2]];
@@ -154,8 +155,13 @@ function check(){
       const q=cross(d,e),v=dot(ray,q)/det;
       if(v<0||u+v>1)continue;
       const t=dot(f,q)/det;
-      if(t>0&&t<1)assert.fail(label+' obstructed at '+at(a,ray,t).join(', '));
+      if(t>0&&t<1)return at(a,ray,t);
     }
+    return null;
+  }
+  function clearRay(a,b,label,data=timber){
+    const hit=rayHit(a,b,data);
+    if(hit)assert.fail(label+' obstructed at '+hit.join(', '));
   }
   // Test both ends and the centre of the door ornament against the
   // actual header and projecting trim from three standing positions.
@@ -246,6 +252,62 @@ function check(){
     }
   }
   let samples=0;
+  // The missing stretch of rim exposes the stone under the ice.
+  // Look down through the break, outside the edge of the frozen pool.
+  {
+    const [x,z]=burntFountain,y=farGround(x,z);
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<x+1&&c.hi[0]>x-1&&c.lo[2]<z+1&&c.hi[2]>z-1);
+    for(const a of [3.27,3.42,3.61,3.72]){
+      const p=at([x,y+1.215,z],dir(a),.993);
+      assert(cells.some(c=>rayHit(p,at(p,Y,-.056),c.stream.merged())),'Hole under the broken rim');
+    }
+  }
+  // Inspect the assembled nave. A second rug laid over the runner
+  // used to bury both borders and fight with their woven pattern.
+  {
+    const {x,z,F0}=villageChapelHouse;
+    const kit=far.kits.find(k=>k.places.some(p=>p.x===x&&p.z===z));
+    const a=kit.lods[0].stream.merged();
+    let brocade=0;
+    for(let i=0;i<a.length;i+=12)if(a[i+11]===BROCADE&&abs(a[i+2])<.48&&abs(a[i+1]-F0-.008)<.001)brocade++;
+    assert(brocade>=6,'Missing nave runner');
+    for(const x of [-5.22,-1.34,1.15])for(const z of [-.343,0,.343])
+      clearRay([x,F0+.14,z],[x,F0+.0082,z],'Nave runner',a);
+  }
+  // The frozen surface sits below the rim of the sink. Nothing should
+  // share its plane or fill the bowl under the pump spout.
+  {
+    const saved=batch;
+    try{
+      batch=new Stream();
+      aside(314,villageSink);
+      const a=batch.merged();
+      let water=0;
+      for(let i=0;i<a.length;i+=12)if(a[i+11]===ICE&&a[i+1]<1){
+        assert(a[i+1]>.77&&a[i+1]<.84,'Ice outside sink');
+        water=a[i+1];
+      }
+      assert(water,'Missing sink ice');
+      for(let i=0;i<a.length;i+=36)if(a[i+11]!==ICE)
+        assert(![1,13,25].every(j=>abs(a[i+j]-water)<.0001),'Slab coincides with sink ice');
+      for(const x of [-.363,.34])clearRay([x,1.1,.05],[x,water+.0001,.05],'Sink bowl',a);
+    }finally{batch=saved}
+  }
+  // A rounding error in the lap heights used to omit the course
+  // above each sash and lintel. Probe just the weatherboard skin.
+  for(const [z,side] of [[-279.6,-1],[-275.6,1]])for(const x of [61.62,63.7,65.8]){
+    const y=-2.48+(x===63.7?2.25:2.65);
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<=x&&c.hi[0]>=x&&c.lo[2]<z+.06&&c.hi[2]>z-.06);
+    assert(cells.some(c=>rayHit([x,y,z+side*.05],[x,y,z+side*.03],c.stream.merged())),'Gap in station cladding');
+  }
+  // The goods van lining stops at the sliding door. Look through
+  // both sides of the gap to just short of the dark inner partition.
+  {
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<89.4&&c.hi[0]>89&&c.lo[2]<-286.4&&c.hi[2]>-287.7);
+    assert(cells.length);
+    for(const c of cells)for(const x of [89.07,89.39])for(const y of [-1.95,-.52])
+      clearRay([x,y,-286.4],[x,y,-287.7],'Van door',c.stream.merged());
+  }
   // Follow the visible side of each outside chimney up from the street.
   // A gap between the breast, its shoulder and the stack used to leave
   // the weaver's stonework hanging six centimetres clear of the base.
@@ -295,6 +357,44 @@ function check(){
       assert(v>z0+.016&&v<z1-.016&&lo<=tread&&lo>tread-.036,name+' spindle off tread');
       assert(abs(hi-grip)<.025,name+' spindle misses handrail');
     }
+  }
+  // Snow belongs to individual plank ends. Keep the footway and
+  // the two exposed breaks in the suspension bridge unobstructed.
+  {
+    const F=PW_BRIDGE,ends=new Set();
+    for(const c of far.tiles.cells.values()){
+      if(c.lo[0]>F.c[0]+4||c.hi[0]<F.c[0]-4||c.lo[2]>F.c[1]+4||c.hi[2]<F.c[1]-4)continue;
+      const a=c.stream.merged();
+      for(let i=0;i<a.length;i+=12){
+        if(a[i+11]!==SNOW)continue;
+        const [s,l]=pwLocal(F,a[i],a[i+2]);
+        if(abs(s)>3||abs(l)>.77)continue;
+        const k=Math.round((s+4.79)/.22),centre=.22*k-4.79;
+        const deck=farFloorAt(...pwAt(F,centre,0),1e3);
+        if(abs(a[i+1]-deck)>.12)continue;
+        assert(abs(s-centre)<.101&&abs(l)>.423,'Bridge snow overhang');
+        assert(k!==27&&(k!==15||l>0),'Snow spans a broken plank');
+        ends.add(Math.sign(l));
+      }
+    }
+    assert.equal(ends.size,2,'Missing snow at the bridge nets');
+  }
+  // The compass needle points at the island tree and is visible
+  // from the workbench without looking through the hanging lantern.
+  {
+    const [x,z]=farMere.boathouse,eye=[x-.93,farMere.deck+1.53,z+2.61];
+    const centre=[x-.987,farMere.deck+.989,z+3.777];
+    const toward=[farMere.island[0]-.5-centre[0],0,farMere.island[1]+.6-centre[2]];
+    const tip=at(centre,norm(toward),.114);
+    let found=false;
+    for(const c of far.tiles.cells.values()){
+      if(c.lo[0]>x||c.hi[0]<x-1.3||c.lo[2]>z+4||c.hi[2]<z+2.5)continue;
+      const a=c.stream.merged();
+      for(let i=0;i<a.length;i+=12)if(a[i+11]===IRON&&a[i+8]>2*a[i+9]&&
+        hypot(a[i]-tip[0],a[i+1]-tip[1],a[i+2]-tip[2])<.001)found=true;
+      for(const p of [tip,at(centre,Y,.01)])clearRay(eye,at(p,Y,.002),'Compass',a);
+    }
+    assert(found,'Compass bearing');
   }
   // Follow the moored boat's real heel and trim. A loose floe in
   // the hull used to show through the thwarts above a flooded bilge.
@@ -351,6 +451,13 @@ function check(){
       const h=(k===2?F:G)+1.52;
       shaftRay(spireFace(k,1.37,s,h),spireFace(k,2.81,s,h),'Spire passage');
     }
+    // Look obliquely through the outer lip of the newel, on the
+    // opposite side from each tread. The drums must seat together.
+    for(const j of [16,38,72,104]){
+      const h=F+j*S.rise,t=S.start+j*360/S.perTurn+180;
+      const a=spirePolar(.218,t,h+.006),b=spirePolar(.169,t,h-.006);
+      assert(cells.some(c=>rayHit(a,b,c.stream.merged())),'Gap between stair drums');
+    }
     const eye=spireFace(6,2.47,0,G+1.6);
     shaftRay(eye,at(eye,farMoon,3.1),'Armillary sight line');
   }
@@ -363,6 +470,13 @@ function check(){
     const F=farFloorAt(x,z,1e3);
     assert(abs(ceiling(0)-(F+3.01))<.005);
     for(const side of [-1,1])assert(abs(ceiling(side*1.8)-(F+1.86))<.005);
+    // The snow can hide a missing roof. Check that the actual boards
+    // follow the room's pitch from the ridge to both eaves.
+    const cells=[...far.tiles.cells.values()].filter(c=>c.lo[0]<x+2&&c.hi[0]>x-2&&c.lo[2]<z+2&&c.hi[2]>z-2);
+    for(const u of [-1.6,1.6])for(const d of [-1.9,-.8,-.05,.05,.8,1.9]){
+      const p=[x+u,ceiling(d),z+d];
+      assert(cells.some(c=>rayHit(p,at(p,Y,.044),c.stream.merged(),SHINGLE)),'Missing shelter roof');
+    }
     for(const room of far.rooms)assert(room.pitch.length===3&&room.pitch.every(Number.isFinite));
   }
   // Sample the edge of the spring and confirm that the actual ice lip

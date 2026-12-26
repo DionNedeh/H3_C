@@ -32,6 +32,51 @@ function check(){
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
 
+  // Both sides of a pointed gable must terminate in the same plane
+  // without overlapping the opposite slope. Try a rotated wall too.
+  for(const along of [X,dir(.74)]){
+    const ends=[];
+    for(const side of [-1,1]){
+      const a=mesh(()=>plumbBeam(Y,mul(along,side*.67),.15,.09,paint),12);
+      const ridge=new Set();
+      for(let i=0;i<a.length;i+=12){
+        const p=a.slice(i,i+3),d=dot(along,p);
+        assert(d*side>=-1e-6,'Gable crosses ridge');
+        if(abs(d)<1e-6)ridge.add(p.join());
+      }
+      assert.equal(ridge.size,4);
+      ends.push(ridge);
+    }
+    assert.deepEqual(ends[0],ends[1]);
+  }
+  // The UV seam on worn turned stone must split neither the
+  // silhouette nor the shading normal, including the fluted portion.
+  {
+    const profile=[[.5,0],[.52,.4,.08],[.49,.65]];
+    const a=mesh(()=>weatheredTurn([2,3,-5],profile,24,paint,ROCK,{wear:.021,lobes:6}),96);
+    const start=new Set(),end=new Set();
+    for(let i=0;i<a.length;i+=12){
+      const u=a[i+6];
+      if(!u||abs(u-TAU*.52)<1e-6)(u?end:start).add(a.slice(i,i+6).join());
+    }
+    assert.equal(start.size,profile.length);
+    assert.deepEqual(start,end);
+  }
+  // Adjacent lengths of the rail share a complete ring at the turn,
+  // including its normals and the UV seam. Keep the old texture seed.
+  {
+    const path=[[0,0,0],[1,0,0],[1,1,.2]],initial=seed;
+    const a=mesh(()=>farMoulding(path,.02,paint,IRON,6),24);
+    const first=new Set(),second=new Set();
+    for(let i=0;i<a.length;i+=12)
+      (i<a.length/2?first:second).add(a.slice(i,i+8).join());
+    assert.equal([...first].filter(p=>second.has(p)).length,7);
+    const after=seed;
+    seed=initial;
+    mesh(()=>wire(path,.02,paint,IRON,6),24);
+    assert.equal(seed,after);
+  }
+
   // The leaflets of a folded fern must meet the rendered rib, including
   // halfway between its joints, where the curved growth line is furthest away.
   {
