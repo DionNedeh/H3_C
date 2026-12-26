@@ -166,6 +166,31 @@ function check(){
     }finally{batch=saved}
     assert(pivot<.001&&right-left>.08,'Shears off the hood');
   }
+  // When the room empties the boards stay put. Neither the tallest
+  // logs, the runner fringe nor the turned stool may be left behind.
+  {
+    const masked=p=>farBareBoxes.some(([lo,hi])=>p.every((v,k)=>lo[k]<v&&v<hi[k]));
+    for(const [lo,hi] of farBareBoxes)for(const {x,joint,tops} of roomPlanks){
+      if(x+plankWidth/2<=lo[0]||x-plankWidth/2>=hi[0])continue;
+      if(joint>lo[2])assert(tops[0]<lo[1],'Empty-room mask cuts floor');
+      if(joint<hi[2])assert(tops[1]<lo[1],'Empty-room mask cuts floor');
+    }
+    for(const a of [0,stoolTurn]){
+      const stool=actors.stool.stream.merged(),m=turnAbout(stoolAt,a);
+      for(let i=0;i<stool.length;i+=12)
+        assert(masked(transformPoint(m,stool.subarray(i,i+3))),'Stool outside empty-room mask');
+    }
+    let logs=0,fringe=0,clock=0;
+    for(let i=0;i<timber.length;i+=12){
+      const x=timber[i],y=timber[i+1],z=timber[i+2],m=timber[i+11];
+      if(m===BARK&&x>2.5&&x<3.2&&y>1.2&&y<1.6&&z>-2.9&&z<-2.35)logs++;
+      else if(m===CLOTH&&x>-1.9&&x<1.1&&y>.803&&y<.82&&z>-4&&z<-2.3)fringe++;
+      else if(m===BRASS&&x>-3.2&&x<-2.98&&y>2.1&&y<3.6&&z>-4.1&&z<-3.6)clock++;
+      else continue;
+      assert(masked([x,y,z]),'Furniture outside empty-room mask');
+    }
+    assert(logs&&fringe&&clock);
+  }
   // Check both boards of each porch tread, directly below each nail.
   // A plain diagonal missed the front halves of the top two steps.
   {

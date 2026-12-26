@@ -81,13 +81,12 @@ function journal(){
   function plate(x,y,z,w,h,d,col,mat){
     block(q(x,y,z),mul(u,w),mul(Y,h),mul(v,d),col,mat);
   }
-  for(const y of [.004,.058])plate(0,y,0,.267,.008,.32,leather,CLOTH);
+  for(const y of [.004,.058])plate(.0065,y,0,.254,.008,.32,leather,CLOTH);
   plate(0,.031,0,.253,.046,.306,tint(0xcaa775),CLOTH);
-  plate(-.127,.031,0,.018,.063,.32,leather,CLOTH);
-  for(const z of [-.128,-.097,.097,.128])plate(-.127,.031,z,.021,.067,.01,agedGold,BRASS);
+  leatherSpine(q(-.119,.031,0),v,.32,.031,.017,leather,[-.128,-.097,.097,.128],.01);
   for(const s of [-1,1]){
-    plate(s*.11,.063,0,.003,.002,.285,agedGold,BRASS);
-    plate(0,.063,s*.14,.224,.002,.003,agedGold,BRASS);
+    plate(s*.11,.063,0,.003,.002,.277,agedGold,BRASS);
+    plate(0,.063,s*.14,.223,.002,.003,agedGold,BRASS);
     for(const t of [-1,1])lump(q(.106*s,.065,.135*t),[.009,.004,.009],agedGold,BRASS,6,3,0);
   }
   plate(0,.063,0,.132,.003,.082,agedGold,BRASS);
@@ -100,21 +99,27 @@ function journal(){
       plate(.004,.008+i*.005,.153,.244,.0009,.002,col,CLOTH);
     }
     for(const s of [-1,1])for(const t of [-1,1]){
-      const a=q(.129*s,.063,.154*t),b=q(.077*s,.063,.154*t),c=q(.129*s,.063,.102*t);
+      const edge=s<0?-.119:.129;
+      const a=q(edge,.0645,.154*t),b=q(.077*s,.0645,.154*t),c=q(edge,.0645,.102*t);
       for(const pt of s*t<0?[a,b,c]:[a,c,b])V(pt,Y,pt[0],pt[2],agedGold,BRASS);
       // A little pressed leaf on each side of the centre plaque.
-      const p=q(.074*s,.063,.052*t),m=q(.08*s,.065,.081*t),e=q(.084*s,.063,.112*t);
+      const p=q(.074*s,.062,.052*t),m=q(.08*s,.065,.081*t),e=q(.084*s,.062,.112*t);
       face(p,at(m,u,-.007),e,at(m,u,.007),Y,agedGold,BRASS);
     }
     plate(.115,.064,0,.041,.004,.031,agedGold,BRASS);
-    plate(.134,.04,0,.005,.049,.031,agedGold,BRASS);
+    plate(.134,.04,0,.005,.049,.029,agedGold,BRASS);
     lump(q(.103,.068,0),[.008,.004,.008],claret,GARNET,8,4,0);
   });
-  // The ribbon falls from the page block to the boards.
-  const ribbon=[[.047,.027,.147],[.048,.025,.166],[.052,.003,.197],[.07,.001,.237]];
-  for(let i=1;i<ribbon.length;i++){
-    const a=q(...ribbon[i-1]),b=q(...ribbon[i]);
-    face(at(a,u,-.009),at(a,u,.009),at(b,u,.009),at(b,u,-.009),Y,claret,CLOTH);
+  // Pressed into the pages, then folded over the projecting cover.
+  // The two points of the notched tail lie on the tabletop.
+  const ribbon=[[.047,.027,.147],[.048,.025,.166],[.052,.004,.192],[.06,-.0014,.214],[.07,-.0016,.237]];
+  const point=(i,k)=>{
+    const [x,y,z]=ribbon[i],notch=i===ribbon.length-1&&!k;
+    return q(x+.009*k,y+(k?0:.0013),z-(notch?.009:0));
+  };
+  for(let i=1;i<ribbon.length;i++)for(const k of [-1,1]){
+    const a=point(i-1,0),b=point(i-1,k),c=point(i,k),d=point(i,0);
+    face(a,b,c,d,norm(cross(sub(d,a),mul(sub(b,a),k))),mul(claret,k<0?.78:1.21),CLOTH,.009,.025);
   }
   skip(2);
 }

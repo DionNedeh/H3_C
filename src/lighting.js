@@ -134,15 +134,15 @@ const roomTan=1.08,roomNear=.05,roomFar=12;
 // set, nothing inside these boxes [lo, hi] is drawn: the table with its lamp, mug and sketch,
 // the stool (turned or not), the rug, the wall clock, the telephone and the woodbox. The
 // boxes stop short of the studs, the baseboards and the window sill round them.
+// The runner, table and stool sit above boards that reach y=.802995.
+// End the woodbox before the swinging curtain, sill and middle stud.
 const farBareBoxes=[
-  [[-1.07,.801,-3.64],[.37,2.14,-2.66]],
-  [[-1.76,.801,-3.96],[.96,.81,-2.34]],
-  [[.32,.801,-3.76],[.93,1.27,-3.14]],
-  [[-3.171,2.3,-4.06],[-2.99,3.27,-3.64]],
+  [[-1.07,.804,-3.64],[.37,2.14,-2.66]],
+  [[-1.82,.804,-3.97],[1.02,.814,-2.34]],
+  [[.32,.804,-3.76],[.93,1.31,-3.14]],
+  [[-3.171,2.118,-4.07],[-2.99,3.53,-3.63]],
   [[-3.171,.88,-2.301],[-2.9,2.4,-1.975]],
-  [[2.58,.801,-2.87],[3.24,1.305,-2.796]],
-  [[2.58,.801,-2.704],[3.24,1.305,-2.38]],
-  [[2.58,.801,-2.796],[3.171,1.305,-2.704]]
+  [[2.53,.8,-2.87],[3.155,1.52,-2.38]]
 ];
 // Portal and empty-room discard logic, kept separate from mist/noise so prepass shaders stay minimal.
 const portalGLSL=`
