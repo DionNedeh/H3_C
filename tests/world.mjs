@@ -218,6 +218,17 @@ function check(){
     const hit=rayHit(a,b,data);
     if(hit)assert.fail(label+' obstructed at '+hit.join(', '));
   }
+  // The old projected plume vanished on the east side of the house
+  // and could reappear on the ground when looking away from the flue.
+  {
+    const plume=actors.smoke.stream.merged();
+    assert(actors.smoke.translucent&&!actors.smoke.castShadow);
+    for(const z of [-4.4,-3.568,12]){
+      const eye=[5.15,1.5,z],above=[2.62,7.98,-3.568];
+      assert(rayHit(eye,above,plume,CHIMNEY_SMOKE),'Missing smoke at z = '+z);
+    }
+    for(let i=0;i<plume.length;i+=12)assert(plume[i+1]>7.3&&plume[i+8]>0);
+  }
   // Test both ends and the centre of the door ornament against the
   // actual header and projecting trim from three standing positions.
   for(const x of [-.28,0,.28]){

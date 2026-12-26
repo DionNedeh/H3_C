@@ -985,6 +985,30 @@ function chimney(){
   skip(2); // The old solid flue cap is now an open, rolled lip.
   lathe([x,7.543,z],[[.222,0],[.299,0],[.255,.056],[.2,.056],
     [.198,0],[.191,-.157],[0,-.157]],11,tar,IRON);
+  chimneySmoke(x,7.585,z);
+}
+// Smoke rises from inside the rolled lip and bends east over the yard.
+// Incline the slices so they overlap from the foot of the stack as
+// well as from the trail. Paint from the top down, farthest first.
+actors.smoke=new Actor();
+actors.smoke.castShadow=false;
+actors.smoke.translucent=true;
+function chimneySmoke(x,y,z){
+  const saved=batch;
+  batch=actors.smoke.stream;
+  const count=18,reach=1.76,height=i=>.7*(pow(7,i/count)-1);
+  const centre=t=>[x+.215*t*t,y+t,z+.036*t*t];
+  const right=[1,.07,0],back=[0,.456,1],n=norm(cross(right,back));
+  for(let i=count;i>0;i--){
+    const h=height(i),l=height(i-1),t=(h+l)/2,o=centre(t);
+    const radius=.154+.22*t,r=reach*radius;
+    const p=(u,v)=>at(at(o,right,u),back,v);
+    // Store the thickness in units of the local radius, and the
+    // height of the flue. The shader accounts for the viewing angle.
+    const thick=dot(sub(centre(l),centre(h)),n)/radius;
+    face(p(-r,-r),p(r,-r),p(r,r),p(-r,r),n,[thick,y,0],CHIMNEY_SMOKE,2*reach,2*reach,-reach,-reach);
+  }
+  batch=saved;
 }
 // The porch lantern: a rolled pan, six flat bars under a swept and vented hood, and a chimney
 // of old glass. The glass is one luminous skin, so the flame is painted into it: hot behind

@@ -1577,6 +1577,20 @@ void main(){
   vec3 v=eye-P;
   float dist=length(v);v/=max(dist,1e-6);
   float facing=abs(dot(normalize(Nw),v));
+  if(mat==43){
+    // Carry the same eddies through successive layers of smoke.
+    float t=P.y-C.g;
+    vec2 q=vec2(uv.x+.36*uv.y,.25*uv.x+t*1.23-clock*.78);
+    vec2 curl=texture(fbmMap,q*vec2(.057,.147)+vec2(.231,.043)).rg-.5;
+    vec2 p=uv-curl*(.59+.62*t);
+    float density=exp(-dot(p,p)*1.32);
+    float body=fb1(q*vec2(1.33,1.96)+curl*1.81);
+    float rim=1.-smoothstep(1.14,1.76,length(uv));
+    float a=density*rim*smoothstep(.0,.23,t)*(1.-smoothstep(.35,4.03,t));
+    a*=C.r*(.057+.251*smoothstep(.31,.71,body))/max(.34,facing);
+    vec3 ash=vec3(.173,.213,.238)+vec3(.237,.295,.341)*body;
+    color=vec4(ash*a,a);return;
+  }
   if(mat==25){
     float y=uv.y,phase=floor(uv.x)*2.1;
     float sway=.13*y*sin(y*6.3-clock*1.7+phase)+.22*y*y*(fb1(vec2(y*2.2-clock*.45,phase))-.5);
@@ -1877,19 +1891,6 @@ void main(){
   }
   if(farAway)c+=farAir(dir,dist);
   else c+=av.rgb;
-  if(side==0){
-    float smokeDistance=(-3.568-eye.z)/min(dir.z,-.001);
-    vec2 chimney=eye.xy+dir.xy*smokeDistance-vec2(2.595,7.52);
-    if(smokeDistance<dist&&chimney.y>0.&&chimney.y<5.){
-      float t=chimney.y;
-      chimney.x-=.237*t*t;
-      vec2 q=vec2(chimney.x,t-clock*.58);
-      float curl=fb1(q*1.97+vec2(21.,.2*clock))-.5;
-      float flow=exp(-pow(abs(chimney.x+curl*t)/(.169+.318*t),2.));
-      float haze=flow*(1.-smoothstep(.21,3.788,t))*smoothstep(.0,.24,t);
-      c=mix(c,vec3(.248,.342,.354),haze*fb1(q*3.61+curl)*.403);
-    }
-  }
   vec3 a=blurLevel(uv,2.41),b=blurLevel(uv,4.36),d=blurLevel(uv,6.12);
   c+=.144*softBloom(a,.165)+.27*softBloom(b,.128)+.35*softBloom(d,.096);
   if(lampScreen.w>0.){

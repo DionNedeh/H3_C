@@ -171,7 +171,7 @@ function ortho(x,y,n,f){return[1/x,0,0,0,0,1/y,0,0,0,0,2/(n-f),0,0,0,(n+f)/(n-f)
 function turnAbout(p,a){const c=cos(a),s=sin(a);return new Float32Array([c,0,s,0,0,1,0,0,-s,0,c,0,p[0]-c*p[0]+s*p[2],0,p[2]-s*p[0]-c*p[2],1]);}
 function aside(start,build){const saved=seed;seed=start;build();seed=saved}
 function skip(n){for(let i=0;i<n;i++)rnd()}
-const WOOD=0,BARK=1,ROCK=2,SOIL=3,IRON=4,GLOW=5,WINDOW=6,GLASS=7,WATER=8,MOSS=9,SHINGLE=10,BRASS=11,LEAF=12,FIR=13,HERB=14,SPRIG=15,DISTANT=16,GRASS=17,CLOTH=18,EMBER=19,MIRROR_SURF=20,PAPER=21,GLASS_PANE=22,SHADOW_FIG=23,SEAM_RIFT=24,VAPOR=25,CHAR=26,LAMP=27,ICE=28,PLASTER=29,SLATE=30,END_GRAIN=31,BROCADE=36,ENAMEL=37,GARNET=38,CURTAIN=39,WATCHER=40,WATCHER_FACE=41,SNOW=42;let closedDepth=0;function rangeDrawer(gl){const multi=gl.getExtension('WEBGL_multi_draw');let counts=new Int32Array(32),offsets=new Int32Array(32);function drawSome(stream,list){const n=list.length/2;if(!n)return;const{vao,indexType,indexBytes}=stream;gl.bindVertexArray(vao);if(!multi||n===1){for(let i=0;i<list.length;i+=2)gl.drawElements(gl.TRIANGLES,list[i+1],indexType,list[i]*indexBytes);return;}
+const WOOD=0,BARK=1,ROCK=2,SOIL=3,IRON=4,GLOW=5,WINDOW=6,GLASS=7,WATER=8,MOSS=9,SHINGLE=10,BRASS=11,LEAF=12,FIR=13,HERB=14,SPRIG=15,DISTANT=16,GRASS=17,CLOTH=18,EMBER=19,MIRROR_SURF=20,PAPER=21,GLASS_PANE=22,SHADOW_FIG=23,SEAM_RIFT=24,VAPOR=25,CHAR=26,LAMP=27,ICE=28,PLASTER=29,SLATE=30,END_GRAIN=31,BROCADE=36,ENAMEL=37,GARNET=38,CURTAIN=39,WATCHER=40,WATCHER_FACE=41,SNOW=42,CHIMNEY_SMOKE=43;let closedDepth=0;function rangeDrawer(gl){const multi=gl.getExtension('WEBGL_multi_draw');let counts=new Int32Array(32),offsets=new Int32Array(32);function drawSome(stream,list){const n=list.length/2;if(!n)return;const{vao,indexType,indexBytes}=stream;gl.bindVertexArray(vao);if(!multi||n===1){for(let i=0;i<list.length;i+=2)gl.drawElements(gl.TRIANGLES,list[i+1],indexType,list[i]*indexBytes);return;}
 if(n>counts.length){counts=new Int32Array(n*2);offsets=new Int32Array(n*2)}
 for(let i=0;i<n;i++){offsets[i]=list[2*i]*indexBytes;counts[i]=list[2*i+1];}
 multi.multiDrawElementsWEBGL(gl.TRIANGLES,counts,0,indexType,offsets,0,n);}
@@ -369,7 +369,9 @@ beam([0,7.291,.747],[0,7.291,-6.419],.134,.258,tint(0x48463e),IRON);cover([0,4.0
 post(0,6.513,.404,.135,1.284,.144,oak);}
 function shake(p,u,v,w,col){const a=mul(u,.5),b=mul(v,.5),c=mul(w,.5),handed=dot(cross(u,v),w)<0?-1:1,s=rnd(0,8),t=rnd(0,8);const E=add(sub(sub(p,a),b),c),F=add(E,u),G=add(F,v),H=add(E,v);const x=hypot(...u),y=hypot(...v),z=hypot(...w),n=norm(mul(cross(u,v),handed));const head=mul(col,.72),butt=mul(col,1.12),end=mul(col,.7),down=q=>sub(q,w);const top=[[E,s,t,head],[F,s+x,t,butt],[G,s+x,t+y,butt],[E,s,t,head],[G,s+x,t+y,butt],[H,s,t+y,head]];if(handed<0)top.reverse();for(const[q,i,j,k]of top)V(q,n,i,j,k,SHINGLE);face(down(F),down(G),G,F,norm(u),end,SHINGLE,y,z,s,t+.2);for(const[q,r,d]of[[E,F,-1],[H,G,1]])face(down(q),down(r),r,q,mul(norm(v),d),end,SHINGLE,x,z,s,t+3);}
 function chimney(){let x=2.595,z=-3.568;box(x,5.945,z,.742,2.356,.832,dark,ROCK);for(let i=0;i<16;i++){let y=4.8+.152*i;for(let d of[-1,1]){let ofs=rnd(-.128,.128);for(let s of[-1,1]){let c=mul(pick([tint(0x6a574b),tint(0x554b40),tint(0x7b604f)]),rnd(.55,1.06));let w=.436-s*ofs;box(x+s*(.436-w/2),y,z+d*.419,w-.013,.144,rnd(.104,.163),c,ROCK);box(x+d*.391,y,z+s*(.436-w/2),rnd(.103,.142),.145,w-.012,mul(c,rnd(.7,1.24)),ROCK);}}}
-box(x,7.217,z,1.014,.161,1.078,tint(0x534a43),ROCK);tube([x,7.26,z],[x,7.545,z],.25,.23,steel,IRON,11);skip(2);lathe([x,7.543,z],[[.222,0],[.299,0],[.255,.056],[.2,.056],[.198,0],[.191,-.157],[0,-.157]],11,tar,IRON);}
+box(x,7.217,z,1.014,.161,1.078,tint(0x534a43),ROCK);tube([x,7.26,z],[x,7.545,z],.25,.23,steel,IRON,11);skip(2);lathe([x,7.543,z],[[.222,0],[.299,0],[.255,.056],[.2,.056],[.198,0],[.191,-.157],[0,-.157]],11,tar,IRON);chimneySmoke(x,7.585,z);}
+actors.smoke=new Actor();actors.smoke.castShadow=false;actors.smoke.translucent=true;function chimneySmoke(x,y,z){const saved=batch;batch=actors.smoke.stream;const count=18,reach=1.76,height=i=>.7*(pow(7,i/count)-1);const centre=t=>[x+.215*t*t,y+t,z+.036*t*t];const right=[1,.07,0],back=[0,.456,1],n=norm(cross(right,back));for(let i=count;i>0;i--){const h=height(i),l=height(i-1),t=(h+l)/2,o=centre(t);const radius=.154+.22*t,r=reach*radius;const p=(u,v)=>at(at(o,right,u),back,v);const thick=dot(sub(centre(l),centre(h)),n)/radius;face(p(-r,-r),p(r,-r),p(r,r),p(-r,r),n,[thick,y,0],CHIMNEY_SMOKE,2*reach,2*reach,-reach,-reach);}
+batch=saved;}
 function lantern(){aside(seed,()=>{const p=(x,y,z)=>add(lamp,[x,y,z]),iron=mul(steel,.72),brass=mul(agedGold,.72);turned(p(0,0,0),[[.03,-.264],[.07,-.258],[.111,-.238],[.121,-.226],[.122,-.206],[.113,-.198],[.109,-.178],[.086,-.17],[.05,-.17]],16,iron,IRON);turned(p(0,0,0),[[.107,.168],[.146,.17],[.16,.178],[.162,.192],[.146,.203],[.116,.212],[.086,.233],[.066,.262],[.057,.284],[.057,.301],[.069,.306],[.069,.317],[.045,.33],[.024,.352],[.016,.378],[.009,.386]],16,iron,IRON);for(let i=0;i<8;i++){const d=dir((i+.5)*TAU/8),n=dir((i+.5)*TAU/8+PI/2),q=(w,y)=>at(at(p(0,y,0),d,.0578),n,w);face(q(-.007,.287),q(.007,.287),q(.007,.298),q(-.007,.298),d,[1.6,.42,.07],GLOW);}
 for(let i=0;i<6;i++){const d=dir(i*TAU/6);beam(at(p(0,-.176,0),d,.094),at(p(0,.176,0),d,.114),.013,.009,iron,IRON,d);const a=i*TAU/6,arch=t=>at(p(0,.112+.05*sin(t*PI),0),dir(a+t*PI/3),.107+.003*sin(t*PI));for(let j=0;j<6;j++)tube(arch(j/6),arch((j+1)/6),.0055,.0055,brass,BRASS,4);lump(at(p(0,.185,0),d,.162),[.009,.009,.009],brass,BRASS,6,4,0);}
 for(const[y,r]of[[-.216,.1225],[.185,.1625]])
@@ -5156,6 +5158,19 @@ if(reflected==2&&P.z<-5.53)discard;
 vec3 v=eye-P;
 float dist=length(v);v/=max(dist,1e-6);
 float facing=abs(dot(normalize(Nw),v));
+if(mat==43){
+float t=P.y-C.g;
+vec2 q=vec2(uv.x+.36*uv.y,.25*uv.x+t*1.23-clock*.78);
+vec2 curl=texture(fbmMap,q*vec2(.057,.147)+vec2(.231,.043)).rg-.5;
+vec2 p=uv-curl*(.59+.62*t);
+float density=exp(-dot(p,p)*1.32);
+float body=fb1(q*vec2(1.33,1.96)+curl*1.81);
+float rim=1.-smoothstep(1.14,1.76,length(uv));
+float a=density*rim*smoothstep(.0,.23,t)*(1.-smoothstep(.35,4.03,t));
+a*=C.r*(.057+.251*smoothstep(.31,.71,body))/max(.34,facing);
+vec3 ash=vec3(.173,.213,.238)+vec3(.237,.295,.341)*body;
+color=vec4(ash*a,a);return;
+}
 if(mat==25){
 float y=uv.y,phase=floor(uv.x)*2.1;
 float sway=.13*y*sin(y*6.3-clock*1.7+phase)+.22*y*y*(fb1(vec2(y*2.2-clock*.45,phase))-.5);
@@ -5429,19 +5444,6 @@ c+=vec3(.5,.9,.85)*.012*sb.x*curl;
 }
 if(farAway)c+=farAir(dir,dist);
 else c+=av.rgb;
-if(side==0){
-float smokeDistance=(-3.568-eye.z)/min(dir.z,-.001);
-vec2 chimney=eye.xy+dir.xy*smokeDistance-vec2(2.595,7.52);
-if(smokeDistance<dist&&chimney.y>0.&&chimney.y<5.){
-float t=chimney.y;
-chimney.x-=.237*t*t;
-vec2 q=vec2(chimney.x,t-clock*.58);
-float curl=fb1(q*1.97+vec2(21.,.2*clock))-.5;
-float flow=exp(-pow(abs(chimney.x+curl*t)/(.169+.318*t),2.));
-float haze=flow*(1.-smoothstep(.21,3.788,t))*smoothstep(.0,.24,t);
-c=mix(c,vec3(.248,.342,.354),haze*fb1(q*3.61+curl)*.403);
-}
-}
 vec3 a=blurLevel(uv,2.41),b=blurLevel(uv,4.36),d=blurLevel(uv,6.12);
 c+=.144*softBloom(a,.165)+.27*softBloom(b,.128)+.35*softBloom(d,.096);
 if(lampScreen.w>0.){

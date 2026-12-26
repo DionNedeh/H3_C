@@ -70,7 +70,9 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       // Snow on the far side. u is how deep it lies: 1 is a full cover and 0 a bare edge, where
       // it thins out grain by grain over the vertex color. v is 1 for a drift on open ground,
       // which thins out over the ground's own colors instead.
-      SNOW=42;
+      SNOW=42,
+      // Translucent slices above the cabin's chimney pot.
+      CHIMNEY_SMOKE=43;
 let closedDepth=0;
 // Batch disjoint ranges from one VAO when supported. Both paths keep
 // the supplied order. Only the offsets are measured in bytes.
