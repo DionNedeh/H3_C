@@ -97,6 +97,7 @@ function rangeDrawer(gl){
   }
   // With multi-draw, a gap between visible ranges costs a pair of
   // integers. Keep the longer joins when it costs a full WebGL call.
+  drawSome.multi=!!multi;
   drawSome.maxGap=multi?1536:4608;
   return drawSome;
 }

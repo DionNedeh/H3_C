@@ -303,6 +303,7 @@ function check(){
       }};
     };
     const draw=rangeDrawer(gl);
+    assert(draw.multi&&!fallback.multi);
     assert(draw.maxGap<fallback.maxGap);
     draw(s,[]);draw(s,runs);draw(s,runs.slice(0,4));
     assert.deepEqual(batched,[...calls,...calls.slice(0,2)]);

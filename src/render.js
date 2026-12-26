@@ -370,12 +370,13 @@ function renderer(canvas,exact=false){
   // Cut the still streams into visible runs, using the ground's existing 4 m squares.
   terrain.partition(4);
   // Tighter bounds for the furnished rooms and trail undergrowth.
-  solid.chunk(2,swayReach,.08,128);
-  plants.chunk(2.5,swayReach,.08,128);
-  woods.chunk(5,swayReach,.08,128);
-  // In multi-draw, bridge gaps of up to five full spans. Keep
-  // the longer joins when each range takes a separate WebGL call.
-  const frontGap=max(drawSome.maxGap,5*128*3);
+  // With a WebGL call per range, keep the larger spans and longer
+  // joins. Multi-draw can afford smaller spans and gaps of five spans.
+  const frontCap=drawSome.multi?128:256;
+  solid.chunk(2,swayReach,.08,frontCap);
+  plants.chunk(2.5,swayReach,.08,frontCap);
+  woods.chunk(5,swayReach,.08,frontCap);
+  const frontGap=max(drawSome.maxGap,5*frontCap*3);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   // The front's moving parts; the far side keeps its own.
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
