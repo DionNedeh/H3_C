@@ -3604,39 +3604,66 @@ vec4 dust=nt(p*1024.);
 vec4 broad=field(p,4.)*.44+field(p,8.)*.28+field(p,16.)*.18+field(p,32.)*.1;
 vec4 grain=field(p,64.)*.41+field(p,128.)*.33+field(p,256.)*.26;
 if(layer==0){
-vec2 cell=floor(p*vec2(4,5)),knot=(fract(p*vec2(4,5))-.5)+(nt(cell).rg-.5)*.48;
-float r=length(knot*vec2(1.75,1.)),influence=exp(-r*r*108.);
-p.y+=knot.y*influence*.367+.058*broad.x+.006*grain.y;
-float rings=sin(p.y*263.89378+broad.g*28.+tile(p,vec2(7.,24.)).r*4.);
-float lines=sin(p.y*923.62824+rings*4.+tile(p,vec2(9.,53.)).r*6.);
+vec2 board=p*vec2(4,5);
+vec4 whorl=nt(floor(board));
+vec2 knot=fract(board)-.5+(whorl.rg-.5)*.44;
+float size=.037+.067*whorl.b;
+vec2 core=vec2(knot.x*(2.65+.48*whorl.r),knot.y+knot.x*(whorl.a-.5)*.86);
+float r=length(core)*(1.+.143*(grain.b-.5));
+float bend=1.-smoothstep(.82*size,size+.145,length(core*vec2(.39,1.)));
+float weight=smoothstep(.18,.81,whorl.a+.21*whorl.r);
+bend*=weight;
+p.y+=.062*broad.x+.004*grain.y-.201*core.y*bend;
+float rings=sin(p.y*263.89378+broad.g*24.+tile(p,vec2(7.,24.)).r*4.);
+float lines=sin(p.y*923.62824+rings*3.+tile(p,vec2(9.,53.)).r*6.);
 vec4 fibres=tile(p,vec2(13,286))*.55+tile(p,vec2(26,543))*.45;
 vec2 split=tile(p,vec2(6.,97.)).ba;
 float checks=smoothstep(.58,.81,split.x)*(1.-smoothstep(.012,.084,abs(split.y-.5)));
-float cracks=smoothstep(.66,.84,fibres.g)*smoothstep(.19,.58,broad.g)+checks*.73;
-float a=tile(p,vec2(4,77)).r*.217+rings*.064+lines*.048+fibres.r*.286+grain.r*.123+dust.a*.117;
-float heart=1.-smoothstep(.018,.056,r);
-a+=.125*sin(r*194.)*influence-cracks*.55-.25*influence-.18*heart;
+float cracks=smoothstep(.66,.84,fibres.g)*smoothstep(.19,.58,broad.g)+checks*.68;
+float a=tile(p,vec2(4,77)).r*.217+rings*.056+lines*.037+fibres.r*.286+grain.r*.123+dust.a*.117;
+float heart=1.-smoothstep(size*.55,size*1.14,r);
+float edge=1.-smoothstep(.003,.018,abs(r-size));
+float strip=1.-smoothstep(.0,.036,abs(r-size-.026));
+float branch=sin(r*201.+4.*grain.g+whorl.a*24.);
+float cut=abs(core.y*1.8+core.x*(whorl.g-.5)+.034*(grain.b-.5));
+float splitKnot=1.-smoothstep(.0,.017,cut);
+a=mix(a,.126+.134*grain.r+.098*branch-.229*splitKnot,heart*weight);
+a+=weight*(.046*strip-.205*edge)-.507*cracks;
 float threads=smoothstep(.65,.86,fibres.b)*smoothstep(.32,.62,broad.r);
 float wash=smoothstep(.46,.69,.73*broad.b+.27*grain.a);
 float trough=smoothstep(.45,.75,split.r)*(1.-smoothstep(.12,.37,fibres.a));
-a+=.123*threads-.172*trough+.035*wash;
-color=vec4(.123+a,.32+a*.396-cracks*.25-.08*heart-.071*trough,
-broad.b*.6+grain.a*.4+.12*influence+.095*wash-.15*threads,1.);
+a+=.123*threads-.14*trough+.035*wash;
+color=vec4(.114+a,.32+a*.37-cracks*.198-.11*edge*weight-.056*trough,
+broad.b*.6+grain.a*.4-.24*heart*weight+.095*wash-.15*threads,1.);
 }else if(layer==1){
-p.y+=.067*broad.r+.017*grain.b;
-vec4 plates=tile(p,vec2(9.,36.))*.443+tile(p,vec2(25.,82.))*.302+tile(p,vec2(59.,171.))*.255;
-float bark=smoothstep(.17,.678,plates.r*.714+grain.r*.286);
-float fissure=1.-smoothstep(.016,.09,abs(plates.g-.5));
-float furrow=smoothstep(.56,.81,plates.b+.15*fissure);
-float split=smoothstep(.55,.78,plates.a)*smoothstep(.28,.52,broad.r);
-float l=.147+.34*bark+.143*grain.a+.15*dust.g+.26*broad.b-.198*fissure-.153*furrow;
-float peel=smoothstep(.062,.121,abs(plates.g-.5))*(1.-smoothstep(.115,.16,abs(plates.g-.5)));
-peel*=smoothstep(.36,.72,grain.b)*(1.-furrow);
-float colony=smoothstep(.58,.76,broad.a*.53+grain.r*.24+plates.r*.23);
-float lichen=colony*(1.-split)*(1.-fissure);
-color=vec4(l*.87-.15*split+.126*peel+.116*lichen,
-l*.91-.10*furrow-.17*split+.16*peel+.054*lichen,
-grain.g*.315+broad.a*.685+.15*lichen-.085*split,1.);
+vec2 p0=p+vec2(.049*broad.g+.016*grain.r,.065*broad.r+.0105*grain.b);
+vec2 q=p0*vec2(24.,46.);
+float first=3.,second=3.,plate=0.;
+for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
+vec2 off=vec2(i,j);vec4 a=nt(mod(floor(q)+off,vec2(24.,46.)));
+vec2 delta=off+.216+.568*a.rg-fract(q);
+float d=dot(delta,delta);
+if(d<first){second=first;first=d;plate=a.b;}
+else second=min(second,d);
+}
+vec4 scale=tile(p0,vec2(13.,64.));
+vec4 line=tile(p0,vec2(27.,142.));
+float join=second-first;
+float stress=smoothstep(.24,.64,broad.b+.36*(grain.b-.51));
+float crack=stress*(1.-smoothstep(.015,.127,join));
+float peel=stress*smoothstep(.05,.12,join)*(1.-smoothstep(.124,.22,join));
+float split=abs(.72*scale.g+.19*line.g+.09*grain.b-.485);
+float fissure=1.-smoothstep(.008,.096,split);
+float furrow=smoothstep(.49,.79,line.b+.133*fissure)*smoothstep(.24,.63,broad.r);
+plate=mix(.5,plate,smoothstep(.0,.168,join));
+float bark=smoothstep(.16,.73,plate*.24+scale.r*.34+line.r*.16+grain.r*.26);
+float l=.166+.314*bark+.11*grain.a+.137*dust.g+.25*broad.b+.093*line.r;
+l-=.231*fissure+.13*furrow+.185*crack;
+float colony=smoothstep(.54,.73,broad.a*.53+grain.r*.24+scale.r*.23);
+float lichen=colony*(1.-crack)*(1.-fissure);
+color=vec4(l*.87-.068*furrow+.094*peel+.109*lichen,
+l*.77-.094*furrow-.071*crack+.083*peel+.044*lichen-.061*fissure,
+grain.g*.315+broad.a*.685+.15*lichen-.085*furrow,1.);
 }else{
 float ridge=abs(field(p,22.).g*.68+grain.r*.32-.5);
 float crack=1.-smoothstep(.012,.052,ridge);
@@ -3658,25 +3685,31 @@ color=vec4(l-crack*.098+score,l*.86-crack*.15-.12*cleft+score*.39,
 rough+.15*pits-.19*seam-.106*vein,1.);
 return;
 }
-vec2 q=p*43.+.23*(grain.rg-.5);float nearest=3.;float pebbles=0.;
+vec2 q=p*43.+.28*(grain.rg-.5);
+float nearest=3.,second=3.,pebbles=0.;
 for(int i=-1;i<2;i++)for(int j=-1;j<2;j++){
 vec2 off=vec2(i,j);vec4 a=nt(mod(floor(q)+off,43.));
 vec2 delta=off+.09+.82*a.rg-fract(q);
-delta.x+=(a.a-.5)*delta.y;
-delta.y*=.85+.8*a.g;
-float d=mix(length(delta),max(abs(delta.x),abs(delta.y)),.56)/(a.b*.49+.10);
-if(d<nearest){nearest=d;pebbles=a.a;}
+vec2 axis=vec2(a.a,fract(13.3*a.g))-.5;
+axis*=inversesqrt(max(.00001,dot(axis,axis)));
+vec2 v=vec2(dot(delta,axis),dot(delta,vec2(-axis.y,axis.x)));
+v.y*=.81+1.16*fract(7.71*a.r);
+float corner=max(abs(v.y),max(-v.x,.79*v.x+.62*abs(v.y)));
+float d=mix(length(v),corner,.23+.54*a.g)/(.104+.435*a.b);
+if(d<nearest){second=nearest;nearest=d;pebbles=fract(a.a*17.23);}
+else second=min(second,d);
 }
 float bedding=smoothstep(.24,.57,broad.b+.13*grain.a);
-float chip=(1.-smoothstep(.48,.86,nearest))*bedding;
-float rim=(1.-smoothstep(.03,.23,abs(nearest-.82)))*bedding;
-float grit=smoothstep(.68,.86,grain.g+.1*dust.r);
+float gap=second-nearest;
+float chip=(1.-smoothstep(.51,.87,nearest))*bedding*smoothstep(.02,.19,gap);
+float rim=(1.-smoothstep(.01,.22,min(abs(nearest-.82),gap)))*bedding*(1.-smoothstep(.84,1.06,nearest));
+float grit=smoothstep(.69,.84,grain.g+.108*dust.r);
 float flakes=smoothstep(.78,.91,grain.a+min(.16,dust.g*.18));
 float silt=(1.-chip)*smoothstep(.51,.71,broad.b*.6+grain.b*.4);
 float seam=abs(broad.r-.49+.13*(grain.g-.5));
 float trench=(1.-smoothstep(.0,.024,seam))*(1.-bedding);
-color=vec4(l*.92+chip*(pebbles-.25)*.68-.15*rim+.14*grit+.12*flakes-.123*trench,
-l*.54+.11*broad.b+.24*chip-.058*rim+.10*grit-.079*trench+.048*silt,
+color=vec4(l*.915+chip*(pebbles-.29)*.812-.13*rim+.14*grit+.12*flakes-.123*trench,
+l*.54+.11*broad.b+(.191+.053*pebbles)*chip-.049*rim+.10*grit-.079*trench+.048*silt,
 rough+.09*chip+.081*flakes-.086*silt,1.);
 }
 }`;const normalBakeFS=`#version 300 es
