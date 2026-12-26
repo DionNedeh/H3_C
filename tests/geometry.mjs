@@ -32,6 +32,24 @@ function check(){
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
 
+  // The leaflets of a folded fern must meet the rendered rib, including
+  // halfway between its joints, where the curved growth line is furthest away.
+  {
+    const saved=batch;
+    let bases=0;
+    try{
+      batch={vertex([x,y,z],n,u,v){
+        if(abs(z)>1e-6)return;
+        const t=v/.7,a=floor(t*4)/4,b=a+.25;
+        const lift=q=>q*(1.2-.72*q);
+        assert(abs(y-mix(lift(a),lift(b),4*(t-a)))<1e-6,'Detached fern leaflet');
+        bases++;
+      }};
+      aside(17,()=>frond([0,0,0],0,1,1.2,.72,[1,1,1],15,true));
+    }finally{batch=saved}
+    assert(bases>=30);
+  }
+
   // Builders pass slopes of two numbers as well as directions of three.
   for(const v of [[3,4],[3,4,0],[-2,3,6],[0,0,1e-3]]){
     const n=norm(v),l=Math.hypot(...v);

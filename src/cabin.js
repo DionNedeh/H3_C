@@ -16,8 +16,9 @@ const windows=[null,
 // the mirror shows the door shut. Picking and collision use this plane.
 const doorHinge=[.558,.8,-.133],doorRest=atan2(.699,.72),doorOffset=.107;
 function doorAxis(angle){return at(doorHinge,[-sin(angle),0,cos(angle)],doorOffset)}
-// Heights of each porch board at its two ends, for the nails.
+// Heights of each porch board at its two ends, for the nails and fittings.
 const deck=[];
+const deckTop=(i,z)=>mix(...deck[i],(z+.25)/2.3)+.0374;
 actors.door=new Actor();
 function swingDoor(angle){actors.door.model=turnAbout(doorHinge,angle-doorRest)}
 // Parts of the back wall that differ with the barred door shut or open, in pairs: one shown
@@ -180,7 +181,7 @@ function cabin(){
   }
   for(const d of [-1,1]){
     let x=d*1.044;
-    beam([x,-.11,3.39],[x,.56,1.89],.22,.129,dark);
+    stairStringer(d);
     skip(6); // The square newel, its cap and the plank rail are turned out in stairFittings.
     beam([x,.33,3.31],[x*1.065,.99,1.86],.064,.08,mul(oak,.7));
     for(let j=0;j<4;j++){
@@ -245,10 +246,11 @@ function cabin(){
   aside(26037,roofBoards);
   aside(26038,sideWall);
   aside(26040,roofMoss);
+  aside(26041,bootScraper);
   aside(26039,()=>{
     // Cut nails in the deck, two to a board over each joist. The odd one has rusted away.
-    for(const z of [.17,1.02,1.83])deck.forEach(([y0,y1],i)=>{
-      const x=(i-21.5)*.167,y=mix(y0,y1,(z+.25)/2.3)+.0374;
+    for(const z of [.17,1.02,1.83])deck.forEach((_,i)=>{
+      const x=(i-21.5)*.167,y=deckTop(i,z);
       for(const d of [-1,1])if(rnd()>.1&&!(abs(x)<.66&&z>.2&&z<1.1))
         nail([x+d*.045+rnd(-.007,.007),y,z+rnd(-.01,.01)],Y,.0068,mul(rust,rnd(.35,.7)));
     });
@@ -379,6 +381,29 @@ function clapboards(a,b,out,axis,ids,col){
       }
     }
   }
+}
+// Saw the four seats out of one baulk. A straight diagonal left the top two
+// noses hanging clear. Both planks now bear on timber beneath their nails,
+// with a small overhang at the front and daylight between the treads.
+function stairStringer(side){
+  const s=rnd(0,8),t=rnd(0,8),grain=norm([0,.16,-.34]),up=cross(X,grain);
+  const width=.218,inside=side*.89,outside=side*1.108;
+  const base=z=>-.23+(3.39-z)*.16/.34;
+  const cut=(z,y,h,n)=>face([inside,y,z],[outside,y,z],[outside,h,z],[inside,h,z],
+    n,mul(dark,.83),END_GRAIN,width,h-y,-.07,-.13);
+  for(let i=0;i<4;i++){
+    const z=3.25-i*.34,a=i?z+.15:3.39,b=i===3?1.94:z-.19,y=.075+i*.16;
+    cut(a,i?y-.16:base(a),y,Z);
+    face([inside,y,a],[inside,y,b],[outside,y,b],[outside,y,a],Y,dark,WOOD,a-b,width,s+3.39-a,t);
+    for(const x of [inside,outside]){
+      const n=mul(X,x===inside?-side:side),p=[x,base(a),a],q=[x,y,a],r=[x,y,b],e=[x,base(b),b];
+      for(const v of n[0]<0?[p,q,r,p,r,e]:[p,r,q,p,e,r])
+        V(v,n,s+dot(v,grain),t+dot(v,up),dark,WOOD);
+    }
+  }
+  cut(1.94,base(1.94),.555,mul(Z,-1));
+  face([inside,base(3.39),3.39],[inside,base(1.94),1.94],[outside,base(1.94),1.94],
+    [outside,base(3.39),3.39],mul(up,-1),dark,WOOD,1.45/-grain[2],width,s,t);
 }
 // The front board of a tread, in one piece so the grain runs through. Boots have dished it
 // and rubbed the nose round where they land; towards the newels it is still nearly square.
@@ -985,9 +1010,9 @@ function lantern(){
     }
     for(const [y,r] of [[-.216,.1225],[.185,.1625]])
       turned(p(0,y,0),[[r-.004,-.007],[r+.002,-.004],[r+.002,.004],[r-.004,.007]],16,brass,BRASS);
-    turned(p(0,-.36,0),[[.004,0],[.012,.008],[.04,.036],[.044,.054],[.034,.074],[.02,.086],[.024,.096],[.05,.106]],10,brass,BRASS);
+    turned(p(0,-.36,0),[[.004,0],[.012,.008],[.04,.036],[.044,.054],[.034,.074],[.02,.086],[.039,.096],[.05,.106]],10,brass,BRASS);
     // The rod and its stem fitting on the rafter.
-    tube(p(0,.38,0),p(0,1.217,0),.007,.007,iron,IRON,6);
+    tube(p(0,.38,0),p(0,1.217,0),.011,.0095,iron,IRON,6);
     turned(p(0,1.05,0),[[.008,0],[.02,.02],[.027,.045],[.034,.056],[.049,.119],[.104,.132]],10,iron,IRON);
     const k=24,rows=9,glass=(j,i)=>{
       const v=j/rows,y=mix(-.17,.176,v),a=i*TAU/k,pane=i%4/4,mid=sin(pane*PI);
@@ -1444,6 +1469,24 @@ function porchCage(){
   box(...p(.014,.955),.078,.022,.102,paint,IRON);
 }
 
+// Just outside the pair of boots by the door. A worn edge between two
+// low iron curls, screwed to separate planks just behind the walk.
+function bootScraper(){
+  const x=6.5*.167,z=.281,blade=tint(0x473f38),edge=tint(0x93826a);
+  box(x,.9,z,.34,.059,.014,steel,IRON);
+  beam([x-.167,.929,z],[x+.167,.929,z],.009,.016,edge,IRON);
+  for(const d of [-1,1]){
+    const y=deckTop(28+d,z),p=(u,h)=>[x+d*(.167+u),h,z];
+    box(...p(0,y+.006),.071,.016,.128,blade,IRON);
+    for(const s of [-1,1])nail(at(p(0,y+.0138),Z,.045*s),Y,.009,rust);
+    const curl=[p(0,y+.01),p(0,.925),p(.003,.953),p(.019,.969),p(.038,.961),p(.037,.944)];
+    roomPipe(curl,t=>.014-.008*t,blade,IRON,6);
+    tube(p(0,y+.013),p(0,y+.035),.026,.018,steel,IRON,8);
+    tube(at(p(0,.899),Z,-.01),at(p(0,.899),Z,.019),.017,.011,agedGold,BRASS,8,true);
+    lump(curl.at(-1),[.011,.012,.011],rust,IRON,6,3,0);
+  }
+}
+
 // The two newels with their moulded rails. The caps carry the little candle lanterns.
 function stairFittings(){
   const bronze=mul(tint(0x9b7043),.62),paint=tint(0x4a1f1c),shaft=mul(trim,.62);
@@ -1470,9 +1513,9 @@ function stairFittings(){
     // A strip of dark wood on the outside of each stair stringer.
     for(let j=0;j<4;j++){
       const y=.12+.16*j,z=3.25-.34*j;
-      const point=k=>[s*1.114,y-.076+.16*k,z-.34*k];
+      const point=k=>[s*1.114,y-.165+.16*k,z-.34*k];
       beam(point(-.4),point(.54),.059,.023,dark);
-      const atEnd=point(0);
+      const atEnd=point(.406);
       tube(at(atEnd,X,-.016*s),at(atEnd,X,.021*s),.023,.015,bronze,BRASS,6,true);
     }
   }

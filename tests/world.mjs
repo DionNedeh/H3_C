@@ -69,6 +69,37 @@ function check(){
   }
   // Reuse the solid cabin mesh for fittings, moving parts and sightlines.
   const timber=solid.merged();
+  // Check both boards of each porch tread, directly below each nail.
+  // A plain diagonal missed the front halves of the top two steps.
+  {
+    const mesh=timber,pins=[];
+    for(let j=0;j<4;j++)for(const x of [-.92,.92])for(const dz of [-.1,.1])
+      pins.push([x,.12+.16*j-.0465,3.25-.34*j+dz]);
+    for(let i=0;i<indoorsEnd*12&&pins.length;i+=36){
+      if(mesh[i+11]!==WOOD||mesh[i+4]<.9999||mesh[i+2]<1.9||mesh[i+2]>3.4)continue;
+      const tri=[0,12,24].map(j=>[mesh[i+j],mesh[i+j+1],mesh[i+j+2]]);
+      for(let j=pins.length-1;j>=0;j--){
+        const p=pins[j];
+        if(tri.every((v,k)=>abs(v[1]-p[1])<.003&&cross(sub(tri[(k+1)%3],v),sub(p,v))[1]>=0))
+          pins.splice(j,1);
+      }
+    }
+    assert.deepEqual(pins,[],'Unsupported porch tread');
+  }
+  // The slumped riding boot used to reach through the lining beside
+  // the door. Keep its rim clear and the soles level with the planks.
+  {
+    const saved=batch,soles=[Infinity,Infinity];
+    try{
+      batch={vertex(p){
+        const i=p[0]<1.145?0:1;
+        soles[i]=min(soles[i],p[1]);
+        assert(p[2]<-.348&&p[0]<1.308,'Boot through the lining or curtain post');
+      }};
+      aside(10336,wallBoots);
+    }finally{batch=saved}
+    for(let i=0;i<2;i++)assert(abs(soles[i]-roomPlanks[21+i].tops[1])<.001,'Boot off the floor');
+  }
   // The front leaf has to clear both sills and the return of each
   // jamb. Sample the actual moving mesh through the entire sweep.
   {

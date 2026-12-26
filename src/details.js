@@ -15,18 +15,47 @@ function blade(p,d,long,span,c,sag){
   }
 }
 function trailing(p,length,axis,leaves=true){
-  let from=p,theta=rnd(0,6.28),c=tint(pick([0x615d31,0x44472b,0x636039,0x5f5234,0x464833]));
-  let count=Math.ceil(length/.057);
+  const theta=rnd(0,6.28),c=tint(pick([0x615d31,0x44472b,0x636039,0x5f5234,0x464833]));
+  const count=Math.ceil(length/.057),stem=[p];
   for(let j=0;j<count;j++){
-    let f=(j+1)/count;
-    let to=at(at(p,axis,f*length),dir(theta+f*3.),.069*sin(f*5.33));
-    tube(from,to,.009*(1.-f*.68),.008*(1.-f*.68),tint(0x39291c),BARK,4);
+    const f=(j+1)/count;
+    const to=at(at(p,axis,f*length),dir(theta+f*3.),.069*sin(f*5.33));
+    stem.push(to);skip(2); // Keep each leaf at its old node.
     if(leaves&&rnd()<.88){
       let d=dir(theta+j*2.28,rnd(-.4,.46)),l=rnd(.053,.149)*(1.-f*.663);
       let cc=mul(c,rnd(.421,1.421));
       blade(to,d,l,l*rnd(.213,.506),cc,l*.53);
     }
-    from=to;
+  }
+  // The same four corners continue around every bend instead of
+  // splitting open as the vine twists under the eaves.
+  sweep(stem,stem.map((_,i)=>i===count?0:.0085*(1-.68*i/count)),4,tint(0x39291c),[p[0],theta]);
+}
+// A shallow copper channel on the porch, falling a little towards the
+// downspout. The turns of the straps line up with alternate rafter tails.
+function porchGutter(z,patina,copper){
+  const width=3.981,steps=8,h=x=>3.342-.0026*x;
+  const rim=(x,i)=>[x,h(x)-.068*sin(i*PI/steps),z-.078*cos(i*PI/steps)];
+  const stations=[-width,-2.61,-1.45,-.29,.87,2.03,3.19,width];
+  for(let j=1;j<stations.length;j++){
+    const a=stations[j-1],b=stations[j],tone=rnd(.63,.94);
+    const corner=(x,i)=>{
+      const t=i/steps,n=norm([-.0026*sin(t*PI),-sin(t*PI),-.87*cos(t*PI)]);
+      V(rim(x,i),n,x,.23*t,mul(lerp(patina,copper,smooth(.54,1,t)),tone),IRON);
+    };
+    for(let i=0;i<steps;i++){
+      corner(a,i);corner(b,i);corner(b,i+1);
+      corner(a,i);corner(b,i+1);corner(a,i+1);
+    }
+    const x=j===1?-3.77:a,elbow=[x,h(x)-.068,z+.036];
+    beam([x,3.249,2.38],elbow,.018,.033,steel,IRON);
+    beam(elbow,at(rim(x,steps),Z,.002),.018,.033,steel,IRON);
+  }
+  tube(rim(-width,steps),rim(width,steps),.012,.012,mul(copper,1.09),BRASS,6,true);
+  for(const s of [-1,1])for(let i=0;i<steps;i++){
+    const x=width*s;
+    for(const p of [[x,h(x),z],rim(x,s<0?i:i+1),rim(x,s<0?i+1:i)])
+      V(p,mul(X,s),p[2],p[1],patina,IRON);
   }
 }
 function creepers(){
@@ -34,7 +63,8 @@ function creepers(){
   for(let [x,len] of [[-3.58,1.01],[-2.805,.521],[-2.137,.258],[1.793,.38],[3.452,1.103],[2.872,.389]]){
     for(let j=0;j<14;j++){
       let k=rnd(-.364,.364);
-      trailing([x+k,3.399+rnd(-.063,.093),rnd(2.325,2.423)],len*rnd(.303,1.25)*(1.-abs(k)*1.86),[rnd(-.19,.176),-1,rnd(.018,.137)],j%7!==0);
+      // The stems start under the shakes, between the deck and its lip.
+      trailing([x+k,rnd(3.28,3.31),rnd(2.36,2.39)],len*rnd(.303,1.25)*(1.-abs(k)*1.86),[rnd(-.19,.176),-1,rnd(.018,.137)],j%7!==0);
     }
   }
   for(let i=0;i<55;i++){
@@ -53,30 +83,40 @@ function creepers(){
   skip(12);
   aside(21331,()=>{
     const patina=tint(0x5c8a7a,.95),copper=tint(0x9a6547,1),pipe=mul(lerp(copper,patina,.35),.8);
-    const top=[3.71,3.262,2.202],bend=[3.71,3.015,2.202],head=[3.69,2.827,1.871],foot=[3.69,.414,1.871],lip=[3.727,.26,2.124];
-    tube(top,bend,.053,.053,pipe,IRON,10);tube(bend,head,.053,.053,mul(pipe,.9),IRON,10);tube(foot,lip,.053,.053,mul(pipe,.85),IRON,10);
+    const top=[3.608,3.154,2.475],bend=[3.608,2.964,2.475],head=[3.69,2.827,1.871],foot=[3.69,.414,1.871],lip=[3.727,.26,2.124];
+    // Roll the elbows back to the wall and out over the ground. The
+    // straight drop fits into a short soldered collar at either end.
+    const elbow=(a,b,c)=>{
+      const p=at(b,norm(sub(a,b)),.108),q=at(b,norm(sub(c,b)),.108);
+      return roomSteps(4).map(t=>lerp(lerp(p,b,t),lerp(b,q,t),t));
+    };
+    roomPipe([top,...elbow(top,bend,head),...elbow(bend,head,foot),at(head,Y,-.138)],.053,pipe,IRON,10);
+    roomPipe([at(foot,Y,.138),...elbow(head,foot,lip),lip],.053,mul(pipe,.85),IRON,10);
+    skip(6);
     // The long drop is three lengths, each stood in the flared mouth of the one below. Lime
     // and verdigris have run down from every mouth and from the clamps.
-    const wept=mul(lerp(copper,patina,.72),.85),bare=mul(copper,.7),rows=[[.053,.4,mul(pipe,.7)],[.053,.62,pipe]];
+    const wept=mul(lerp(copper,patina,.72),.85),bare=mul(copper,.7);
+    const rows=[[.051,.54,pipe],[.059,.545,bare],[.059,.555,wept],[.053,.561,pipe],[.053,.62,pipe]];
     for(const [y,mouth] of [[.91,0],[1.29,1],[2.13,1],[2.496,0]]){
       rows.push([.053,y-.2,pipe],[.053,y-.034,wept]);
       if(mouth)rows.push([.0625,y-.02,wept],[.064,y+.035,bare],[.0535,y+.037,mul(pipe,.35)],[.053,y+.1,mul(pipe,.9)]);
       else rows.push([.063,y-.03,bare],[.065,y-.02,bare],[.062,y,mul(copper,.55)],[.065,y+.02,bare],[.063,y+.03,bare],[.053,y+.034,mul(pipe,.6)]);
     }
-    rows.push([.053,2.84,pipe]);
+    rows.push([.053,2.677,pipe],[.059,2.682,wept],[.059,2.699,bare],[.051,2.705,pipe]);
     turned([3.69,0,1.871],rows,10,patina,IRON);
-    for(const joint of [bend,head,foot])lump(joint,[.061,.061,.061],mul(lerp(patina,copper,.5),.75),IRON,10,6,0);
+    skip(3*51); // The three former ball joints.
     // Clamps tie back to the corner post.
     for(const y of [.91,2.496]){
       box(3.58,y,1.871,.167,.041,.029,steel,IRON);
       box(3.54,y,1.871,.022,.143,.076,steel,IRON);
     }
-    lathe([3.71,3.113,2.202],[[.058,0],[.068,.013],[.069,.063],[.122,.139],[.128,.163]],10,mul(patina,.7));
+    lathe(at(top,Y,-.04),[[.055,0],[.064,.013],[.063,.057],[.092,.102],[.094,.126],[.057,.172]],10,mul(patina,.7));
     const axis=norm(sub(lip,foot)),end=t=>at(lip,axis,t);
     tube(end(-.03),end(.009),.056,.063,mul(wept,.7),IRON,10);
     tube(end(.009),end(.014),.063,.051,bare,IRON,10);
     tube(end(.014),end(-.028),.051,.05,tar,IRON,10);
     tube(end(-.031),end(-.028),.0505,.0505,tint(0x0b0b0a),IRON,10,true);
+    porchGutter(top[2],patina,copper);
   });
   aside(21330,()=>{
     // Rain has shaken petals loose from the canes around the posts.
@@ -91,6 +131,22 @@ function creepers(){
       }
     }
   });
+  aside(21332,stormLeaves);
+}
+// The beech leaves at the puddle rims reappear against the stair
+// rails and the boot scraper. Keep each group on one board.
+function stormLeaves(){
+  const drift=(x,z,count,surface)=>{
+    for(let i=0;i<count;i++){
+      const d=dir(rnd(0,TAU)),r=rnd(.034,.039);
+      const a=x+rnd(-.025,.025)-.81*r*d[0],b=z+rnd(-.022,.022)-.81*r*d[2];
+      fallenLeaf(a,b,r,d,(u,v)=>surface(v)+i*.0017,rnd(1.15,1.67));
+    }
+  };
+  for(const [step,x,count] of [[0,-.734,3],[0,.792,1],[1,-.424,1],[2,.735,2],[3,-.69,2]])
+    drift(x,3.165-.34*step,count,()=>.1665+.16*step);
+  for(const [i,z,count] of [[17,.38,2],[28,.319,3],[27,.439,2],[25,1.677,1],[16,1.739,2]])
+    drift((i-21.5)*.167,z,count,v=>deckTop(i,v));
 }
 function understory(){
   batch=plants;seed=10557;
@@ -98,9 +154,10 @@ function understory(){
   for(let i=0;i<530;i++){
     let z=rnd(2.56,11.67),x=trail(z)+pick([-1,1])*rnd(1.12,3.477);
     let h=ground(x,z);if(h<.018)continue;
+    const y=soil(x,z)-.033;
     let a=rnd(0,TAU),r=rnd(.066,.391),col=mul(pick([tint(0x5b6030),tint(0x70603b),tint(0x53572d)]),rnd(.66,1.3));
     for(let j=0;j<13;j++){
-      let v=a+j*2.39,p=[x,h-.033,z],d=dir(v,rnd(.85,2.94)),w=dir(v+1.57),n=norm(dir(v,.62));
+      let v=a+j*2.39,p=[x,y,z],d=dir(v,rnd(.85,2.94)),w=dir(v+1.57),n=norm(dir(v,.62));
       let end=at(p,d,r*rnd(.377,.852)),mid=at(lerp(p,end,.514),Y,r*.272);
       let b=at(p,w,.006),e=at(mid,w,.0069),k=at(mid,w,-.0069);
       let base=mul(col,.183);
@@ -112,12 +169,14 @@ function understory(){
   batch=solid;
   for(let i=0;i<103;i++){
     let z=rnd(2.812,11.84),x=trail(z)+pick([-1,1])*rnd(.86,3.329);
-    let a=rnd(0,6.283),d=dir(a),l=rnd(.052,.336),p=[x,ground(x,z)+.012,z];
+    // Both ends of each snapped twig touch the rendered soil. A fresh
+    // noise sample here could leave the whole branch hanging in the air.
+    let a=rnd(0,6.283),d=dir(a),l=rnd(.052,.336),p=[x,soil(x,z),z];
     let mid=at(p,d,l),tip=at(mid,dir(a+.288),l*.75);
-    mid[1]=ground(mid[0],mid[2])+.023;tip[1]=ground(tip[0],tip[2])+.014;
+    mid[1]=soil(mid[0],mid[2])+.04*l;tip[1]=soil(tip[0],tip[2]);
     tube(p,mid,l*.043,l*.028,dark,BARK,4);
-    tube(mid,tip,l*.03,.002,dark,BARK,4);
-    tube(mid,at(mid,dir(a-1.131,.468),l*.673),l*.022,.001,dark,BARK,4);
+    tube(mid,tip,l*.03,0,dark,BARK,4);
+    tube(mid,at(mid,dir(a-1.131,.468),l*.673),l*.022,0,dark,BARK,4);
   }
   // Dead saplings between the high canopy and the low brush.
   // None grows across a walk at the height of the face: such a branch is broken off at the fork.
