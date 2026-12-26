@@ -100,6 +100,7 @@ layout(location=4) in vec4 nest;
 layout(location=5) in vec4 motion;
 uniform mat4 vp;
 out vec3 P,C;
+flat out highp int home;
 mat2 turn(float a){return mat2(cos(a),sin(a),-sin(a),cos(a));}
 void main(){
   vec3 v=pos;
@@ -122,7 +123,10 @@ void main(){
   v.xy=turn(motion.w)*v.xy;
   v.yz=turn((1.-open)*1.570796)*v.yz;
   v.xz=turn(-motion.x)*v.xz;
-  P=nest.xyz+v*nest.w;
+  // The sign carries the side the bat belongs to. Keep one instance
+  // stream for the whole flock, even through the open doorway.
+  home=nest.w<0.?1:0;
+  P=nest.xyz+v*abs(nest.w);
   float rim=max(0.,normal.z)*smoothstep(.045,.115,pos.z);
   float sheen=.13*rim+.21*abs(normal.y);
   C=paint.w==5.?paint.rgb:paint.rgb*(.42+sheen+.18*normal.y+abs(pos.x)*.62);
@@ -131,22 +135,16 @@ void main(){
 const batFS=`#version 300 es
 precision highp float;
 in vec3 P,C;
-uniform vec3 eye,bulb;
-uniform int side;
-uniform float portalOpen;
+flat in highp int home;
+uniform vec3 bulb;
+`+portalGLSL+`
 out vec4 color;
 void main(){
-  if(portalOpen>.5){
-    float a=eye.z+5.69,b=P.z+5.69;
-    if(a*b<0.){
-      vec3 h=mix(eye,P,a/(a-b));
-      if(abs(h.x+2.3)<.54&&abs(h.y-1.88)<1.08)discard;
-    }
-  }
+  if((throughDoor(P)?1-side:side)!=home)discard;
   float d=distance(P,eye);
-  vec3 f=side==0?vec3(.067,.129,.16):vec3(.05,.064,.084);
+  vec3 f=home==0?vec3(.067,.129,.16):vec3(.05,.064,.084);
   vec3 light=vec3(.27,.31,.44);
-  if(side==0)light+=vec3(1.,.45,.19)*1.6/(.51+dot(P-bulb,P-bulb));
+  if(home==0)light+=vec3(1.,.45,.19)*1.6/(.51+dot(P-bulb,P-bulb));
   color=vec4(mix(C*light,f,smoothstep(9.,35.,d)*.87),1.);
 }`;
 function batFlock(gl,program){
@@ -169,54 +167,58 @@ function batFlock(gl,program){
     return {phase,rate:.53+.095*s,rx:5.9+1.6*cos(phase),rz:4.6+1.34*s,
       height:1.03*sin(phase*5),size:.91+.22*cos(phase*3),beat:27+4*s};
   });
-  const padding=new Float64Array(6);
-  return (params,planes=farFrustum(params.vp))=>{
-    const {eye,side,clock:t}=params;
+  // Six view planes and, while looking through the door, its five planes.
+  const padding=new Float64Array(11);
+  return (params,viewPlanes=farFrustum(params.vp),portalPlanes=null)=>{
+    const {eye,side,clock:t}=params,planes=portalPlanes||viewPlanes;
     // Expand each plane by the wingspan without touching the main view's frustum.
     for(let i=0;i<planes.length;i++){
       const p=planes[i];
       padding[i]=p[3]+.65*hypot(p[0],p[1],p[2]);
     }
     let n=0;
-    function visible(x,y,z){
+    function visible(home,x,y,z){
       if((x-eye[0])**2+(z-eye[2])**2>36*36)return false;
-      for(let i=0;i<planes.length;i++){
+      // The portal frustum starts with the main view's planes.
+      const count=home===side?viewPlanes.length:planes.length;
+      for(let i=0;i<count;i++){
         const p=planes[i];
         if(x*p[0]+y*p[1]+z*p[2]+padding[i]<0)return false;
       }
       return true;
     }
-    function place(x,y,z,size,yaw,open,beat,bank){
-      data[n++]=x;data[n++]=y;data[n++]=z;data[n++]=size;
+    function place(home,x,y,z,size,yaw,open,beat,bank){
+      data[n++]=x;data[n++]=y;data[n++]=z;data[n++]=home?-size:size;
       data[n++]=yaw;data[n++]=open;data[n++]=beat;data[n++]=bank;
     }
     // Two ragged orbits above the roof. Dips in front of the eave, glides
     // around the chimney and small, independent changes of height and speed.
-    const orbit=(cx,cy,cz,count)=>{
+    const orbit=(home,cx,cy,cz,count)=>{
       if(hypot(eye[0]-cx,eye[2]-cz)>45)return;
       for(let i=0;i<count;i++){
         const {phase:b,rate,rx,rz,height,size,beat}=paths[i];
         const a=i*2.4+t*rate+.23*sin(t*1.34+b),s=sin(a),c=cos(a);
         const x=cx+rx*c,z=cz+rz*s,descent=sin(a*3+b);
         let y=cy+height+.55*descent-1.12*s;
-        if(!side&&z<1.)y=max(y,7.73-.62*abs(x));
-        if(!visible(x,y,z))continue;
+        if(!home&&z<1.)y=max(y,7.73-.62*abs(x));
+        if(!visible(home,x,y,z))continue;
         // Follow the tangent with a shallow bank. Carry the body into
         // each descent and open the turns out into the climb.
         const bank=-.364+.27*cos(a*3+b)+.092*sin(t*2.14+b);
         const heading=atan2(-rx*s,rz*c)+.043*descent;
-        place(x,y,z,size,heading,1,t*beat+b,bank);
+        place(home,x,y,z,size,heading,1,t*beat+b,bank);
       }
     };
-    if(!side)orbit(0,7.71,-1.1,paths.length);
-    else{
-      orbit(1.2,12,-36,12);
-      orbit(74,11,-84,11);
-      orbit(-82,8,-121,8);
-      orbit(64,12,-284,10);
+    if(!side||portalPlanes)orbit(0,0,7.71,-1.1,paths.length);
+    if(side||portalPlanes){
+      orbit(1,1.2,12,-36,12);
+      orbit(1,74,11,-84,11);
+      orbit(1,-82,8,-121,8);
+      orbit(1,64,12,-284,10);
     }
     for(const b of roosts){
-      if(side!==Number(b.place==='far'))continue;
+      const home=Number(b.place==='far');
+      if(side!==home&&!portalPlanes)continue;
       const s=b.start<0?0:t-b.start;
       if(s>4.8)continue;
       const open=smooth(.08,.46,s),run=max(0,s-.17),loft=b.place==='loft';
@@ -231,13 +233,15 @@ function batFlock(gl,program){
           yaw=PI;
           if(s>1.68)continue;
         }else{
-          const d=b.place==='far'?yaw:Math.sign(x)*.38;
+          // Drop clear of the porch beads, then follow the gaps in the
+          // canopy. The left bat passes inside the orchard lantern.
+          const d=home?yaw:x<0?.14:.38;
           x+=sin(d)*run*3.7;z+=cos(d)*run*3.7;
           y+=run*run*.89;
-          yaw=d;
+          yaw=mix(yaw,d,open);
         }
       }
-      if(visible(x,y,z))place(x,y,z,b.size,yaw,open,s*32,.22*sin(7*s)*open);
+      if(visible(home,x,y,z))place(home,x,y,z,b.size,yaw,open,s*32,.22*sin(7*s)*open);
     }
     if(!n)return;
     use(params);

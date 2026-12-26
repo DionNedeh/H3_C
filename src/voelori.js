@@ -248,9 +248,21 @@ function votive(p,w,gem,detail=true,facing=1){
   // Preserve the seed consumed by the three old ellipsoids so that
   // changing a setting cannot move the candles or the rest of a site.
   skip(41+41+25);
-  votiveLens(p,[.167*w,.167*w,.043*w],tar,IRON,12,6);
-  votiveLens(point(0,0,.029),[.113*w,.113*w,.028*w],gem,GLOW,12,6);
-  votiveLens(point(0,0,.053),[.064*w,.07*w,.016*w],tar,IRON,10,6);
+  // On the great eyes of the lintel and the Ring you can see the
+  // scalloped brass setting holding the blue glass in its iron seat.
+  const large=w>.5;
+  votiveLens(p,[.167*w,.167*w,.043*w],tar,IRON,large?20:12,6);
+  if(large){
+    votiveLens(point(0,0,.024),[.127*w,.127*w,.02*w],brass,BRASS,20,6);
+    const n=[0,0,facing];
+    for(let i=0;i<10;i++){
+      const a=i*TAU/10,c=cos(a),s=sin(a);
+      carvedLeaf(point(.115*c,.115*s,.032),point(.16*c,.16*s,.01),
+        mul([-s,c,0],.011*w),.013*w,n,brass);
+    }
+  }
+  votiveLens(point(0,0,.029),[.113*w,.113*w,.028*w],gem,GLOW,large?20:12,6);
+  votiveLens(point(0,0,.053),[.064*w,.07*w,.016*w],tar,IRON,large?16:10,6);
   if(detail)for(let i=-2;i<=2;i++){
     const h=.205*(1-i*i*.116);
     const tip=point(i*.17,-h-.09-(2-abs(i))*.052);
@@ -276,7 +288,7 @@ function cabinTokens(){
     box(-2.3+dx,1.65,-5.43,.039,.15,.104,steel,IRON);
     for(const dy of [-.042,.042])lump([-2.3+dx,1.65+dy,-5.375],[.012,.012,.007],rust,BRASS,6,4,0);
   }
-  votive([-2.3,1.65,-5.377],.295,[.29,.048,.012],false);
+  votive([-2.3,1.65,-5.382],.295,[.29,.048,.012],false);
   batch=solid;
   // Strings, beads and old offerings caught in the porch braces.
   for(const d of [-1,1]){
@@ -318,11 +330,11 @@ function cabinTokens(){
 // A candle of old tallow: a spilled foot, a burned-down cup with a softened lip, and runs that
 // have set down its sides. Light sinks into wax, so the cup glows and the foot stays dull. A
 // flame, if it has one, is a colour. The draws are those of the plain cylinder it replaced.
-function taper(x,y,z,h,flame){
+function taper(x,y,z,h,flame,material=GLOW,r=.0335){
   aside(seed,()=>{
     // On the front the unpatterned plaster surface has just enough shine for wax.
     const m=batch===solid?PLASTER:CLOTH,tallow=m===PLASTER&&z>0?tint(0xa89678,flame?.5:.42):tint(0xc9ad84,.8);
-    const low=rnd(0,TAU),swell=rnd(0,TAU),foot=rnd(1.18,1.36),r=.0335,k=m===CLOTH?8:11,lit=flame?1:.62;
+    const low=rnd(0,TAU),swell=rnd(0,TAU),foot=rnd(1.18,1.36),k=m===CLOTH?8:11,lit=flame?1:.62;
     // Out in the dark the wax under a flame shows its light far more.
     const wax=flame&&m===PLASTER?1:0;
     const lip=a=>-.0085*pow(max(0,cos(a-low)),3);
@@ -343,17 +355,17 @@ function taper(x,y,z,h,flame){
     }
     const tip=[x+.004,y+h+.0125,z+.002],root=[x,y+h-.01,z],knee=[x-.001,y+h+.003,z];
     tube(root,knee,.0022,.002,tar,IRON,4);tube(knee,tip,.002,.0014,tar,IRON,4,true);
-    if(flame)candleFlame([x+.001,y+h+.0035,z+.001],rnd(.07,.084),.0145,flame,rnd(-1,1));
+    if(flame)candleFlame([x+.001,y+h+.0035,z+.001],rnd(.07,.084),.0145,flame,rnd(-1,1),8,material);
   });
   skip(flame?46:31);
 }
 // A still flame: round, widest a quarter of the way up and drawn out to a wandering tip. It is
 // dim and a little blue at the wick, white hot above that, and reddens as it thins.
-function candleFlame(p,h,r,col,lean=0,k=8){
+function candleFlame(p,h,r,col,lean=0,k=8,material=GLOW){
   const hot=[col[0],col[1]*1.55,col[2]*2.1],at2=(t,c)=>c.map(v=>v*t);
   const rows=[[0,0,at2(.16,[col[0]*.6,col[1],col[2]*2.6])],[.62,.07,at2(.3,hot)],[1,.23,at2(.95,hot)],[.9,.4,at2(1.2,hot)],
     [.58,.62,at2(1,hot)],[.26,.83,at2(.8,col)],[0,1,at2(.55,col)]];
-  turned(p,rows.map(([a,b,c])=>[a*r,b*h,c]),k,col,GLOW,q=>{
+  turned(p,rows.map(([a,b,c])=>[a*r,b*h,c]),k,col,material,q=>{
     const t=(q[1]-p[1])/h;
     return [q[0]+lean*r*.7*t*t,q[1],q[2]+r*.35*sin(t*4)*t];
   });

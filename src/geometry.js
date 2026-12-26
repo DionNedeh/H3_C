@@ -70,7 +70,9 @@ const WOOD=0, BARK=1, ROCK=2, SOIL=3, IRON=4, GLOW=5, WINDOW=6,
       // Snow on the far side. u is how deep it lies: 1 is a full cover and 0 a bare edge, where
       // it thins out grain by grain over the vertex color. v is 1 for a drift on open ground,
       // which thins out over the ground's own colors instead.
-      SNOW=42;
+      SNOW=42,
+      // Translucent slices above the cabin's chimney pot.
+      CHIMNEY_SMOKE=43;
 let closedDepth=0;
 // Batch disjoint ranges from one VAO when supported. Both paths keep
 // the supplied order. Only the offsets are measured in bytes.
@@ -95,6 +97,7 @@ function rangeDrawer(gl){
   }
   // With multi-draw, a gap between visible ranges costs a pair of
   // integers. Keep the longer joins when it costs a full WebGL call.
+  drawSome.multi=!!multi;
   drawSome.maxGap=multi?1536:4608;
   return drawSome;
 }
@@ -174,7 +177,7 @@ const emptyPage=new Float32Array(0);
 class Stream {
   static releaseScratch(){uploadScratch={}}
   constructor(){
-    this.parts=[];this.count=0;this.offset=0;this.cutout=false;this.cullable=true;
+    this.parts=[];this.count=0;this.offset=0;this.cutout=false;this.glow=false;this.cullable=true;
     // Most prop, distant LOD and glass streams are small. Reserve large
     // pages only for the meshes that have actually grown to that size.
     this.page=new Float32Array(12*512);
@@ -190,6 +193,7 @@ class Stream {
   }
   vertex(p,n,u,v,c,m){
     if(this.offset===this.page.length)this.grow();
+    if(m===GLOW)this.glow=true;
     if(m>=13&&m<=16)this.cutout=true;
     if(!closedDepth)this.cullable=false;
     let a=this.page, i=this.offset;
@@ -201,6 +205,7 @@ class Stream {
   triangle(h){
     if(this.offset+36>this.page.length)this.grow();
     this.page.set(h,this.offset);this.offset+=36;
+    if(h[11]===GLOW||h[23]===GLOW||h[35]===GLOW)this.glow=true;
     if(!this.cutout)for(let k=11;k<36;k+=12)if(h[k]>=13&&h[k]<=16)this.cutout=true;
     if(!closedDepth)this.cullable=false;
     this.count+=3;
@@ -275,6 +280,13 @@ class Stream {
     if(this.parts.length!==1)this.parts=[this.copyParts(new Float32Array(this.count*12))];
     return this.parts[0];
   }
+  // Tile pages already end on triangle boundaries. A mesh written
+  // vertex by vertex can split a triangle across two pages.
+  trianglePages(){
+    this.finishPage();
+    if(this.parts.some(p=>p.length%36))this.merged();
+    return this.parts;
+  }
   // Culling: a pass skips the parts of a stream that lie wholly outside its view. Two ways to
   // cut a stream into parts, both before upload; either leaves this.cells, runs of the buffer
   // each with a box [lo, hi], in buffer order.
@@ -302,20 +314,20 @@ class Stream {
   }
   // chunk leaves the triangles in the order they were built and cuts that order into runs,
   // starting a new run whenever the next triangle would stretch the run's box past limit
-  // metres on any axis. Also cut after 256 triangles, so a sliver of
-  // one box can't bring in thousands of faces in a furnished room.
+  // metres on any axis. The separate triangle cap keeps a sliver of
+  // one box from bringing in thousands of faces in a furnished room.
+  // With a margin, give a broad triangle enough space for the second
+  // half of its board or bough. Fix the allowance at the start of the
+  // run so it cannot grow with every triangle.
   // reach(data, i, r) puts in r how far the vertex shader may move the vertex at float i,
   // along x, y and z: the wind in the plants, the draught in the curtains.
-  chunk(limit,reach){
-    // Tile pages end on triangle boundaries, so their boxes can be
-    // built before gathering any of the pages into a staging buffer.
-    this.finishPage();
-    if(this.parts.some(p=>p.length%36))this.merged();
+  chunk(limit,reach,margin=0,cap=256,pad=0){
+    const pages=this.trianglePages();
     const cells=[];
     let run=null;
     const lo=[0,0,0],hi=[0,0,0],r=[0,0,0];
-    let first=0;
-    for(const src of this.parts)for(let b=0;b<src.length;b+=36,first+=3){
+    let first=0,dx=limit,dy=limit,dz=limit;
+    for(const src of pages)for(let b=0;b<src.length;b+=36,first+=3){
       // Seed the bounds with the first corner instead of clearing both
       // arrays and comparing that corner with six infinities per triangle.
       if(reach)reach(src,b,r);
@@ -329,12 +341,22 @@ class Stream {
           if(q-d<lo[a])lo[a]=q-d;if(q+d>hi[a])hi[a]=q+d;
         }
       }
-      if(run&&run.count<256*3&&max(hi[0],run.hi[0])-min(lo[0],run.lo[0])<=limit&&max(hi[1],run.hi[1])-min(lo[1],run.lo[1])<=limit
-        &&max(hi[2],run.hi[2])-min(lo[2],run.lo[2])<=limit){
+      if(run&&run.count<cap*3&&max(hi[0],run.hi[0])-min(lo[0],run.lo[0])<=dx&&max(hi[1],run.hi[1])-min(lo[1],run.lo[1])<=dy
+        &&max(hi[2],run.hi[2])-min(lo[2],run.lo[2])<=dz){
         for(let a=0;a<3;a++){run.lo[a]=min(run.lo[a],lo[a]);run.hi[a]=max(run.hi[a],hi[a])}
         run.count+=3;
-      }else cells.push(run={first,count:3,lo:lo.slice(),hi:hi.slice()});
+      }else{
+        cells.push(run={first,count:3,lo:lo.slice(),hi:hi.slice()});
+        if(margin){
+          dx=max(limit,hi[0]-lo[0]+margin);
+          dy=max(limit,hi[1]-lo[1]+margin);
+          dz=max(limit,hi[2]-lo[2]+margin);
+        }
+      }
     }
+    // Static tile and building corners are later projected as floats.
+    // Round the culling boxes outwards after deciding the runs.
+    if(pad)for(const c of cells)for(let j=0;j<3;j++){c.lo[j]-=pad;c.hi[j]+=pad}
     this.cells=cells;
     this.group();
   }
@@ -500,7 +522,10 @@ function face(a,b,c,d,n,col,m,u=1,v=1,s=0,t=0){
   }
 }
 // Boards run with the first axis. The two end faces are cut across the grain.
-function block(p,u,v,w,col,m=WOOD){
+// Omit only faces buried inside an adjoining solid. Leave flush
+// faces in place. A 0 marks the start of a local axis and 1 its end.
+const JOINT={u0:1,u1:2,ends:3,v0:4,v1:8,w0:16,w1:32};
+function block(p,u,v,w,col,m=WOOD,joined=0){
   const a=mul(u,.5),b=mul(v,.5),c=mul(w,.5);
   const A=sub(sub(sub(p,a),b),c),B=add(A,u),C=add(B,v),D=add(A,v);
   const E=add(A,w),F=add(B,w),G=add(C,w),H=add(D,w);
@@ -513,26 +538,26 @@ function block(p,u,v,w,col,m=WOOD){
   const nv=norm(flipped?cross(u,w):cross(w,u));
   const nw=norm(flipped?cross(v,u):front);
   closedDepth++;
-  face(E,F,G,H,nw,col,m,x,y,s,t);
-  face(A,B,C,D,mul(nw,-1),col,m,x,y,s+1,t);
-  face(D,C,G,H,nv,col,m,x,z,s,t+3);
-  face(A,B,F,E,mul(nv,-1),col,m,x,z,s,t+2);
+  if(!(joined&JOINT.w1))face(E,F,G,H,nw,col,m,x,y,s,t);
+  if(!(joined&JOINT.w0))face(A,B,C,D,mul(nw,-1),col,m,x,y,s+1,t);
+  if(!(joined&JOINT.v1))face(D,C,G,H,nv,col,m,x,z,s,t+3);
+  if(!(joined&JOINT.v0))face(A,B,F,E,mul(nv,-1),col,m,x,z,s,t+2);
   // Both sawn ends share the same pith, usually off-centre on a plank.
   const end=m===WOOD?END_GRAIN:m;
   const U=m===WOOD?(s-4)*.035-y*.5:s,T=m===WOOD?(t-4)*.035-z*.5:t;
   const endColor=mul(col,.83);
-  face(A,D,H,E,mul(nu,-1),endColor,end,y,z,U,m===WOOD?T:T+.7);
-  face(B,C,G,F,nu,endColor,end,y,z,U,m===WOOD?T:T+.2);
+  if(!(joined&JOINT.u0))face(A,D,H,E,mul(nu,-1),endColor,end,y,z,U,m===WOOD?T:T+.7);
+  if(!(joined&JOINT.u1))face(B,C,G,F,nu,endColor,end,y,z,U,m===WOOD?T:T+.2);
   closedDepth--;
 }
-function box(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m)}
+function box(x,y,z,a,b,c,col,m=WOOD,joined=0){block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m,joined)}
 function post(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[0,b,0],[a,0,0],[0,0,c],col,m)}
-function beam(a,b,w,h,col,m=WOOD,up=Y,roll=0){
+function beam(a,b,w,h,col,m=WOOD,up=Y,roll=0,joined=0){
   const u=sub(b,a),axis=norm(u);
   if(abs(dot(axis,up))>.998)up=abs(axis[0])>.85?Z:X;
   let r=norm(cross(axis,up)),v=cross(r,axis);
   if(roll){r=add(mul(r,cos(roll)),mul(v,sin(roll)));v=cross(r,axis)}
-  block(lerp(a,b,.5),u,mul(v,w),mul(r,h),col,m);
+  block(lerp(a,b,.5),u,mul(v,w),mul(r,h),col,m,joined);
 }
 // A pitched member with plumb cuts at both ends. Opposing slopes
 // share a vertical joint at the ridge, even on a very steep gable.

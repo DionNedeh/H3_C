@@ -163,11 +163,12 @@ function spiderSilk(){
 // Centre of the patch, long axis, normal pointing away from the wood,
 // travel radii, scale and clock offset. No route crosses a board edge,
 // an iron binding or the pages that can be inspected on the table.
+const tableSpiderRun=[[-.034,1.56,-2.77],X,Y,.174,.021,.877,3.9];
 const spiderRuns=[
   [[1.0355,2.117,1.838],Y,[-1,0,0],.183,.022,1.03,1.3],
   [[-1.7,2.238,-1.88],Y,Z,.285,.014,.95,5.1],
   [[1.7,1.758,-2.02],Y,[0,0,-1],.251,.013,.873,9.7],
-  [[-.034,1.56,-2.77],X,Y,.174,.021,.877,3.9],
+  tableSpiderRun,
   [[1.35,2.562,-5.462],Y,Z,.323,.004,.51,7.2],
   [[.18,3.425,-2.03],X,[0,0,-1],.261,.008,.763,.23]
 ];
@@ -240,7 +241,9 @@ layout(location=6) in vec4 forward;
 uniform mat4 vp;
 uniform vec3 eye;
 out vec3 P,C;
+flat out highp int home;
 void main(){
+  home=0; // The shared animal shader sees spiders on the cabin side only.
   vec3 v=pos;
   float stride=forward.w;
   mat3 basis=mat3(right.xyz,forward.xyz,cross(right.xyz,forward.xyz));
@@ -385,7 +388,8 @@ function hearthFire(gl,program){
   const end=()=>gl.disable(gl.BLEND);
   return {
     front(params,planes){
-      const lamp=!farBoxOutside(planes,x-.46,1.56,z-.46,x+.46,2.39,z+.46);
+      // Even with the wick out, the chimney glass reflects the windows.
+      const lamp=!(params.farBare>.5||farBoxOutside(planes,x-.46,1.56,z-.46,x+.46,2.39,z+.46));
       if(!lamp&&farBoxOutside(planes,2.25,.9,-3.95,2.94,1.5,-3.2))return;
       begin();use(params);drawHearth();
       if(lamp){useGlass(params);lampGlass.draw(gl)}
@@ -420,6 +424,7 @@ function houseSpiders(gl,program){
   return (params,planes)=>{
     let count=0;
     for(const patch of patches){
+      if(params.farBare>.5&&patch.run===tableSpiderRun)continue;
       const [center,,normal]=patch.run;
       const dx=params.eye[0]-center[0],dy=params.eye[1]-center[1],dz=params.eye[2]-center[2];
       if(dx*normal[0]+dy*normal[1]+dz*normal[2]<0||dx*dx+dy*dy+dz*dz>64)continue;

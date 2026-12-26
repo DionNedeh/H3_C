@@ -49,7 +49,7 @@ function porchGutter(z,patina,copper){
     }
     const x=j===1?-3.77:a,elbow=[x,h(x)-.068,z+.036];
     beam([x,3.249,2.38],elbow,.018,.033,steel,IRON);
-    beam(elbow,at(rim(x,steps),Z,.002),.018,.033,steel,IRON);
+    beam(elbow,at(rim(x,steps),Z,.002),.018,.03,steel,IRON);
   }
   tube(rim(-width,steps),rim(width,steps),.012,.012,mul(copper,1.09),BRASS,6,true);
   for(const s of [-1,1])for(let i=0;i<steps;i++){
@@ -123,15 +123,31 @@ function creepers(){
     // Folded edges catch the lantern light against the porch boards.
     for(const side of [-1,1])for(let i=0;i<13;i++){
       const x=side*rnd(2.88,3.57),z=rnd(1.07,2.016),a=rnd(0,TAU);
-      const p=[x,.783,z],u=dir(a),v=dir(a+PI/2),w=rnd(.012,.024);
-      const col=mul(claret,rnd(.54,1.52));
-      for(const d of [-1,1]){
-        const q=at(at(p,v,d*w),Y,w*.32);
-        face(at(p,u,-w),at(p,u,w),at(q,u,.74*w),at(q,u,-.24*w),norm(at(Y,v,-d*.32)),col,CLOTH);
-      }
+      const i=Math.round(x/.167+21.5),board=(i-21.5)*.167;
+      const y=(u,v)=>deckTop(i,v)+.0007;
+      fallenPetal(clamp(x,board-.051,board+.051),z,a,rnd(.012,.024),y,mul(claret,rnd(.54,1.52)));
     }
   });
   aside(21332,stormLeaves);
+}
+// Each fallen rose petal rests along its crease. The two lobes curl
+// back separately, their edges paler than the soaked base.
+function fallenPetal(x,z,a,r,height,col){
+  const u=dir(a),v=dir(a+PI/2);
+  const p=(s,t,h)=>{
+    const q=at(at([x,0,z],u,r*s),v,r*t);
+    q[1]=height(q[0],q[2])+r*h;
+    return q;
+  };
+  const heel=p(-.91,0,0),tip=p(.82,0,.084),c=mul(col,.64);
+  for(const d of [-1,1]){
+    const edge=[heel,p(-.11,d*.64,.19),p(.53,d*.71,.32),p(.92,d*.36,.24)];
+    const n=norm(at(Y,v,-.32*d));
+    for(let i=0;i<3;i++){
+      const [a,b]=d>0?[edge[i],edge[i+1]]:[edge[i+1],edge[i]];
+      for(const q of [tip,a,b])V(q,n,q[0],q[2],q===heel?c:col,CLOTH);
+    }
+  }
 }
 // The beech leaves at the puddle rims reappear against the stair
 // rails and the boot scraper. Keep each group on one board.
@@ -211,6 +227,34 @@ function understory(){
 // Phase 4: the things that keep watch outside.
 // Small cairns along the trail, [x, z, radius]. Walking treats each as a post.
 const cairnSpots=[[-1.45,3.65,.2],[-1.15,6.94,.17],[4.95,10.38,.19]];
+// Split fieldstone with broad, nearly level beds. The squeezed seams
+// stay dark. Lichen has caught on the exposed shoulders of the stones.
+function cairnStone(o,w,h,d,col){
+  const turn=rnd(0,6),top=at(o,Y,.91*h),base=at(o,Y,-.93*h);
+  const green=tint(0x757951),rim=mul(col,.49),cap=mul(col,1.24);
+  let last;
+  for(const [r,y,shade] of [[.69,-.91,.48],[1,-.3,.86],[.95,.44,1.16],[.67,.86,1.07]]){
+    const row=[];
+    for(let i=0;i<9;i++){
+      const a=turn+i*TAU/9,k=r*rnd(.88,1.1);
+      const p=add(o,[w*k*cos(a),h*(y+.073*sin(3*a+y)),d*k*sin(a)]);
+      const moss=y>0?.44*smooth(.24,.8,noise(p[0]*23,p[2]*22)):0;
+      row.push([p,lerp(mul(col,shade),green,moss)]);
+    }
+    const facet=(a,b,c)=>{
+      const n=norm(cross(sub(b[0],a[0]),sub(c[0],a[0])));
+      for(const [p,paint] of [a,b,c])V(p,n,p[0]+p[1]*.3,p[2]+p[1]*.75,paint,ROCK);
+    };
+    for(let i=0;i<9;i++){
+      const j=(i+1)%9;
+      if(last){
+        facet(last[i],row[i],row[j]);facet(last[i],row[j],last[j]);
+      }else facet([base,rim],row[i],row[j]);
+      if(y>.8)facet([top,cap],row[j],row[i]);
+    }
+    last=row;
+  }
+}
 function cairns(){
   batch=solid;
   cairnSpots.forEach(([x,z],k)=>{
@@ -219,7 +263,7 @@ function cairns(){
     for(let i=0;i<stones;i++){
       const h=w*rnd(.38,.52),col=mul(pick([tint(0x6a6660),tint(0x5b5852),tint(0x74706a)]),rnd(.55,.9));
       const c=[x+rnd(-.012,.012),y+h*.92,z+rnd(-.012,.012)];
-      lump(c,[w,h,w*rnd(.8,.95)],col,ROCK,9,5,.1);
+      cairnStone(c,w,h,w*rnd(.8,.95),col);
       y+=h*1.75;w*=rnd(.7,.8);
     }
     if(k===1){

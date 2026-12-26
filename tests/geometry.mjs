@@ -32,6 +32,59 @@ function check(){
   assert.equal(log.filter((v,i)=>i%12===11&&v===END_GRAIN).length,48);
   mesh(()=>box(0,0,0,1,1,1,paint),12);
 
+  // A hidden end has no effect on the UV seed or the other faces.
+  {
+    const start=seed;
+    const whole=mesh(()=>box(0,0,0,1,2,3,paint),12),after=seed;
+    seed=start;
+    const joined=mesh(()=>box(0,0,0,1,2,3,paint,WOOD,JOINT.v1|JOINT.w0),8);
+    assert.equal(seed,after);
+    let j=0;
+    for(let i=0;i<whole.length;i+=12)if(whole[i+4]!==1&&whole[i+5]!==-1){
+      assert.deepEqual(joined.slice(j,j+12),whole.slice(i,i+12));
+      j+=12;
+    }
+    assert.equal(j,joined.length);
+    const rail=mesh(()=>beam([0,0,0],[1,.03,.1],.06,.025,paint,WOOD,Y,0,JOINT.ends),8);
+    assert(!rail.some((v,i)=>i%12===11&&v===END_GRAIN));
+  }
+
+  // The first brass strip on each half of the arch ends just
+  // above the springing. Both undersides should face the sill.
+  {
+    const saved=batch,ends=new Set(),o=spireOpenings(0,23.4).find(o=>o.door&&o.y0===0);
+    try{
+      batch={vertex(p,n,u,v,c,m){
+        if(m!==BRASS||p[1]<o.ys||p[1]>o.ys+.05||abs(n[1])<.95)return;
+        assert(n[1]<0,'Inside-out brass return on the Spire arch');
+        ends.add(Math.sign(p[0]-farSpire.x));
+      }};
+      aside(4219,()=>spireOpening(o,0,23.4));
+    }finally{batch=saved}
+    assert(ends.has(-1)&&ends.has(1));
+  }
+
+  // A broken plate can lie either way round in its local axes.
+  // Its narrow faces must look out over the water.
+  for(const v of [Z,mul(Z,-1)]){
+    const p=[[1,0],[0,1],[-1,0],[0,-1]];
+    const a=mesh(()=>farMereFloe([0,0,0],p,X,v,Y,.07,paint,paint),20);
+    for(let i=0;i<a.length;i+=12)if(abs(a[i+4])<.8)
+      assert(a[i]*a[i+3]+a[i+2]*a[i+5]>0,'Floe rim faces inward');
+  }
+
+  // The short run ends at x=1 on z=1. The longer run next
+  // to it needs the same corner, including its ice colour.
+  {
+    const corner=(x,z)=>[[x,0,z],Y,x===1?X:Z];
+    const a=mesh(()=>farMereSheet(0,4,0,2,1,(x,z)=>x+z-.5,corner,ICE,{longest:4}),8);
+    for(let i=0;i<a.length;i+=36)for(let k=0;k<3;k++){
+      const p=i+k*12,q=i+(k+1)%3*12;
+      if(a[p+2]===1&&a[q+2]===1)assert((a[p]-1)*(a[q]-1)>=0,'Unsplit ice edge');
+      if(a[p]===1&&a[p+2]===1)assert.deepEqual([...a.subarray(p+8,p+11)],X,'Ice tint at shared corner');
+    }
+  }
+
   // Both sides of a pointed gable must terminate in the same plane
   // without overlapping the opposite slope. Try a rotated wall too.
   for(const along of [X,dir(.74)]){
@@ -178,7 +231,8 @@ function check(){
   // rim. Check all three corners, both faces and the pole fans of each
   // turned shape. Work away from the origin to include float rounding.
   for(const [r,k,bands] of [
-    [[.167,.167,.043],12,6],[[.113,.113,.028],12,6],[[.064,.07,.016],10,6]
+    [[.167,.167,.043],12,6],[[.113,.113,.028],12,6],[[.064,.07,.016],10,6],
+    [[.167,.167,.043],20,6],[[.127,.127,.02],20,6],[[.113,.113,.028],20,6],[[.064,.07,.016],16,6]
   ]){
     const center=[-3.7,1.96,-5.83],triangles=2*k*(bands-1);
     const data=mesh(()=>votiveLens(center,r,paint,IRON,k,bands),triangles);
@@ -265,6 +319,7 @@ function check(){
       }};
     };
     const draw=rangeDrawer(gl);
+    assert(draw.multi&&!fallback.multi);
     assert(draw.maxGap<fallback.maxGap);
     draw(s,[]);draw(s,runs);draw(s,runs.slice(0,4));
     assert.deepEqual(batched,[...calls,...calls.slice(0,2)]);
@@ -274,6 +329,25 @@ function check(){
     assert(!a.visible(planes,translation([10,0,0])));
     assert(!a.visible(planes,rotation(1,PI)));
     assert(a.visible(planes,product(translation([0,0,-5]),rotation(1,PI))));
+  }
+
+  // A broad face can share a span with its other half. The allowance
+  // comes from the first triangle, so a sequence of slightly wider
+  // faces cannot gradually turn into a single very wide span.
+  {
+    const s=new Stream();
+    for(const w of [4,4.05,4.10]){
+      const h=w>4.08?-.1:.1;
+      for(const p of [[0,h,-3],[w,h,-3],[w,1,-3]])s.vertex(p,Z,0,0,paint,ROCK);
+    }
+    s.chunk(2,swayReach,.08);
+    assert.deepEqual([...s.cellSpan],[0,6,6,3]);
+    const view=[[1,0,0,-4.07]];
+    assert.deepEqual(s.visiblePass(view,1,0,null,0),[[6,3],[],[6,3]]);
+    const dense=new Stream(),one=s.merged().subarray(0,36);
+    for(let i=0;i<129;i++)dense.triangle(one);
+    dense.chunk(2,swayReach,.08,128);
+    assert.deepEqual([...dense.cellSpan],[0,384,384,3]);
   }
 
   // Keep a run across the first page boundary, then start another on
@@ -463,7 +537,7 @@ function check(){
     }
   }
 
-  // The screen cover of the puddles, the mirror and the doorway is worked out
+  // The screen cover of the puddles and the mirror is worked out
   // every frame. It must give the very numbers of the plain version, with
   // polygons in front of, across and behind the near plane.
   aside(60317,()=>{
@@ -516,6 +590,20 @@ function check(){
     assert(shown>300&&hidden>300&&cut>300);
     assert.equal(screenCover(perspective(1,1),[[]]),null);
   });
+  // From the far side the view through the door still reaches the
+  // cabin when the opening itself is closer than the near plane.
+  {
+    const {x0,x1,y0,y1,z}=PORTAL;
+    const door=[[[x0,y0,z],[x1,y0,z],[x1,y1,z],[x0,y1,z]]];
+    const eye=[-2.3,2.2,z-.015],proj=perspective(1,16/9,.08,700);
+    const through=product(proj,view(eye,add(eye,Z)));
+    assert.equal(screenCover(through,door),null);
+    assert.deepEqual(screenCover(through,door,true),[0,0,1,1]);
+    const oblique=product(proj,view(eye,add(eye,[.5,.2,1])));
+    assert.deepEqual(screenCover(oblique,door,true),[0,0,1,1]);
+    assert.equal(screenCover(product(proj,view(eye,sub(eye,Z))),door,true),null);
+  }
+
   // Puddles beyond opposite edges shouldn't open a full-width mirror.
   // A long cell can cover the trail even when all four corners miss.
   {
@@ -765,6 +853,103 @@ function check(){
   assert.equal(atCell(-1,.25),2);
   assert.equal(atCell(n-1,n),9);
   far.height=null;
+  // The heightmap fetches are unclamped at the centres, including the
+  // last column and skirt. Record what reaches WebGL for a split view.
+  {
+    const old={height:far.height,tiles:far.tiles,glassTiles:far.glassTiles,kits:far.kits};
+    far.tiles=new FarTiles(4);far.glassTiles=new FarTiles(32);
+    for(const [x,m] of [[-3,GLOW],[1,ROCK],[5,FIR]])
+      for(const p of [[x,0,-144],[x+1,0,-144],[x,1,-144]])far.tiles.vertex(p,Z,0,0,paint,m);
+    const [lit,stone,leaf]=[...far.tiles.cells.values()].map(c=>c.stream);
+    far.height=new Float32Array(FIELD.n*FIELD.n);
+    far.height.fill(10,512*FIELD.n);
+    // A dense kit shares the same storage for long and short runs.
+    // Put its only visible copy at the very end of one leaf cell.
+    far.kits=[];
+    const cover=farKit([[()=>{}]]),sprout=cover.bounds=cover.lods[0].stream=new BoundStream();
+    for(const p of [[0,0,0],[.5,0,0],[0,.5,0]])sprout.vertex(p,Z,0,0,paint,ROCK);
+    for(let i=0;i<5500;i++)farPlace(cover,1,-144,{y:5});
+    farPlace(cover,7,-144,{y:5,turn:.7});
+    const last=cover.places.at(-1).rows;
+    let verts,index,rows,copies=0,row,texture,terrain,shadowHeight;
+    const noop=()=>{};
+    const gl=new Proxy({
+      createBuffer:()=>({}),createVertexArray:()=>({}),
+      texImage2D(...args){if(args.at(-1)===far.height)terrain=texture},
+      bufferData(t,data){
+        if(data instanceof Int8Array)verts=data;
+        if(data instanceof Uint16Array&&!index)index=data;
+      },
+      bufferSubData(t,offset,data,start,length){
+        if(data instanceof Int16Array){rows=data.slice(start,start+length);copies++}
+        if(data instanceof Float32Array&&length===12)row={offset,data:data.slice(start,start+length)};
+      }
+    },{get:(o,k)=>o[k]||noop});
+    let shader;
+    const shadows=new Map();
+    const field=farRenderer(gl,{
+      program:v=>p=>{
+        shader=v;
+        if(v===fieldPreVS)shadowHeight=p.farHeight;
+      },
+      useDepth:()=>{shader=meshVS},
+      texture:()=>texture={},bind:noop,target:(w,h)=>({w,h}),shadowSize:4096,
+      drawSome:s=>shadows.set(s,shader)
+    });
+    const view={eye:[0,50,-144],reflected:1,mirrorLevel:0};
+    const {tilesSafe,tilesCross}=field.plan(view,[]);
+    assert(tilesSafe[1]&&tilesCross[1]);
+    assert.equal(tilesCross[0],tilesSafe[0]+tilesSafe[1]*8);
+    assert.equal(rows.length,(tilesSafe[1]+tilesCross[1])*4);
+    const covered=new Uint8Array(32*32);
+    for(let i=0;i<rows.length;i+=4){
+      const [x,z,s,e]=rows.subarray(i,i+4);
+      assert(s>0&&!(s&(s-1))&&e===min(s,4));
+      assert(x>=0&&z>=0&&x%(32*s)===0&&z%(32*s)===0);
+      assert(x+32*s<FIELD.n&&z+32*s<FIELD.n);
+      assert.equal(z<512,i>=tilesSafe[1]*4);
+      for(let j=0;j<s;j++)for(let k=0;k<s;k++)covered[z+j*32+x/32+k]++;
+    }
+    assert(covered.every(n=>n===1));
+    field.plan(view,[]);assert.equal(copies,1);
+    assert.equal(verts.length,4*(33*33+128));
+    const unique=new Set();
+    for(let i=0;i<verts.length;i+=4){
+      const [x,z,lower]=verts.subarray(i,i+3);
+      unique.add((lower*33+z)*33+x);
+      assert(x>=0&&x<=32&&z>=0&&z<=32);
+      assert(lower===0||lower===1&&(x===0||x===32||z===0||z===32));
+    }
+    assert.equal(unique.size,verts.length/4);
+    // Opposite windings of every skirt segment still use the same
+    // corners, so culling works in both the view and its reflection.
+    const top=32*32*6,skirt=128*12,prefix=skirt/2;
+    assert.equal(index.length,prefix+top+skirt);
+    for(let k=0;k<skirt;k+=12){
+      const i=prefix+top+k;
+      const [a,b,c,d,e,f]=index.subarray(i,i+6);
+      assert.deepEqual([...index.subarray(k/2,k/2+6)],[a,b,c,d,e,f]);
+      assert.deepEqual([...index.subarray(i+6,i+12)],[a,c,b,d,f,e]);
+      assert.equal(index[i+2],index[prefix+top+(k+12)%skirt+1]);
+    }
+    const clipped=field.plan(view,[[1,0,0,-6]]);
+    const d=clipped.kOpSafeOpen[0];
+    assert(row&&d&&d[2]===cover.instances);
+    assert.equal(d[3]*48,row.offset);assert.equal(d[4],1);
+    assert.deepEqual(row.data,last);
+    // The moon map may use position alone for the stone. Glowing
+    // and cutout surfaces still need the material-aware depth shader.
+    field.follow([0,1,-114],[0,0,-1],1);
+    assert(terrain);
+    assert.equal(shadowHeight,terrain);
+    assert.equal(shadows.get(stone),farPreVS);
+    assert.equal(shadows.get(lit),meshVS);
+    assert.equal(shadows.get(leaf),meshVS);
+    const pane=new BoundStream();
+    pane.vertex([0,0,0],Z,0,0,paint,GLOW);
+    assert(pane.glow);
+    Object.assign(far,old);
+  }
 
   // Check the trail lookup against a full scan, including negative
   // coordinates, cell boundaries and points beyond the scatter radius.
@@ -848,6 +1033,66 @@ function check(){
     }
     assert(kept>2000);
   });
+
+  // Pull a clipping plane through the leaning, scaled instance above.
+  // The result at any point includes a 3 mm allowance on each world axis.
+  {
+    const planes=farFrustum(product(perspective(.9,1.4),view([3,2,1],[6,3,1])));
+    const local=farLocalPlanes(planes,rows,planes.map(()=>[]));
+    for(const p of [[1,2,0],[-1,8,2],[0,0,-1]]){
+      const world=[0,4,8].map(i=>p[0]*rows[i]+p[1]*rows[i+1]+p[2]*rows[i+2]+rows[i+3]);
+      planes.forEach((q,i)=>{
+        const expected=dot(q,world)+q[3]+.003*(abs(q[0])+abs(q[1])+abs(q[2]));
+        assert(abs(dot(local[i],p)+local[i][3]-expected)<1e-9);
+      });
+    }
+    const s=new Stream();
+    for(const x of [0,8])for(const p of [[x,0,0],[x+1,0,0],[x,1,0]])s.vertex(p,Z,0,0,paint,ROCK);
+    s.chunk(2.5,null,.08,128,.003);
+    const clipped=x=>s.visiblePass([[1,0,0,-x]],-1,-Infinity,null,0)[0];
+    assert.deepEqual(clipped(1.002),[0,6]);
+    assert.deepEqual(clipped(1.004),[3,3]);
+  }
+
+  // Two opaque faces either side of a gap. Each must hide only boxes
+  // behind that face, even if together they catch every sample ray.
+  {
+    const eye=[0,0,0],vp=perspective(PI/2,1,.08,700);
+    const camera={eye,vp,rays:[1,0,0,0,1,0,0,0,-1]};
+    function wall(x0,x1,reverse=false,m=ROCK){
+      const s=new Stream(),a=[x0,-2,-2],b=[x1,-2,-2],c=[x1,2,-2],d=[x0,2,-2];
+      s.vertex(a,Z,0,0,paint,m);
+      s.grow(); // Deliberately split the first triangle.
+      for(const p of reverse?[c,b,a,d,c]:[b,c,a,c,d])s.vertex(p,Z,0,0,paint,m);
+      s.cullable=true;
+      return s;
+    }
+    const screens=new Map();
+    farScreens(wall(-2,2,true),screens); // culled back face
+    farScreens(wall(-2,2,false,WINDOW),screens);
+    farScreens(wall(-2,2),screens,null,1); // beyond the near LOD
+    assert.equal(farBlockers(screens,camera),null);
+    farScreens(wall(-2,-.05),screens);
+    farScreens(wall(.05,2),screens);
+    const cuts=farBlockers(screens,camera);
+    assert.equal(cuts.length,2);
+    const left=[-2,-1,-5,-1,1,-4],right=[1,-1,-5,2,1,-4];
+    assert(farHidden(cuts,...left)&&farHidden(cuts,...right));
+    assert(!farHidden(cuts,-2,-1,-5,2,1,-4));
+    assert(!farHidden(cuts,-1,-1,-2,-.5,1,-1));
+    assert(!farHidden(cuts,-1,-1,-2.01,-.5,1,-2.005));
+    cullBy(farFrustum(vp).concat(...cuts));
+    const all=cullPlaneMask()&~63;
+    const parent=farBlockedMask([-3,-1,-5,3,1,-4],0,all);
+    assert(parent>0&&parent!==all);
+    const r=[];
+    visibleInstances(r,0,3,[...left,-.1,-1,-5,.1,1,-4,...right],0,null,null,parent);
+    assert.deepEqual(r,[1,1]);
+    // A tilted wall crossing the near plane cannot hide anything.
+    const tilted=new Map();
+    farScreens(wall(-2,2),tilted,[1,0,0,0,0,1,0,0,1,0,1,0]);
+    assert.equal(farBlockers(tilted,camera),null);
+  }
 
   // One triangle spans several local boxes. Each of its corners can
   // fail a different plane even while its middle is visible.

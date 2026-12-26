@@ -29,9 +29,11 @@ function uniformChanged(entry,value){
   return true;
 }
 // The part of the screen that flat polygons cover seen through vp, as [u0, v0, u1, v1]
-// from 0 to 1, or null when none of them shows. Each polygon is cut at the near plane.
+// from 0 to 1, or null when none of them shows. Cut surfaces at the near
+// plane. A doorway admits light even when the viewer is closer than
+// that, so clip its opening just in front of the eye instead.
 // Every frame asks this of each puddle, so it keeps its corners in plain numbers.
-function screenCover(vp,polys){
+function screenCover(vp,polys,opening=false){
   let u0=1,v0=1,u1=0,v1=0;
   for(let k=0;k<polys.length;k++){
     const poly=polys[k],n=poly.length;
@@ -48,7 +50,7 @@ function screenCover(vp,polys){
         bx=vp[0]*p[0]+vp[4]*p[1]+vp[8]*p[2]+vp[12];by=vp[1]*p[0]+vp[5]*p[1]+vp[9]*p[2]+vp[13];
         bz=vp[2]*p[0]+vp[6]*p[1]+vp[10]*p[2]+vp[14];bw=vp[3]*p[0]+vp[7]*p[1]+vp[11]*p[2]+vp[15];
       }
-      const da=az+aw,db=bz+bw;
+      const da=opening?aw-.000001:az+aw,db=opening?bw-.000001:bz+bw;
       if(da>=0){
         const u=(ax/aw+1)/2,v=(ay/aw+1)/2;
         u0=min(u0,u);v0=min(v0,v);u1=max(u1,u);v1=max(v1,v);
@@ -240,7 +242,7 @@ function renderer(canvas,exact=false){
   const useHalfDepth=program(quadVS,buildHalfDepthFS(hdrFloat));
   const useAoOnly=program(quadVS,buildAoOnlyFS(hdrFloat)),useVolOnly=program(quadVS,buildVolOnlyFS(hdrFloat));
   const useAoVolBlur=program(quadVS,buildAoVolBlurFS(hdrFloat));
-  const useFinish=program(quadVS,buildFinishFS(hdrFloat)),useDisplay=program(quadVS,displayFS);
+  const useFinish=program(finishVS,buildFinishFS(hdrFloat)),useDisplay=program(quadVS,displayFS);
   const useSurface=program(quadVS,surfaceFS),useNormalBake=program(quadVS,normalBakeFS),useFbmBake=program(quadVS,fbmBakeFS);
   const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
   const useGlass=program(meshVS,glassFS),usePresence=program(meshVS,presenceFS);
@@ -368,9 +370,13 @@ function renderer(canvas,exact=false){
   // Cut the still streams into visible runs, using the ground's existing 4 m squares.
   terrain.partition(4);
   // Tighter bounds for the furnished rooms and trail undergrowth.
-  solid.chunk(4,swayReach);
-  plants.chunk(4,swayReach);
-  woods.chunk(6,swayReach);
+  // With a WebGL call per range, keep the larger spans and longer
+  // joins. Multi-draw can afford smaller spans and gaps of five spans.
+  const frontCap=drawSome.multi?128:256;
+  solid.chunk(2,swayReach,.08,frontCap);
+  plants.chunk(2.5,swayReach,.08,frontCap);
+  woods.chunk(5,swayReach,.08,frontCap);
+  const frontGap=max(drawSome.maxGap,5*frontCap*3);
   for(let group of [terrain,solid,plants,woods,pond,glass])group.upload(gl);
   // The front's moving parts; the far side keeps its own.
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
@@ -422,7 +428,7 @@ function renderer(canvas,exact=false){
   const bakers={lunar:()=>bake(lunar,lightVP),porch:()=>bake(porch,porchVP),room:bakeRoom};
   const baked={};
   for(const [k,f] of Object.entries(bakers)){f();baked[k]=0}
-  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,fbmMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,lightVP,porchVP};
+  const base={uModel:ident,moon,bulb:lamp,relief,randomMap,fbmMap,leaves,props,lunarShadow:lunar.depth,porchShadow:porch.depth,roomShadow:room.depth,barCenter,lightVP,porchVP};
   const flip=[1,0,0,0,0,-1,0,0,0,0,1,0,0,0,0,1];
   // Reflection in the plane of the back-wall mirror.
   const back=[1,0,0,0,0,1,0,0,0,0,-1,0,0,0,2*mirrorZ,1];
@@ -478,12 +484,19 @@ function renderer(canvas,exact=false){
     if(reset)sample=0;
     // Which side of the barred door the viewer is on, and whether the open doorway faces
     // them. The far side's longer views need the far plane moved out to 700 m.
-    const side=far.region,portalOpen=far.door>0&&(side===0?eye[2]>PORTAL.z:eye[2]<PORTAL.z)?1:0;
+    const side=far.region;
+    // At the exact crossing (including Float32 rounding), the shader
+    // needs a nonzero eye-to-plane distance to see through the door.
+    if(far.door>0&&abs(eye[2]-PORTAL.z)<.00001&&eye[0]>=PORTAL.x0&&eye[0]<=PORTAL.x1)
+      eye=[eye[0],eye[1],PORTAL.z+(side?-.00001:.00001)];
+    const portalOpen=far.door>0&&(side===0?eye[2]>PORTAL.z:eye[2]<PORTAL.z)?1:0;
     const near=side===1?.08:.055,farPlane=side===1||portalOpen?700:135;
     const proj=perspective(cam.fov,aspect,near,farPlane),j=sample%32+1;
     proj[8]=(2*halton(j,2)-1)/w;proj[9]=(2*halton(j,3)-1)/h;
-    if(frozen){
-      // Distributed aperture samples keep the facade sharp in still photographs.
+    if(frozen&&exact){
+      // The still photograph is focused on the facade. Pausing in
+      // play uses the pixel jitter alone, keeping a close subject in
+      // focus even on the far side, hundreds of metres from the house.
       const focus=max(2,hypot(eye[0],eye[2])-.66);
       const r=.022*sqrt(halton(j,5))*min(focus/8,1),theta=j*2.39996323;
       const sx=r*cos(theta),sy=r*sin(theta);
@@ -548,10 +561,10 @@ function renderer(canvas,exact=false){
       const clipFront=!!(params.portalOpen||params.farBare>.5);
       const mirrorSplit=show.front&&r>0&&!clipFront;
       const mAxis=r===1?1:2,mMin=r===1?.002:-5.53;
-      const runs=(stream,eye)=>show.front&&stream?
-        stream.visiblePass(show.frontPlanes,mirrorSplit?mAxis:-1,mMin,eye,drawSome.maxGap):[[],[],[]];
+      const runs=(stream,eye,gap=frontGap)=>show.front&&stream?
+        stream.visiblePass(show.frontPlanes,mirrorSplit?mAxis:-1,mMin,eye,gap):[[],[],[]];
       const [solidColour,solidPreSafe,solidPreCross]=runs(solid,params.eye);
-      const [terrColour,terrSafe,terrCross]=runs(r===1?null:terrain);
+      const [terrColour,terrSafe,terrCross]=runs(r===1?null:terrain,null,drawSome.maxGap);
       const [plantsColour,plantsSafe,plantsCross]=runs(plants);
       const [woodsColour,woodsSafe,woodsCross]=runs(woods);
       const farPlan=show.far&&farSide.plan(params,show.planes);
@@ -630,7 +643,7 @@ function renderer(canvas,exact=false){
       gl.depthFunc(gl.LEQUAL);
       gl.bindVertexArray(null);useSky(params);drawQuad();
       if(!r){
-        gl.depthMask(true);bats(params,vpFrustum);gl.depthMask(false);
+        gl.depthMask(true);bats(params,vpFrustum,portalPlanes);gl.depthMask(false);
       }
       if(show.front&&r!==1){
         // From the far side the open door still shows the fire, but no spider is near enough.
@@ -696,14 +709,15 @@ function renderer(canvas,exact=false){
     bind(halfDepth);gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(null);
     program.bindTexture(tex2,main.color,'frame');gl.generateMipmap(tex2);
-    // Project porch lantern once on CPU for finishFS halo check.
+    // Centre, depth and projected scale of the porch lantern.
+    // The halo radius is a fraction of the height in both axes.
     let lampScreen=[0,0,0,0];
     if(side===0){
       const lw=vp[3]*lamp[0]+vp[7]*lamp[1]+vp[11]*lamp[2]+vp[15];
       if(lw>0){
         const lx=.5+.5*(vp[0]*lamp[0]+vp[4]*lamp[1]+vp[8]*lamp[2]+vp[12])/lw;
         const ly=.5+.5*(vp[1]*lamp[0]+vp[5]*lamp[1]+vp[9]*lamp[2]+vp[13])/lw;
-        if(lx>-.35&&lx<1.35&&ly>-.35&&ly<1.35)lampScreen=[lx,ly,lw,1];
+        if(lx>-.35/aspect&&lx<1+.35/aspect&&ly>-.35&&ly<1.35)lampScreen=[lx,ly,lw,.5/(f*lw)];
       }
     }
     // The scene passes are finished. Extend this frame's values in place.
@@ -715,9 +729,12 @@ function renderer(canvas,exact=false){
     // the following volumetric pass can be scissored away.
     useAoOnly(postParams);drawQuad();
     if(side===0||portalActive){
+      // Across the doorways, change the source of the warm mist
+      // gradually. A binary switch here tints the whole image at once.
+      postParams.roomMist=abs(eye[0])<3.28?smooth(-5.81,-5.33,eye[2])*(1-smooth(-.36,.28,eye[2])):0;
       gl.colorMask(true,true,true,false);
       if(side===1&&portalActive){
-        const dc=screenCover(vp,doorQuad);
+        const dc=screenCover(vp,doorQuad,true);
         if(dc){
           const padX=4/aoVol.w,padY=4/aoVol.h;
           const x0=floor(max(0,dc[0]-padX)*aoVol.w),y0=floor(max(0,dc[1]-padY)*aoVol.h);

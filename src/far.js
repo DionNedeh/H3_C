@@ -497,26 +497,30 @@ const fieldVS=`#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-layout(location=0) in vec3 grid;
+layout(location=0) in ivec3 grid;
 uniform mat4 vp;
 uniform sampler2D farHeight;
-// The tile, one per copy of the grid: its corner (x, z) in metres, the spacing of its grid
-// in metres and in texels, and the texel at its corner.
-layout(location=1) in vec4 tile;
-layout(location=2) in ivec2 tileTexel;
+// One tile per grid instance. Origin, grid spacing and the spacing
+// of the two normal samples on either side, all in heightmap texels.
+layout(location=1) in ivec4 tile;
 out vec3 P,Nw,C;
 out vec2 uv;
 flat out int mat;
 // Drawn once for depth and once for shading, by two programs (see meshVS).
 invariant gl_Position;
-float height(ivec2 t){return texelFetch(farHeight,clamp(t,ivec2(0),ivec2(${FIELD.n-1})),0).r;}
+float height(ivec2 t){return texelFetch(farHeight,t,0).r;}
 void main(){
-  int s=int(tile.w+.5);
-  ivec2 t=tileTexel+ivec2(grid.xy+.5)*s;
-  int e=min(s,4);
-  float dx=height(t+ivec2(e,0))-height(t-ivec2(e,0)),dz=height(t+ivec2(0,e))-height(t-ivec2(0,e));
+  ivec2 t=tile.xy+grid.xy*tile.z;
+  // Grid coordinates and texel steps are exact integers. Every tile
+  // ends inside the texture, including its last row and column. Only
+  // the four neighbours used for the normal can cross its edges.
+  int e=tile.w;
+  ivec2 lo=max(t-ivec2(e),ivec2(0)),hi=min(t+ivec2(e),ivec2(${FIELD.n-1}));
+  float dx=height(ivec2(hi.x,t.y))-height(ivec2(lo.x,t.y));
+  float dz=height(ivec2(t.x,hi.y))-height(ivec2(t.x,lo.y));
   Nw=normalize(vec3(-dx,float(e)*${(FIELD.step*2).toFixed(2)},-dz));
-  P=vec3(tile.x+grid.x*tile.z,height(t)-grid.z*(.6+tile.z*1.5),tile.y+grid.y*tile.z);
+  vec2 xz=vec2(${FIELD.x0.toFixed(1)},${FIELD.z0.toFixed(1)})+vec2(t)*${FIELD.step.toFixed(2)};
+  P=vec3(xz.x,height(t)-float(grid.z)*(.6+float(tile.z)*${(FIELD.step*1.5).toFixed(2)}),xz.y);
   C=vec3(.1);uv=P.xz;mat=3;
   gl_Position=vp*vec4(P,1.);
 }`;
@@ -526,20 +530,19 @@ const fieldPreVS=`#version 300 es
 precision highp float;
 precision highp int;
 precision highp sampler2D;
-layout(location=0) in vec3 grid;
+layout(location=0) in ivec3 grid;
 uniform mat4 vp;
 uniform sampler2D farHeight;
-layout(location=1) in vec4 tile;
-layout(location=2) in ivec2 tileTexel;
+layout(location=1) in ivec4 tile;
 out vec3 P;
 out vec2 uv;
 flat out int mat;
 invariant gl_Position;
-float height(ivec2 t){return texelFetch(farHeight,clamp(t,ivec2(0),ivec2(${FIELD.n-1})),0).r;}
+float height(ivec2 t){return texelFetch(farHeight,t,0).r;}
 void main(){
-  int s=int(tile.w+.5);
-  ivec2 t=tileTexel+ivec2(grid.xy+.5)*s;
-  P=vec3(tile.x+grid.x*tile.z,height(t)-grid.z*(.6+tile.z*1.5),tile.y+grid.y*tile.z);
+  ivec2 t=tile.xy+grid.xy*tile.z;
+  vec2 xz=vec2(${FIELD.x0.toFixed(1)},${FIELD.z0.toFixed(1)})+vec2(t)*${FIELD.step.toFixed(2)};
+  P=vec3(xz.x,height(t)-float(grid.z)*(.6+float(tile.z)*${(FIELD.step*1.5).toFixed(2)}),xz.y);
   uv=P.xz;mat=3;
   gl_Position=vp*vec4(P,1.);
 }`;
@@ -560,7 +563,10 @@ function farThroughDoor(eye){
   // A test point a metre beyond the sill can be OUTSIDE the projected
   // opening at oblique angles. Its actual centre stays inside every edge.
   const mid=[(PORTAL.x0+PORTAL.x1)/2,(PORTAL.y0+PORTAL.y1)/2,PORTAL.z];
-  const planes=[[0,0,s,-s*PORTAL.z]];
+  return farOpening(eye,c,mid,[0,0,s,-s*PORTAL.z]);
+}
+function farOpening(eye,c,mid,first){
+  const planes=[first];
   for(let i=0;i<4;i++){
     let n=cross(sub(c[i],eye),sub(c[(i+1)%4],eye));
     let d=-dot(n,eye);
@@ -576,14 +582,119 @@ function farThroughWater(eye,[x0,x1,z0,z1],y){
   const e=[eye[0],2*y-eye[1],eye[2]];
   if(e[1]>y-.02)return [];
   const c=[[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1]],mid=[(x0+x1)/2,y,(z0+z1)/2];
-  const planes=[[0,1,0,-(y-.05)]];
-  for(let i=0;i<4;i++){
-    let n=cross(sub(c[i],e),sub(c[(i+1)%4],e));
-    let d=-dot(n,e);
-    if(dot(n,mid)+d<0){n=mul(n,-1);d=-d}
-    planes.push([...n,d]);
+  return farOpening(e,c,mid,[0,1,0,-(y-.05)]);
+}
+// A wall or roof close to the eye can hide a large part of the
+// landscape. Use actual opaque triangles from the uploaded mesh,
+// including the placement of a building that occurs only once.
+// A centre less than 14 m away is in this 16 m square or a neighbour.
+function farScreenCell(x,z){return floor(x/16)+1024*floor(z/16)}
+function farScreens(stream,screens,rows=null,reach=14){
+  for(const a of stream.trianglePages()){
+    const same=(i,j)=>a[i]===a[j]&&a[i+1]===a[j+1]&&a[i+2]===a[j+2];
+    const point=i=>{
+      const x=a[i],y=a[i+1],z=a[i+2];
+      if(!rows)return [x,y,z];
+      return [0,4,8].map(k=>x*rows[k]+y*rows[k+1]+z*rows[k+2]+rows[k+3]);
+    };
+    for(let i=0;i+72<=a.length;i+=36){
+      const m=a[i+11];
+      if(m!==WOOD&&m!==SLATE&&m!==ROCK&&m!==PLASTER&&m!==IRON&&m!==SHINGLE&&m!==CHAR)continue;
+      if(!same(i,i+36))continue;
+      // Either winding of a quad with a shared diagonal. Discard
+      // small pieces before materialising any of the four corners.
+      const forward=same(i+24,i+48);
+      if(!forward&&!same(i+12,i+60))continue;
+      const j=i+(forward?24:12);
+      if(abs(a[i]-a[j])<1&&abs(a[i+1]-a[j+1])<1&&abs(a[i+2]-a[j+2])<1)continue;
+      if(a[i+23]!==m||a[i+35]!==m||a[i+47]!==m||a[i+59]!==m||a[i+71]!==m)continue;
+      const A=point(i),B=point(i+(forward?12:48)),C=point(j),D=point(i+(forward?60:24));
+      const x=sub(B,A),y=sub(D,A),w=hypot(...x),h=hypot(...y);
+      if(min(w,h)<.6||w*h<2||max(w,h)>16||abs(dot(x,y))>.0002*w*h||hypot(...sub(add(B,y),C))>.0001)continue;
+      // Stay inside the rectangle, clear of seams and shared edges.
+      const c=mul(add(add(A,C),add(B,D)),.25),corners=[A,B,C,D].map(p=>lerp(c,p,.96));
+      const face={c,corners,u:norm(x),v:norm(y),w:w*.48,h:h*.48,n:norm(cross(x,y)),one:stream.cullable,reach2:reach*reach};
+      const center=farScreenCell(c[0],c[2]);
+      for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+        const key=center+dz*1024+dx;
+        if(!screens.has(key))screens.set(key,[]);
+        screens.get(key).push(face);
+      }
+      i+=36;
+    }
   }
-  return planes;
+}
+// Probe directions only rank the nearby screens. Visibility below
+// depends on the complete box fitting behind a single opaque face.
+function farBlockers(screens,{eye,rays,vp}){
+  const nearby=screens.get(farScreenCell(eye[0],eye[2]));
+  if(!nearby)return null;
+  const dirs=[],picked=[];
+  next:for(const r of nearby){
+    const c=r.c,x=c[0]-eye[0],y=c[1]-eye[1],z=c[2]-eye[2];
+    if(x*x+y*y+z*z>=r.reach2)continue;
+    const n=r.n,d=x*n[0]+y*n[1]+z*n[2];
+    if(abs(d)<.16||r.one&&d>0)continue;
+    // Neither the eye nor its near plane can cut the rectangle.
+    for(const p of r.corners)if(p[0]*vp[3]+p[1]*vp[7]+p[2]*vp[11]+vp[15]<.1)continue next;
+    if(!dirs.length)for(let j=-3;j<=3;j+=2)for(let i=-3;i<=3;i+=2)
+      dirs.push([0,1,2].map(k=>rays[k+6]+(rays[k]*i+rays[k+3]*j)*.25));
+    const p=sub(eye,c),a=dot(p,r.u),b=dot(p,r.v);
+    let cover=0;
+    for(let i=0;i<16;i++){
+      const dir=dirs[i],t=d/dot(n,dir);
+      if(t>0&&abs(a+t*dot(dir,r.u))<r.w&&abs(b+t*dot(dir,r.v))<r.h)cover|=1<<i;
+    }
+    if(cover&(cover-1))picked.push({r,d,cover});
+  }
+  if(!picked.length)return null;
+  const blockers=[];
+  // Favour screens covering different parts of the view. Never join
+  // them across a gap, even if it looks narrower than a pixel.
+  let seen=0;
+  for(let i=0;i<3;i++){
+    let best=null,score=1;
+    for(const p of picked){
+      let size=0;
+      for(let left=p.cover&~seen;left;left&=left-1)size++;
+      if(size>score||best&&size===score&&abs(p.d)<abs(best.d)){best=p;score=size}
+    }
+    if(!best)break;
+    seen|=best.cover;
+    const {r,d}=best,n=d>0?r.n:mul(r.n,-1);
+    const cut=farOpening(eye,r.corners,r.c,[...n,-dot(n,r.c)-.015]);
+    for(let j=1;j<cut.length;j++){
+      const p=cut[j];p[3]-=.012*hypot(p[0],p[1],p[2]);
+    }
+    blockers.push(cut);
+  }
+  return blockers;
+}
+// Five planes per wall after the six view planes. A box inside
+// all five is hidden. A partial cut passes only those boundaries
+// to its children. A box outside leaves this wall out of the walk.
+function farBlockedMask(B,o,mask){
+  let cut=0;
+  for(let i=6;mask&&i<cull.n;i+=5){
+    const part=mask&(31<<i);
+    if(!part)continue;
+    const c=cullCutMask(B,o,part);
+    if(!c)return -1;
+    if(c>0)cut|=c;
+    mask^=part;
+  }
+  return cut;
+}
+function farHidden(blockers,x0,y0,z0,x1,y1,z1){
+  next:for(let k=0;k<blockers.length;k++){
+    const cut=blockers[k];
+    for(let i=0;i<5;i++){
+      const p=cut[i],a=p[0],b=p[1],c=p[2];
+      if(a*(a>0?x0:x1)+b*(b>0?y0:y1)+c*(c>0?z0:z1)+p[3]<=0)continue next;
+    }
+    return true;
+  }
+  return false;
 }
 function farOutside(planes,lo,hi){
   return farBoxOutside(planes,lo[0],lo[1],lo[2],hi[0],hi[1],hi[2]);
@@ -654,12 +765,26 @@ function farHullOutside(mask,B,R,o){
   }
   return false;
 }
+// A building placed just once can use the same range tests as a tile.
+// Pull the view into the building's local axes, allowing the same three
+// millimetres of clearance as the whole-instance test above.
+function farLocalPlanes(planes,R,out){
+  for(let i=0;i<planes.length;i++){
+    const p=planes[i],a=p[0],b=p[1],c=p[2],q=out[i];
+    q[0]=a*R[0]+b*R[4]+c*R[8];
+    q[1]=a*R[1]+b*R[5]+c*R[9];
+    q[2]=a*R[2]+b*R[6]+c*R[10];
+    q[3]=a*R[3]+b*R[7]+c*R[11]+p[3]+.003*(abs(a)+abs(b)+abs(c));
+  }
+  return out;
+}
 // Only descend to individual copies at a cell's visible edge. The parent
 // keeps its original LOD, mirror classification and submission order.
-function visibleInstances(r,first,count,boxes,mask=cullPlaneMask(),hull=null,data=null){
+function visibleInstances(r,first,count,boxes,mask=cullPlaneMask(),hull=null,data=null,hidden=0){
   for(let i=first;i<first+count;i++){
     const cut=cullCutMask(boxes,i*6,mask);
-    if(cut>=0&&(!cut||!hull||!farHullOutside(cut,hull,data,i*12)))appendInstances(r,i,1);
+    if(cut<0||hidden&&farBlockedMask(boxes,i*6,hidden)<0)continue;
+    if(!cut||!hull||!farHullOutside(cut,hull,data,i*12))appendInstances(r,i,1);
   }
 }
 // The level of detail of the box at o in B seen from p, an index into lods or -1 for none:
@@ -761,7 +886,7 @@ function farInstanceBatch(gl,size=1<<22){
     }
     gathered.length=0;bytes=fresh=0;
   }
-  return {queue,upload};
+  return {buffer,queue,upload};
 }
 
 // Sets up the far side's drawing in the renderer's context. tools carries the renderer's
@@ -786,28 +911,38 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   gl.texImage2D(tex2,0,gl.R8,n,n,0,gl.RED,gl.UNSIGNED_BYTE,groundContacts(far.colliders));
   gl.pixelStorei(gl.UNPACK_ALIGNMENT,4);
   // One grid serves every tile: 33 x 33 points, and a skirt along each edge.
-  const verts=[],index=[];
-  const id=(i,j,s)=>{verts.push(i,j,s);return verts.length/3-1};
-  const grid=[];
-  for(let j=0;j<=32;j++)for(let i=0;i<=32;i++)grid.push(id(i,j,0));
-  const g=(i,j)=>grid[j*33+i];
+  // Grid indices and skirt flags fit in bytes. Pad to four for alignment.
+  const verts=[],index=[],bottom=[];
+  const id=(i,j,s)=>{verts.push(i,j,s,1);return verts.length/4-1};
+  for(let j=0;j<=32;j++)for(let i=0;i<=32;i++)id(i,j,0);
+  const g=(i,j)=>j*33+i;
+  // Adjacent skirt segments share their lower corners, just as they do
+  // their upper ones. This includes the four turns round the tile.
+  const lower=(i,j)=>bottom[g(i,j)]??=id(i,j,1);
   for(let j=0;j<32;j++)for(let i=0;i<32;i++)index.push(g(i,j),g(i,j+1),g(i+1,j+1),g(i,j),g(i+1,j+1),g(i+1,j));
   const edges=[[k=>[k,0],k=>[k+1,0]],[k=>[32,k],k=>[32,k+1]],[k=>[32-k,32],k=>[31-k,32]],[k=>[0,32-k],k=>[0,31-k]]];
+  const shadowSkirt=[];
   for(const [from,to] of edges)for(let k=0;k<32;k++){
-    const a=g(...from(k)),b=g(...to(k)),a2=id(...from(k),1),b2=id(...to(k),1);
+    const a=g(...from(k)),b=g(...to(k)),a2=lower(...from(k)),b2=lower(...to(k));
+    shadowSkirt.push(a,a2,b2,a,b2,b);
     index.push(a,a2,b2,a,b2,b,a,b2,a2,a,b,b2);
   }
+  // Main and reflected views cull opposite faces, but the shadow
+  // bake draws both. Give it a single copy of each skirt triangle
+  // before the shared top. Keep the shaded range in its original order.
+  const tileCount=index.length,tileStart=shadowSkirt.length*2;
+  const shadowCount=tileCount-shadowSkirt.length;
+  index.unshift(...shadowSkirt);
   const tileVAO=gl.createVertexArray();gl.bindVertexArray(tileVAO);
-  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(verts),gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,3,gl.FLOAT,false,12,0);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Int8Array(verts),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribIPointer(0,4,gl.BYTE,4,0);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(index),gl.STATIC_DRAW);
   gl.bindVertexArray(null);
-  const tileCount=index.length;
   // Every visible tile is one instance of the same grid.
-  const tileRows={buffer:gl.createBuffer(),size:1<<16,at:0,generation:0};
+  const tileRows={buffer:gl.createBuffer(),size:1<<15,at:0,generation:0};
   gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
   gl.bindVertexArray(tileVAO);
-  for(const i of [1,2]){gl.enableVertexAttribArray(i);gl.vertexAttribDivisor(i,1)}
+  gl.enableVertexAttribArray(1);gl.vertexAttribDivisor(1,1);
   gl.bindVertexArray(null);
   // The lowest and highest ground in every 16 m block, and in every larger block above it.
   const pyramid=[];
@@ -831,13 +966,12 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   // Each pass visits at most 32 x 32 leaves. Pack instances directly into
   // reusable rows, keeping the two sides of the reflection clip in visit order.
   function tileBatch(){
-    const bytes=new Uint8Array(32*32*24);
-    return {bytes,floats:new Float32Array(bytes.buffer),ints:new Int32Array(bytes.buffer),count:0};
+    return {data:new Int16Array(32*32*4),count:0};
   }
   const safeTiles=tileBatch(),crossTiles=tileBatch();
   // Keep one list for each of the main view, reflection and shadow map.
   const tileLists=Array.from({length:3},()=>({generation:-1,at:0,words:[]}));
-  function tiles(eye,planes,detail=1.7,smallest=16,mirrorY=null){
+  function tiles(eye,planes,detail=1.7,smallest=16,mirrorY=null,blockers=null){
     safeTiles.count=crossTiles.count=0;
     const [ex,ey,ez]=eye;
     (function visit(level,a,b){
@@ -845,6 +979,11 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       const x0=FIELD.x0+a*size,z0=FIELD.z0+b*size,idx=b*p.size+a;
       const x1=x0+size,z1=z0+size,y0=p.lo[idx]-2,y1=p.hi[idx]+.5;
       if(planes&&farBoxOutside(planes,x0,y0,z0,x1,y1,z1))return;
+      // The skirt of a coarse tile can extend below the LOD bound.
+      if(blockers){
+        const skirt=p.lo[idx]-(.6+size*1.5/32);
+        if(farHidden(blockers,x0,min(y0,skirt),z0,x1,y1,z1))return;
+      }
       if(size>smallest){
         const dx=max(x0-ex,0,ex-x1),dy=max(y0-ey,0,ey-y1),dz=max(z0-ez,0,ez-z1);
         if(sqrt(dx*dx+dy*dy+dz*dz)<size*detail){
@@ -853,51 +992,63 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
         }
       }
       const batch=mirrorY!==null&&y0<mirrorY?crossTiles:safeTiles;
-      const k=batch.count++*6,cell=size/32;
-      batch.floats[k]=x0;batch.floats[k+1]=z0;
-      batch.floats[k+2]=cell;batch.floats[k+3]=cell/FIELD.step;
-      batch.ints[k+4]=Math.round((x0-FIELD.x0)/FIELD.step);
-      batch.ints[k+5]=Math.round((z0-FIELD.z0)/FIELD.step);
+      // All tile sizes are integer multiples of 32 texels. These
+      // four signed shorts address the entire 1025 x 1025 field.
+      const k=batch.count++*4,s=size/(32*FIELD.step);
+      batch.data[k]=a*32*s;batch.data[k+1]=b*32*s;
+      batch.data[k+2]=s;batch.data[k+3]=min(s,4);
     })(pyramid.length-1,0,0);
-    // Both groups together fit in one batch. Compare all six words of each
-    // row, including the float bit patterns, before reusing its GPU offset.
+    // Both groups fit in one batch. Compare the complete rows before
+    // reusing their GPU offsets.
     const last=tileLists[mirrorY!==null?1:smallest===16?0:2];
-    const rows=safeTiles.ints,split=safeTiles.count*6,length=split+crossTiles.count*6;
-    for(let i=split;i<length;i++)rows[i]=crossTiles.ints[i-split];
+    const rows=safeTiles.data,split=safeTiles.count*4,length=split+crossTiles.count*4;
+    for(let i=split;i<length;i++)rows[i]=crossTiles.data[i-split];
     let same=0;
     if(last.generation===tileRows.generation&&last.words.length===length){
       while(same<length&&last.words[same]===rows[same])same++;
     }
     if(same<length){
-      const bytes=length*4;
+      const bytes=length*2;
       gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
       if(tileRows.at+bytes>tileRows.size){
         tileRows.at=0;tileRows.generation++;
         gl.bufferData(gl.ARRAY_BUFFER,tileRows.size,gl.STREAM_DRAW);
       }
-      gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,safeTiles.bytes,0,bytes);
+      gl.bufferSubData(gl.ARRAY_BUFFER,tileRows.at,rows,0,length);
       last.at=tileRows.at;last.generation=tileRows.generation;tileRows.at+=bytes;
       last.words.length=length;
       for(let i=same;i<length;i++)last.words[i]=rows[i];
     }
-    return [[last.at,safeTiles.count],[last.at+split*4,crossTiles.count]];
+    return [[last.at,safeTiles.count],[last.at+split*2,crossTiles.count]];
   }
   let tileOffset=-1;
-  function drawTiles([offset,count]){
+  function drawTiles([offset,count],shadow=false){
     if(!count)return;
     gl.bindVertexArray(tileVAO);
     if(tileOffset!==offset){
       gl.bindBuffer(gl.ARRAY_BUFFER,tileRows.buffer);
-      gl.vertexAttribPointer(1,4,gl.FLOAT,false,24,offset);
-      gl.vertexAttribIPointer(2,2,gl.INT,24,offset+16);
+      gl.vertexAttribIPointer(1,4,gl.SHORT,8,offset);
       tileOffset=offset;
     }
-    gl.drawElementsInstanced(gl.TRIANGLES,tileCount,gl.UNSIGNED_SHORT,0,count);
+    gl.drawElementsInstanced(gl.TRIANGLES,shadow?shadowCount:tileCount,gl.UNSIGNED_SHORT,shadow?0:tileStart,count);
   }
   // A large tile can contain a whole building. Keep its original order
   // and material classification, but skip parts outside the view.
   const cells=[...far.tiles.cells.values()],glassCells=[...far.glassTiles.cells.values()];
-  for(const c of cells)if(c.stream.count>12288)c.stream.chunk(6);
+  const split=s=>s.chunk(2.5,null,.08,128,.003);
+  const screens=new Map();
+  for(const c of cells){
+    farScreens(c.stream,screens);
+    // Water can sample just beyond the edges of the projected shore.
+    // Keep wider ranges through water and the doorway.
+    if(c.stream.count>12288){
+      const s=c.stream;
+      s.chunk(6);
+      const {cellSpan,groupSpan,cellBox,groupBox,count,visiblePass}=s;
+      c.wide={cellSpan,groupSpan,cellBox,groupBox,count,visiblePass};
+    }
+    if(c.stream.count>3072)split(c.stream);
+  }
   for(const c of [...cells,...glassCells]){
     c.full=[0,c.stream.count];
     c.stream.upload(gl);
@@ -906,11 +1057,12 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     if(!c.stream.count)return null;
     if(!planes)return c.full;
     if(farOutside(planes,c.lo,c.hi))return null;
-    if(!c.stream.groupSpan||farInside(planes,c.lo,c.hi))return c.full;
+    const s=planes.length>6?c.wide:c.stream;
+    if(!s||!s.groupSpan||farInside(planes,c.lo,c.hi))return c.full;
     // These tiles already have separate draws. Only shorten the
     // joins for a plain view, leaving the water and door cuts alone.
-    const gap=planes.length>6?4096:min(4096,drawSome.maxGap);
-    const ranges=c.stream.visiblePass(planes,-1,-Infinity,null,gap)[0];
+    const gap=planes.length>6?4096:drawSome.maxGap;
+    const ranges=s.visiblePass(planes,-1,-Infinity,null,gap)[0];
     return ranges.length?ranges:null;
   }
   // Kits: each level of detail shares the kit's instance buffer. The copies are sorted by
@@ -918,6 +1070,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   // buffer, and a quadtree over the cells finds the largest blocks that lie wholly in view
   // at one level of detail: each such block is one draw, and runs that meet are joined.
   // Every copy still shows at the level its own cell's distance picks, as cell by cell.
+  const gather=farInstanceBatch(gl);
   for(const kit of far.kits){
     const byCell=new Map();
     for(const pl of kit.places){
@@ -971,10 +1124,21 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     // All transforms now live in buffer order. Release the construction
     // objects and their individual 12-float arrays.
     kit.places.length=0;
-    kit.instances=gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    // Dense ground cover nearly always draws disjoint runs. Use the
+    // same staging buffer for its occasional single run too, instead
+    // of keeping another full copy of every placement on the GPU.
+    if(data.byteLength>256*1024)kit.instances=gather.buffer;
+    else{
+      kit.instances=gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);
+    }
     for(const lod of kit.lods){
       lod.hull=farLodHull(lod.stream);
+      if(k===1){
+        // The screen is valid only within the range of the near model.
+        if(lod===kit.lods[0]&&lod.until>.01)farScreens(lod.stream,screens,data,min(14,lod.until-.01));
+        if(lod.stream.count>3072)split(lod.stream);
+      }
       lod.stream.upload(gl);
       gl.bindVertexArray(lod.stream.vao);gl.bindBuffer(gl.ARRAY_BUFFER,kit.instances);
       for(let i=0;i<3;i++){
@@ -984,10 +1148,13 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       gl.bindVertexArray(null);
     }
   }
-  const gather=farInstanceBatch(gl);
-  // Draws one of kitDraws' draws: [kit, level, buffer, first, count, crossMirror].
+  const localPlanes=Array.from({length:6},()=>[0,0,0,0]);
+  const buildingGap=drawSome.multi?drawSome.maxGap:8192;
   function drawRun(d){
     const lod=d[0].lods[d[1]],buffer=d[2],first=d[3];
+    // Only a single fixed copy can carry ranges. Its VAO always
+    // points at the first and only set of placement attributes.
+    if(d[6]){drawSome(lod.stream,d[6]);return}
     gl.bindVertexArray(lod.stream.vao);
     // The VAO remembers both the buffer and offset of each row. Depth
     // and colour usually consume the very same instance run.
@@ -1001,24 +1168,27 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   // The runs of copies a pass finds in a kit, by level of detail: those clear of the mirror
   // and those that cross it. Each kit keeps its own lists from one pass to the next.
   for(const kit of far.kits)kit.runs=[kit.lods.map(()=>[]),kit.lods.map(()=>[])];
-  // The kits' draws for one pass, each [kit, level, buffer, first, count, crossMirror].
-  function kitDraws(eye,planes,shadow=false,mirrorY=null){
+  // Draws hold [kit, level, buffer, first, count, crossMirror, optional index ranges].
+  function kitDraws(eye,planes,shadow=false,mirrorY=null,blockers=null){
     const draws=[];
     let kit,lods,B,runsSafe,runsCross;
     const ex=eye[0],ey=eye[1],ez=eye[2];
-    if(planes)cullBy(planes);
-    const active=planes?cullPlaneMask():0;
+    const tests=blockers?planes.concat(...blockers):planes;
+    if(tests)cullBy(tests);
+    const active=blockers?63:planes?cullPlaneMask():0;
+    const covered=blockers?cullPlaneMask()&~63:0;
     // One walk and one tally serve every kit, working on whichever is current. The walk
     // works out farLod's two distances in place: it is the far side's busiest loop.
-    const visit=(n,mask)=>{
+    const visit=(n,mask,hidden)=>{
       const o=n.at;
       if(mask){mask=cullCutMask(B,o,mask);if(mask<0)return}
+      if(hidden){hidden=farBlockedMask(B,o,hidden);if(hidden<0)return}
       let dx=max(B[o]-ex,0,ex-B[o+3]),dy=max(B[o+1]-ey,0,ey-B[o+4]),dz=max(B[o+2]-ez,0,ez-B[o+5]);
       let d=sqrt(dx*dx+dy*dy+dz*dz),l=0;
       while(l<lods.length&&!(d<=lods[l].until))l++;
       if(l===lods.length)return; // Even the nearest point of this subtree is out of range.
       const allSafe=mirrorY===null||B[o+1]>=mirrorY;
-      let descend=n.kids&&(mask||!allSafe);
+      let descend=n.kids&&(mask||hidden||!allSafe);
       if(n.kids&&!descend){
         // One level of detail for the whole of it only if its farthest corner agrees.
         dx=max(abs(ex-B[o]),abs(ex-B[o+3]));dy=max(abs(ey-B[o+1]),abs(ey-B[o+4]));dz=max(abs(ez-B[o+2]),abs(ez-B[o+5]));
@@ -1028,12 +1198,12 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       if(descend){
         const kids=n.kids;
         // A split for distance or mirror height alone needs no more plane tests.
-        for(let c=0;c<kids.length;c++)visit(kids[c],mask);
+        for(let c=0;c<kids.length;c++)visit(kids[c],mask,hidden);
         return;
       }
       const r=(allSafe?runsSafe:runsCross)[l];
-      if(mask){
-        if(n.count>1){visibleInstances(r,n.first,n.count,kit.boxes,mask,lods[l].hull,kit.data);return}
+      if(mask||hidden){
+        if(n.count>1){visibleInstances(r,n.first,n.count,kit.boxes,mask,lods[l].hull,kit.data,hidden);return}
         if(farHullOutside(mask,lods[l].hull,kit.data,n.first*12))return;
       }
       appendInstances(r,n.first,n.count);
@@ -1042,7 +1212,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       for(let l=0;l<runs.length;l++){
         const r=runs[l];
         if(!r.length||!lods[l].stream.count)continue;
-        if(r.length===2){draws.push([kit,l,kit.instances,r[0],r[1],cross]);continue}
+        if(r.length===2&&kit.instances!==gather.buffer){draws.push([kit,l,kit.instances,r[0],r[1],cross]);continue}
         draws.push(gather.queue(kit,l,r,cross,shadow,mirrorY));
       }
     };
@@ -1055,24 +1225,36 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
       if(!root.kids&&!kit.boxes){
         const mask=cullCutMask(B,root.at,active);
         if(mask<0)continue;
+        if(covered&&farBlockedMask(B,root.at,covered)<0)continue;
         const l=farLod(lods,eye,B,root.at,false);
         if(l<0||!lods[l].stream.count)continue;
         if(mask&&farHullOutside(mask,lods[l].hull,kit.data,root.first*12))continue;
-        draws.push([kit,l,kit.instances,root.first,root.count,mirrorY!==null&&B[root.at+1]<mirrorY]);
+        const d=[kit,l,kit.instances,root.first,root.count,mirrorY!==null&&B[root.at+1]<mirrorY];
+        const s=lods[l].stream;
+        if(mask&&s.groupSpan&&planes.length===6){
+          const local=farLocalPlanes(planes,kit.data,localPlanes);
+          const ranges=s.visiblePass(local,-1,-Infinity,null,buildingGap)[0];
+          cullBy(tests); // resume the kit walk in world space
+          if(!ranges.length)continue;
+          if(ranges.length>2||ranges[1]!==s.count)d.push(ranges);
+        }
+        draws.push(d);
         continue;
       }
       runsSafe=kit.runs[0];runsCross=mirrorY!==null?kit.runs[1]:null;
       for(let l=0;l<lods.length;l++){runsSafe[l].length=0;if(runsCross)runsCross[l].length=0}
-      visit(root,active);
+      visit(root,active,covered);
       emit(runsSafe,false);
       if(runsCross)emit(runsCross,true);
     }
     gather.upload();
     return draws;
   }
-  function drawKits(eye,planes,shadow=false){
-    for(const d of kitDraws(eye,planes,shadow))drawRun(d);
-  }
+  // A static caster needs only its positions, unless a glowing
+  // or cutout surface has to discard some of the shadow fragments.
+  const masked=s=>s.cutout||s.glow;
+  const plainCells=[],maskedCells=[];
+  for(const c of cells)(masked(c.stream)?maskedCells:plainCells).push(c);
   function drawCells(list,planes){
     for(const c of list){
       const ranges=cellRanges(c,planes);
@@ -1097,11 +1279,16 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     // Without the depth test nothing is written to the map, and the frame before left it off.
     gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
     const planes=farFrustum(shadowVP);
-    useFieldDepth({leaves,vp:shadowVP,clock:0,region:1,farHeight:heightMap});
-    drawTiles(tiles(center,planes,.9,32)[0]);
-    useDepth({leaves,vp:shadowVP,clock:0,region:1,uModel:ident});
-    drawCells(cells,planes);
-    drawKits(center,planes,true);
+    const p={leaves,vp:shadowVP,clock:0,region:1,uModel:ident,farHeight:heightMap};
+    useFieldDepth(p);
+    drawTiles(tiles(center,planes,.9,32)[0],true);
+    const draws=kitDraws(center,planes,true);
+    useFarPrePure(p);
+    drawCells(plainCells,planes);
+    for(const d of draws)if(!masked(d[0].lods[d[1]].stream))drawRun(d);
+    useDepth(p);
+    drawCells(maskedCells,planes);
+    for(const d of draws)if(masked(d[0].lods[d[1]].stream))drawRun(d);
     for(const a of farActors)if(a.castShadow){useDepth.only({uModel:a.model});a.stream.draw(gl)}
     gl.bindVertexArray(null);
   }
@@ -1110,6 +1297,13 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   const airPos=new Float32Array(48),airColor=new Float32Array(48);
   const roomLo=new Float32Array(12).fill(1e5),roomHi=new Float32Array(12).fill(1e5);
   const roomPitch=new Float32Array(12);
+  // Wall linings can sit exactly at a room boundary. Interpolated
+  // positions then fall alternately inside and outside, stippling
+  // the plaster with skylight. Include a millimetre of wall in the
+  // light test only. Audio and room selection use the original boxes.
+  const litRooms=far.rooms.map(({lo,hi,pitch})=>({
+    lo:lo.map(x=>x-.001),hi:hi.map(x=>x+.001),pitch
+  }));
   // Cover texels are centred on grid vertices, including both boundary rows.
   const bounds=[FIELD.x0-FIELD.step*.5,FIELD.z0-FIELD.step*.5,1/(n*FIELD.step),1/(n*FIELD.step)];
   const unlit={farMoon,farAirCount:0,'farAirPos[0]':airPos,'farAirColor[0]':airColor};
@@ -1158,7 +1352,7 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
     }
     roomLo.fill(1e5);roomHi.fill(1e5);
     for(let i=0;i<roomPick.count;i++){
-      const r=far.rooms[roomPick.at[i]];
+      const r=litRooms[roomPick.at[i]];
       roomLo.set(r.lo,i*3);roomHi.set(r.hi,i*3);roomPitch.set(r.pitch,i*3);
     }
     return {farMoon,farCover:coverMap,groundShade:contactMap,farBounds:bounds,farHeight:heightMap,
@@ -1172,18 +1366,21 @@ function farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowS
   // crossing, and back-face cullability so pure-opaque closed geometry stays at peak speed.
   function plan(params,planes){
     const mirrorY=params.reflected===1?params.mirrorLevel+.002:null;
-    const [tilesSafe,tilesCross]=tiles(params.eye,planes,1.7,16,mirrorY);
+    // Only solid, unclipped geometry can hide the landscape behind it.
+    const blockers=params.reflected||params.portalOpen||!planes||planes.length!==6?null:farBlockers(screens,params);
+    const [tilesSafe,tilesCross]=tiles(params.eye,planes,1.7,16,mirrorY,blockers);
     const opSafeCull=[],opSafeOpen=[],opCrossCull=[],opCrossOpen=[],cutSafe=[],cutCross=[];
     for(const c of cells){
       const ranges=cellRanges(c,planes);
       if(!ranges)continue;
+      if(blockers&&farHidden(blockers,c.lo[0],c.lo[1],c.lo[2],c.hi[0],c.hi[1],c.hi[2]))continue;
       const cross=mirrorY!==null&&c.lo[1]<mirrorY;
       if(c.stream.cutout)(cross?cutCross:cutSafe).push(c.stream,ranges);
       else if(cross)(c.stream.cullable?opCrossCull:opCrossOpen).push(c.stream,ranges);
       else (c.stream.cullable?opSafeCull:opSafeOpen).push(c.stream,ranges);
     }
     const kOpSafeCull=[],kOpSafeOpen=[],kOpCrossCull=[],kOpCrossOpen=[],kCutSafe=[],kCutCross=[];
-    for(const d of kitDraws(params.eye,planes,false,mirrorY)){
+    for(const d of kitDraws(params.eye,planes,false,mirrorY,blockers)){
       const s=d[0].lods[d[1]].stream,cross=d[5];
       if(s.cutout)(cross?kCutCross:kCutSafe).push(d);
       else if(cross)(s.cullable?kOpCrossCull:kOpCrossOpen).push(d);
