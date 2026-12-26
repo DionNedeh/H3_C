@@ -165,13 +165,17 @@ class Stream {
   // once. Every triangle keeps its corners, their order and its place in the stream.
   upload(gl){
     this.vao=gl.createVertexArray();gl.bindVertexArray(this.vao);
-    const n=this.count,src=this.merged(),words=new Uint32Array(src.buffer,src.byteOffset,n*12);
+    // A single page already holds the whole stream and can be compacted directly.
+    const n=this.count,src=this.parts.length?this.merged():this.page;
+    const words=new Uint32Array(src.buffer,src.byteOffset,n*12);
     // Compact in place. The next distinct record u never overtakes v,
     // and the original CPU stream is released immediately after upload.
     // Leave 0xffff unused (fixed-index primitive restart in WebGL 2).
     const short=n<=65535,index=short?new Uint16Array(n):new Uint32Array(n);
-    let size=16;while(size<n*2)size*=2;
-    const table=new Int32Array(size).fill(-1),mask=size-1;
+    // Even a stream with no shared corners fills at most two thirds of
+    // the table. One-based entries use the initial zero as the empty slot.
+    let size=16;while(size<n*1.5)size*=2;
+    const table=new Uint32Array(size),mask=size-1;
     let u=0;
     for(let v=0;v<n;v++){
       const o=v*12;
@@ -180,9 +184,9 @@ class Stream {
       h=Math.imul(h^(h>>>15)^words[o+1],0x85ebca6b);h=Math.imul(h^(h>>>13)^words[o+2],0xc2b2ae35);
       h=Math.imul(h^(h>>>16)^words[o+6],0x9e3779b1);h=Math.imul(h^(h>>>15)^words[o+7],0x85ebca6b);h^=h>>>16;
       for(let s=h&mask;;s=(s+1)&mask){
-        const t=table[s];
+        const t=table[s]-1;
         if(t<0){
-          table[s]=u;
+          table[s]=u+1;
           if(u!==v)for(let k=0,d=u*12;k<12;k++)words[d+k]=words[o+k];
           index[v]=u++;break;
         }
@@ -201,6 +205,8 @@ class Stream {
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer());
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,elements,gl.STATIC_DRAW);
     this.parts=null;this.page=null;
+    // The flat boxes and spans hold everything culling needs after upload.
+    this.cells=this.groups=null;
     for(const [i,size,start] of [[0,3,0],[1,3,3],[2,2,6],[3,4,8]]){
       gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,size,gl.FLOAT,false,48,start*4);
     }
@@ -223,29 +229,25 @@ class Stream {
   // cut a stream into parts, both before upload; either leaves this.cells, runs of the buffer
   // each with a box [lo, hi], in buffer order.
   //
-  // partition sorts the triangles into square cells of the ground, size metres across, by
-  // where their middles fall. Each cell keeps its triangles in the order they were built and
-  // the cells follow a Z-order curve, so neighbours sit together in the buffer. Only for a
-  // stream whose triangles never overlap, such as the ground's single sheet: elsewhere the
-  // order decides which of two surfaces at the same depth shows, and sorting would change it.
+  // layBySquares already sorted the ground by triangle centre. Bound each
+  // contiguous run in place, without sorting or copying the terrain again.
   partition(size){
-    const src=this.merged(),groups=new Map();
+    const src=this.merged(),cells=[];
+    let run=null,x,z;
     for(let b=0;b<src.length;b+=36){
-      const i=floor((src[b]+src[b+12]+src[b+24])/(3*size))+512,j=floor((src[b+2]+src[b+14]+src[b+26])/(3*size))+512;
-      const k=zOrder(i,j);
-      let g=groups.get(k);
-      if(!g)groups.set(k,g={k,tris:[],lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
-      g.tris.push(b);
-      for(let v=b;v<b+36;v+=12)for(let a=0;a<3;a++){const q=src[v+a];if(q<g.lo[a])g.lo[a]=q;if(q>g.hi[a])g.hi[a]=q}
+      const i=floor((src[b]+src[b+12]+src[b+24])/(3*size)),j=floor((src[b+2]+src[b+14]+src[b+26])/(3*size));
+      if(i!==x||j!==z){
+        x=i;z=j;
+        cells.push(run={first:b/12,count:0,lo:[Infinity,Infinity,Infinity],hi:[-Infinity,-Infinity,-Infinity]});
+      }
+      run.count+=3;
+      for(let v=b;v<b+36;v+=12)for(let a=0;a<3;a++){
+        const q=src[v+a];
+        if(q<run.lo[a])run.lo[a]=q;
+        if(q>run.hi[a])run.hi[a]=q;
+      }
     }
-    const out=new Float32Array(src.length);
-    let at=0;
-    this.cells=[...groups.values()].sort((a,b)=>a.k-b.k).map(g=>{
-      const first=at/12;
-      for(const b of g.tris){out.set(src.subarray(b,b+36),at);at+=36}
-      return {first,count:at/12-first,lo:g.lo,hi:g.hi};
-    });
-    this.parts=[out];
+    this.cells=cells;
     this.group();
   }
   // chunk leaves the triangles in the order they were built and cuts that order into runs,
@@ -258,8 +260,13 @@ class Stream {
     let run=null;
     const lo=[0,0,0],hi=[0,0,0],r=[0,0,0];
     for(let b=0;b<src.length;b+=36){
-      lo.fill(Infinity);hi.fill(-Infinity);
-      for(let v=b;v<b+36;v+=12){
+      // Seed the bounds with the first corner instead of clearing both
+      // arrays and comparing that corner with six infinities per triangle.
+      if(reach)reach(src,b,r);
+      for(let a=0;a<3;a++){
+        lo[a]=src[b+a]-r[a];hi[a]=src[b+a]+r[a];
+      }
+      for(let v=b+12;v<b+36;v+=12){
         if(reach)reach(src,v,r);
         for(let a=0;a<3;a++){
           const q=src[v+a],d=r[a];
@@ -300,7 +307,7 @@ class Stream {
   // Each list holds pairs [first, count, ...] in index units.
   visiblePass(planes,axis=-1,minVal=-Infinity,eye=null,gap=4096){
     const colour=[],pure=[],clip=[];
-    if(!planes||!this.groups){
+    if(!planes||!this.groupSpan){
       const all=[0,this.count];
       return axis<0?[all,all,clip]:[all,pure,all];
     }
@@ -437,12 +444,14 @@ function block(p,u,v,w,col,m=WOOD){
   const a=mul(u,.5),b=mul(v,.5),c=mul(w,.5);
   const A=sub(sub(sub(p,a),b),c),B=add(A,u),C=add(B,v),D=add(A,v);
   const E=add(A,w),F=add(B,w),G=add(C,w),H=add(D,w);
-  const x=hypot(...u),y=hypot(...v),z=hypot(...w),s=rnd(0,8),t=rnd(0,8);
+  const x=hypot(u[0],u[1],u[2]),y=hypot(v[0],v[1],v[2]),z=hypot(w[0],w[1],w[2]);
+  const s=rnd(0,8),t=rnd(0,8);
   // A leaning board or a raked roof is often a sheared parallelepiped.
   // Its edge direction is not the normal of the opposite pair of faces.
-  const handed=dot(cross(u,v),w)<0?-1:1;
-  const faceNormal=(a,b)=>norm(handed>0?cross(a,b):cross(b,a));
-  const nu=faceNormal(v,w),nv=faceNormal(w,u),nw=faceNormal(u,v);
+  const front=cross(u,v),flipped=dot(front,w)<0;
+  const nu=norm(flipped?cross(w,v):cross(v,w));
+  const nv=norm(flipped?cross(u,w):cross(w,u));
+  const nw=norm(flipped?cross(v,u):front);
   closedDepth++;
   face(E,F,G,H,nw,col,m,x,y,s,t);
   face(A,B,C,D,mul(nw,-1),col,m,x,y,s+1,t);
@@ -451,8 +460,9 @@ function block(p,u,v,w,col,m=WOOD){
   // Both sawn ends share the same pith, usually off-centre on a plank.
   const end=m===WOOD?END_GRAIN:m;
   const U=m===WOOD?(s-4)*.035-y*.5:s,T=m===WOOD?(t-4)*.035-z*.5:t;
-  face(A,D,H,E,mul(nu,-1),mul(col,.83),end,y,z,U,m===WOOD?T:T+.7);
-  face(B,C,G,F,nu,mul(col,.83),end,y,z,U,m===WOOD?T:T+.2);
+  const endColor=mul(col,.83);
+  face(A,D,H,E,mul(nu,-1),endColor,end,y,z,U,m===WOOD?T:T+.7);
+  face(B,C,G,F,nu,endColor,end,y,z,U,m===WOOD?T:T+.2);
   closedDepth--;
 }
 function box(x,y,z,a,b,c,col,m=WOOD){block([x,y,z],[a,0,0],[0,b,0],[0,0,c],col,m)}
@@ -465,24 +475,24 @@ function beam(a,b,w,h,col,m=WOOD,up=Y,roll=0){
   block(lerp(a,b,.5),u,mul(v,w),mul(r,h),col,m);
 }
 function tube(a,b,ra,rb,col,mat=BARK,K=7,caps=false,angle=0){
-  const u=sub(b,a),l=hypot(...u),d=norm(u);
+  const u=sub(b,a),l=hypot(u[0],u[1],u[2]),d=mul(u,1/(l||1));
   const x=norm(cross(d,abs(d[1])<.92?Y:Z)),y=cross(x,d);
   const delta=(ra-rb)/max(.0001,l),s=rnd(0,9),t=rnd(0,9);
   const isClosed=caps;
   if(isClosed)closedDepth++;
   const end=mat===WOOD||mat===BARK?END_GRAIN:mat;
+  const back=caps&&ra?mul(d,-1):null,circumference=(ra||rb)*TAU;
+  const u0=end===END_GRAIN?0:s,v0=end===END_GRAIN?0:t;
   let p,q,n,px,py;
   for(let i=0;i<=K;i++){
     let f=i*TAU/K+angle,rx=cos(f),ry=sin(f),r=add(mul(x,rx),mul(y,ry));
     let a1=at(a,r,ra),b1=at(b,r,rb),n1=norm(at(r,d,delta));
     if(i){
-      const circumference=(ra||rb)*TAU;
       let v=t+circumference*i/K,w=t+circumference*(i-1)/K;
       if(rb){V(p,n,s,w,col,mat);V(q,n,s+l,w,col,mat);V(b1,n1,s+l,v,col,mat)}
       if(ra){V(p,n,s,w,col,mat);V(b1,n1,s+l,v,col,mat);V(a1,n1,s,v,col,mat)}
       if(caps){
         // Continuous planar UVs across the cap, in metres like the sides.
-        const back=mul(d,-1),u0=end===END_GRAIN?0:s,v0=end===END_GRAIN?0:t;
         if(ra){
           V(a,back,u0,v0,col,end);V(p,back,u0+ra*px,v0+ra*py,col,end);V(a1,back,u0+ra*rx,v0+ra*ry,col,end);
         }
@@ -499,10 +509,10 @@ function lump(p,r,col,mat=ROCK,k=9,bands=6,jag=.08){
   let start=rnd(0,6),last;
   closedDepth++;
   for(let j=0;j<=bands;j++){
-    let a=PI*(j/bands-.5),row=[];
+    const a=PI*(j/bands-.5),ring=cos(a),height=sin(a),row=[];
     for(let i=0;i<k;i++){
       let t=start+i/k*TAU+(j%2)*.22;
-      let n=dir(t);n=[n[0]*cos(a),sin(a),n[2]*cos(a)];
+      const n=[cos(t)*ring,height,sin(t)*ring];
       let h=(j===0||j===bands)?1:rnd(1-jag,1+jag);
       let pt=add(p,[r[0]*n[0]*h,r[1]*n[1]*h,r[2]*n[2]*h]);
       let nn=norm([n[0]/r[0],n[1]/r[1],n[2]/r[2]]);
@@ -558,17 +568,20 @@ function board(a,b,v,w,col,holes=[],m=WOOD){
 // A solid of revolution about the vertical line through o. profile is [[radius, height], ...]
 // from the bottom up; the surface runs once round in k steps, smooth around the circumference.
 function lathe(o,profile,k,col,m=IRON){
-  const ring=(r,y,a)=>[o[0]+r*cos(a),o[1]+y,o[2]+r*sin(a)];
+  const ring=(r,y,x,z)=>[o[0]+r*x,o[1]+y,o[2]+r*z];
   closedDepth++;
   for(let j=1;j<profile.length;j++){
-    const [r0,y0]=profile[j-1],[r1,y1]=profile[j],slope=[y1-y0,r0-r1];
-    const n=a=>norm([slope[0]*cos(a),slope[1],slope[0]*sin(a)]);
+    const [r0,y0]=profile[j-1],[r1,y1]=profile[j];
+    const normal=(x,z)=>norm([(y1-y0)*x,r0-r1,(y1-y0)*z]);
+    // Adjacent quads share a meridian, including its normal.
+    let p0=ring(r0,y0,1,0),p3=ring(r1,y1,1,0),n0=normal(1,0);
     for(let i=0;i<k;i++){
-      const a0=i/k*TAU,a1=(i+1)/k*TAU,u0=i/k,u1=(i+1)/k;
-      const p0=ring(r0,y0,a0),p1=ring(r0,y0,a1),p2=ring(r1,y1,a1),p3=ring(r1,y1,a0);
-      const n0=n(a0),n1=n(a1);
+      const u0=i/k,u1=(i+1)/k,a=u1*TAU,x=cos(a),z=sin(a);
+      const p1=ring(r0,y0,x,z),p2=ring(r1,y1,x,z);
+      const n1=normal(x,z);
       if(r0){V(p0,n0,u0,j,col,m);V(p2,n1,u1,j+1,col,m);V(p1,n1,u1,j,col,m)}
       if(r1){V(p0,n0,u0,j,col,m);V(p3,n0,u0,j+1,col,m);V(p2,n1,u1,j+1,col,m)}
+      p0=p1;p3=p2;n0=n1;
     }
   }
   closedDepth--;

@@ -847,6 +847,7 @@ function fernTuft(base,size,col,folded){
     frond(base,turn+(j+rnd(-.3,.3))*TAU/count,size*rnd(1.05,1.75),rise,.62*rise,c,pairs,folded);
   }
 }
+const grassTints=[tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)];
 function brush(surface){
   seed=5977;
   // Soil litter and dry beech leaves.
@@ -875,11 +876,11 @@ function brush(surface){
   }
   // Clumps of bent blades with dark roots.
   batch=plants;
-  const grassTints=[tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)];
   for(let i=0;i<8100;i++){
     let z=rnd(-5,13.55),x=trail(z)+rnd(-10,10);
-    if(z<2.289&&abs(x)<3.72||road(x,z)<rnd(1.04,2.171))continue;
-    let h=ground(x,z);if(h<.045)continue;
+    if(z<2.289&&abs(x)<3.72)continue;
+    const d=road(x,z);
+    if(d<rnd(1.04,2.171)||ground(x,z,d)<.045)continue;
     let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*growth(x,z);
     if(z<-4.36)size*=frameClearance(x,z);
     let base=[x,surface(x,z)-.028,z],col=mul(pick(grassTints),rnd(.418,1.197));
@@ -971,7 +972,7 @@ function rearBrush(surface){
   for(let i=0;i<1600;i++){
     let z=rnd(13.3,30),x=trail(z)+rnd(-7,7),r=rnd(.012,.098),d=road(x,z);
     if(rnd()>.18+d*.263||d<1.234&&r>.058)continue;
-    let h=ground(x,z);if(h<0)continue;
+    let h=ground(x,z,d);if(h<0)continue;
     const n=dir(rnd(0,TAU));
     if(r<.04)skip(i%4===0?13:2);
     else if(i%4===0)lump([x,surface(x,z)-r*.15,z],[r,r*rnd(.458,.896),r*.751],mul(tint(0x655441),rnd(.45,1.2)),ROCK,5,3,.194);
@@ -986,10 +987,11 @@ function rearBrush(surface){
   batch=plants;
   for(let i=0;i<4200;i++){
     let z=rnd(13.55,30),x=trail(z)+rnd(-10,10);
-    if(road(x,z)<rnd(1.04,2.171))continue;
-    let h=ground(x,z);if(h<.045)continue;
+    const d=road(x,z);
+    if(d<rnd(1.04,2.171))continue;
+    let h=ground(x,z,d);if(h<.045)continue;
     let size=rnd(.073,.444)*(.975+.51*noise(x*1.49,z*1.53))*growth(x,z);
-    let base=[x,h-.028,z],col=mul(pick([tint(0x6b6e3d),tint(0x485335),tint(0x948053),tint(0x777047)]),rnd(.418,1.197));
+    let base=[x,h-.028,z],col=mul(pick(grassTints),rnd(.418,1.197));
     for(let j=0;j<7;j++){
       let a=rnd(0,TAU),p=at(base,dir(a),rnd(0,.165));
       p[1]=surface(p[0],p[2])-.018;
@@ -1922,7 +1924,7 @@ function facesAway(){
 // The undergrowth is scattered in no order, so any view of it would draw nearly all of it. Lay the triangles from the given vertex on down again square by square, and leave
 // out what lies wholly in the ground: the undersides of the stones, the feet of posts and roots.
 function layBySquares(stream,size,head,from=0){
-  const all=stream.merged(),rest=all.slice(from*12),faces=facesAway(),order=new Float64Array(rest.length/36);
+  const all=stream.merged(),rest=all.subarray(from*12),faces=facesAway(),order=new Float64Array(rest.length/36);
   const square=q=>floor(q/(3*size))+512;
   let kept=0;
   for(let b=0;b<rest.length;b+=36){
@@ -1935,12 +1937,16 @@ function layBySquares(stream,size,head,from=0){
     // The square and then the place in the old order, in one number to sort by.
     order[kept++]=(high+zOrder(square(rest[b]+rest[b+12]+rest[b+24]),square(rest[b+2]+rest[b+14]+rest[b+26])))*2**24+b/36;
   }
+  // Read the original stream directly and allocate only the triangles that survive.
+  // A separate copy of the unsorted outdoor geometry would include the buried faces too.
+  const sorted=new Float32Array(from*12+kept*36);
+  if(from)sorted.set(all.subarray(0,from*12));
   let o=from*12;
   for(const k of order.subarray(0,kept).sort()){
     const b=k%2**24*36;
-    for(let j=0;j<36;j++)all[o++]=rest[b+j];
+    for(let j=0;j<36;j++)sorted[o++]=rest[b+j];
   }
-  stream.parts=[all.subarray(0,o)];stream.count=o/12;
+  stream.parts=[sorted];stream.count=o/12;
 }
 function layOutdoors(){
   layBySquares(terrain,4,99);layBySquares(solid,3,4.5,indoorsEnd);layBySquares(plants,4,2.2);layBySquares(woods,8,3);

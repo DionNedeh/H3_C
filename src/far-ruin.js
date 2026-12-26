@@ -62,15 +62,17 @@ function farTrackDistance(x,z){
 // How open the ground is: 1 inside a clearing or band, falling to 0 a few metres out.
 function farOpen(x,z){
   let open=0;
-  for(const [bz,half] of farBands){
-    const d=abs(z-bz);
+  for(const band of farBands){
+    const half=band[1],d=abs(z-band[0]);
     if(d<=half)return 1;
     if(d<half+4)open=max(open,1-smooth(half,half+4,d));
   }
   // Asked for every tuft and tree, and most stand well outside every ring: the square of the
   // distance settles those, and the ones well inside. It is smooth(.85, 1.15) in between.
-  for(const [cx,cz,rx,rz] of farClearings){
-    const u=(x-cx)/rx,v=(z-cz)/rz,d=u*u+v*v;
+  for(const ring of farClearings){
+    const u=(x-ring[0])/ring[2];
+    if(u*u>=1.3225)continue;
+    const v=(z-ring[1])/ring[3],d=u*u+v*v;
     if(d<=.7225)return 1;
     if(d<1.3225)open=max(open,1-smooth(.85,1.15,hypot(u,v)));
   }
@@ -2178,8 +2180,8 @@ function countrySpacing(){
 }
 
 // The lean that lays a copy of a kit, turned by turn, along the slope at (x, z).
-function farLie(x,z,turn){
-  const n=farNormal(x,z),c=cos(turn),s=sin(turn);
+function farLie(x,z,turn,n=farNormal(x,z)){
+  const c=cos(turn),s=sin(turn);
   return [-Math.asin(clamp(c*n[0]+s*n[2],-1,1)),atan2(c*n[2]-s*n[0],n[1])];
 }
 
@@ -3374,7 +3376,7 @@ function country(){
     // On a bank a stone leans with it and is half buried, and an outcrop turns its broken
     // front downhill, with its beds running into the slope behind.
     const face=k===3&&slope<.98?atan2(-down[0],down[2])+(turn/TAU-.5)*.7:turn,follow=k===3?.5:.72;
-    farPlace(rocks[k],x,z,{y:farGround(x,z)-.12*s-radius*(1-slope)*[.55,.55,.55,.9,.55][k],turn:face,scale:s,lean:farLie(x,z,face).map(v=>v*follow)});
+    farPlace(rocks[k],x,z,{y:farGround(x,z)-.12*s-radius*(1-slope)*[.55,.55,.55,.9,.55][k],turn:face,scale:s,lean:farLie(x,z,face,down).map(v=>v*follow)});
     if(k!==2&&farWalkable(x,z)){
       farPillar(x,z,[1.2,.75,0,2,1][k]*s);
       if(k===3)for(const [[a,,b],[r]] of outcrop)farPillar(x+(a*cos(face)-b*sin(face))*s,z+(a*sin(face)+b*cos(face))*s,r*.9*s);
@@ -3469,8 +3471,10 @@ function country(){
     const x=rnd(-185,185),z=rnd(-345,58),k=floor(rnd(0,3)),turn=rnd(0,TAU),size=rnd(.6,1.3),keep=rnd();
     const track=farTrackDistance(x,z),meadow=1-smooth(25,70,hypot(x-1,(z+34)*.8));
     const ash=1-smooth(9,18,hypot(x,(z+5)*.9));
-    const want=.44+.5*meadow+.4*(1-smooth(1.2,4,track))*smooth(.8,1.2,track)-.85*ash-.5*farOpen(x,z)*(1-meadow);
-    if(keep>want||track<.8||!clear(x,z,.06))continue;
+    // Clearing a site only reduces the chance of grass. Skip the clearing
+    // tests for tufts that already miss their upper bound.
+    const want=.44+.5*meadow+.4*(1-smooth(1.2,4,track))*smooth(.8,1.2,track)-.85*ash;
+    if(keep>want||track<.8||keep>want-.5*farOpen(x,z)*(1-meadow)||!clear(x,z,.06))continue;
     // Leave the ruin's steps and fire debris clear of meadow grass.
     if(z>-9.1&&z<2.5&&x>-6.55&&x<5.55)continue;
     // Tall growth stands in drifts and the bare places between hold only the short stuff.

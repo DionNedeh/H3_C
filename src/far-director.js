@@ -30,13 +30,13 @@ function farSightOf(c){
 function farThroughDoorway(a,b){
   const za=a[2]-PORTAL.z,zb=b[2]-PORTAL.z;
   if(za*zb>=0)return false;
-  const h=lerp(a,b,za/(za-zb)),m=.06;
-  return h[0]>PORTAL.x0-m&&h[0]<PORTAL.x1+m&&h[1]>PORTAL.y0-m&&h[1]<PORTAL.y1+m;
+  const t=za/(za-zb),x=mix(a[0],b[0],t),y=mix(a[1],b[1],t),m=.06;
+  return x>PORTAL.x0-m&&x<PORTAL.x1+m&&y>PORTAL.y0-m&&y<PORTAL.y1+m;
 }
 // Its image in the far side's water, flipped about the surface, wherever that may show.
 function farSeenInWater(p,s){
   const L=far.waterLevel,e=s.eye;
-  return L!==null&&e[1]>L&&p[1]>=L&&inView([p[0],2*L-p[1],p[2]],s);
+  return L!==null&&e[1]>L&&p[1]>=L&&inView(p,s,2*L-p[1]);
 }
 function farSeen(p,s){
   if(far.region===1)return inView(p,s)||farSeenInWater(p,s);
@@ -62,8 +62,11 @@ function farTrailStep(e){
 function farTrailAt(s){
   const T=farTrail.crumbs;
   const point=u=>{
-    let i=1;
-    while(i<T.length-1&&T[i].s<u)i++;
+    let i=1,last=T.length-1;
+    while(i<last){
+      const mid=(i+last)>>1;
+      if(T[mid].s<u)i=mid+1;else last=mid;
+    }
     const a=T[i-1],b=T[i],f=clamp((u-a.s)/((b.s-a.s)||1));
     return [mix(a.x,b.x,f),mix(a.z,b.z,f)];
   };
@@ -105,10 +108,18 @@ function farLightPoints(l){
 }
 // The twelve lights the renderer lights with: the nearest by distance less reach (far.js),
 // as they are, without skip, or with extra lit too.
+const farLitPick=farNearest(12);
 function farLitSet(eye,skip=null,extra=null){
-  return far.lights.filter(l=>l!==skip&&(l.gain>0||l===extra))
-    .map(l=>[hypot(l.p[0]-eye[0],l.p[1]-eye[1],l.p[2]-eye[2])-l.radius,l])
-    .sort((a,b)=>a[0]-b[0]).slice(0,12).map(x=>x[1]);
+  farLitPick.count=0;
+  for(let i=0;i<far.lights.length;i++){
+    const l=far.lights[i];
+    if(l===skip||!(l.gain>0||l===extra))continue;
+    const p=l.p;
+    farLitPick.offer(hypot(p[0]-eye[0],p[1]-eye[1],p[2]-eye[2])-l.radius,i);
+  }
+  const lit=[];
+  for(let i=0;i<farLitPick.count;i++)lit.push(far.lights[farLitPick.at[i]]);
+  return lit;
 }
 // Switching light l on or off can also change which others are among the twelve: one comes
 // in, or one drops out. That must not show either.
@@ -130,8 +141,11 @@ function farLampsUpdate(c,s){
   if(!L.lamps)L.lamps=far.lights.filter(l=>farIsPathLamp(l)&&l.gain>0&&hypot(l.p[0]+.85,l.p[2]+6.9)>1)
     .map(light=>({light,gain:light.gain,dark:false,out:0}));
   L.wait-=c.dt;
-  for(const m of L.lamps)if(m.dark)m.out+=c.dt;
+  let dark=0;
+  for(const m of L.lamps)if(m.dark){m.out+=c.dt;dark++}
   if(c.region!==1||!c.heading||L.wait>0)return false;
+  const canDim=c.visit>=30&&c.walked>=35&&dark<8;
+  if(!dark&&!canDim){L.wait=.25;return false}
   const e=c.eye,h=c.heading;
   const all=L.lamps.map(m=>{
     const p=m.light.p,dx=p[0]-e[0],dz=p[2]-e[2],d=hypot(dx,dz);
@@ -147,7 +161,7 @@ function farLampsUpdate(c,s){
   // Out: the nearest lit lamp the viewer is walking away from, once they have been here
   // a while and walked some way.
   L.wait=.25;
-  if(c.visit<30||c.walked<35||L.lamps.filter(m=>m.dark).length>=8)return false;
+  if(!canDim)return false;
   let tries=0;
   for(const {m,d,along} of all){
     if(m.dark||d<16||d>90||along>-.3)continue;
@@ -235,9 +249,8 @@ function farPrintsUpdate(c,s){
   P.rest-=c.dt;
   if(P.list){
     // Gone again once the viewer is well away and none is in view.
-    let near=Infinity;
-    for(const p of P.list)near=min(near,hypot(p.x-c.eye[0],p.z-c.eye[2]));
-    if(near<60||P.list.some(p=>farAnySeen(p.points,s)))return false;
+    for(const p of P.list)if(hypot(p.x-c.eye[0],p.z-c.eye[2])<60)return false;
+    if(P.list.some(p=>farAnySeen(p.points,s)))return false;
     Object.assign(P,{list:null,box:farNoPrints,rest:90});
     return true;
   }
@@ -283,7 +296,11 @@ function farRoomSeen(s){
 }
 const farEmpty={on:false,done:false,seen:0,time:0,unseen:0};
 function farEmptyUpdate(c,s){
-  const R=farEmpty,seen=farRoomSeen(s);
+  const R=farEmpty;
+  // The three seconds out of view can only matter after 50 seconds on
+  // this visit. A room already dark must still be watched on the way back.
+  if(!R.on&&(R.done||c.region!==1))return false;
+  const seen=farRoomSeen(s);
   if(R.on){
     R.time+=c.dt;
     if(seen)R.seen+=c.dt;
@@ -292,7 +309,7 @@ function farEmptyUpdate(c,s){
     return true;
   }
   R.unseen=seen?0:R.unseen+c.dt;
-  if(R.done||c.region!==1||c.visit<50||R.unseen<3)return false;
+  if(c.visit<50||R.unseen<3)return false;
   if(hypot(c.eye[0]-(PORTAL.x0+PORTAL.x1)/2,c.eye[2]-PORTAL.z)<16)return false;
   Object.assign(R,{on:true,seen:0,time:0});
   return true;
@@ -381,15 +398,17 @@ far.onFrame.push(c=>{
     if(D.region!==1){
       // A new visit: the way starts again, and the room may show empty once more.
       farTrail.crumbs.length=0;farTrail.arc=0;D.visit=0;
-      farEmpty.done=false;farPrintState.count=0;
+      farEmpty.done=false;farEmpty.unseen=0;farPrintState.count=0;
       resetProcession();
     }
     D.visit+=c.dt;
     farTrailStep(c.eye);
   }
   D.region=c.region;
-  const s=farSightOf(c);
-  const ctx={eye:c.eye,dt:c.dt,region:c.region,visit:D.visit,walked:farTrail.arc,heading:farHeading()};
+  // From the front, only anomalies still active from the last visit need
+  // a frustum. Their clocks keep running on either side of the doorway.
+  const s=c.region===1||farEmpty.on||farFigure.state===1||farPrintState.list?farSightOf(c):null;
+  const ctx={eye:c.eye,dt:c.dt,region:c.region,visit:D.visit,walked:farTrail.arc,heading:c.region===1?farHeading():null};
   for(const update of [farLampsUpdate,farFigureUpdate,farPrintsUpdate,farEmptyUpdate,farSignalUpdate,processionUpdate])
     if(update(ctx,s))changed=true;
   return changed;
@@ -398,15 +417,24 @@ far.onFrame.push(c=>{
 // ---- What the renderer adds to every scene pass (render.js), and the table lamp put out
 // while the room shows empty.
 const farDarkData=new Float32Array(32),farPrintData=new Float32Array(112);
+let lastPrintList=null;
+const farNoSignal=[0,0,0,0];
 function farDirectorUniforms(lampDim){
   farDarkData.fill(0);
   let i=0;
-  if(farLampsOut.lamps)for(const m of farLampsOut.lamps)if(m.dark&&i<8)farDarkData.set([...m.light.p,.3],4*i++);
-  farPrintData.fill(0);
-  if(farPrintState.list)farPrintState.list.forEach((p,k)=>farPrintData.set([p.x,p.z,p.a,p.w],4*k));
+  if(farLampsOut.lamps)for(const m of farLampsOut.lamps)if(m.dark&&i<8){
+    farDarkData.set(m.light.p,4*i);farDarkData[4*i+3]=.3;i++;
+  }
+  // Once a trail appears its prints never move. Pack it once, then clear
+  // the uniform only when the trail disappears or is replaced.
+  if(lastPrintList!==farPrintState.list){
+    lastPrintList=farPrintState.list;
+    farPrintData.fill(0);
+    if(lastPrintList)lastPrintList.forEach((p,k)=>farPrintData.set([p.x,p.z,p.a,p.w],4*k));
+  }
   const S=farSignalState,tinted=S.mode===2&&S.aspect===1;
-  const swap=tinted?[S.color[1],S.color[0],S.color[2]]:[0,0,0],peak=max(...swap)||1;
+  const peak=tinted?max(...S.color)||1:1;
   return {farBare:farEmpty.on?1:0,lampDim:farEmpty.on?1:lampDim,
     'farDark[0]':farDarkData,'farPrints[0]':farPrintData,farPrintBox:farPrintState.box,
-    farSignal:tinted?[...S.light.p,.6]:[0,0,0,0],farSignalTint:tinted?[...swap.map(x=>x/peak),1]:[0,0,0,0]};
+    farSignal:tinted?[...S.light.p,.6]:farNoSignal,farSignalTint:tinted?[S.color[1]/peak,S.color[0]/peak,S.color[2]/peak,1]:farNoSignal};
 }

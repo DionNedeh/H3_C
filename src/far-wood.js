@@ -3637,10 +3637,22 @@ function ravineBuild(){
   batch=tiles;
   // A view draws whole runs of the buffer, and each part above strews its pieces from end to
   // end of the ravine. Laid down cube by cube of 3 m instead, a run holds what stands together.
-  const a=all.merged(),at3=(b,k)=>floor((a[b+k]+a[b+12+k]+a[b+24+k])/9)+512,order=[];
-  for(let b=0;b<a.length;b+=36)order.push([zOrder(at3(b,0),at3(b,2))*1024+at3(b,1),b]);
-  for(const [,b] of order.sort((p,q)=>p[0]-q[0]||p[1]-q[1]))for(let i=b;i<b+36;i+=12)
-    V([a[i],a[i+1],a[i+2]],[a[i+3],a[i+4],a[i+5]],a[i+6],a[i+7],[a[i+8],a[i+9],a[i+10]],a[i+11]);
+  const a=all.merged(),at3=(b,k)=>floor((a[b+k]+a[b+12+k]+a[b+24+k])/9)+512;
+  // Pack the 30-bit cube key and the original triangle number together.
+  // The latter breaks ties in build order, as it does for the forest floor.
+  const order=new Float64Array(a.length/36);
+  for(let b=0;b<a.length;b+=36){
+    const cube=zOrder(at3(b,0),at3(b,2))*1024+at3(b,1);
+    order[b/36]=cube*2**23+b/36;
+  }
+  const pos=[0,0,0],normal=[0,0,0],color=[0,0,0];
+  for(const key of order.sort()){
+    const b=key%2**23*36;
+    for(let i=b;i<b+36;i+=12){
+      for(let k=0;k<3;k++){pos[k]=a[i+k];normal[k]=a[i+3+k];color[k]=a[i+8+k]}
+      V(pos,normal,a[i+6],a[i+7],color,a[i+11]);
+    }
+  }
 }
 
 farArea('wood',{shape:woodShape,build:woodBuild});

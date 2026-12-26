@@ -74,18 +74,26 @@ function programMaker(gl){
   const parallel=gl.getExtension('KHR_parallel_shader_compile');
   const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY;
   const made=new Map(),linking=[];
+  const vertexShaders=new Map(),fragmentShaders=new Map(),textureUnits=new Map();
   // The current program and texture bindings belong to the context. In particular,
   // two samplers on the same unit may bind different targets without replacing each other.
   let currentProgram=null,activeUnit=0;
   const bound2D=[],boundArray=[];
+  function selectUnit(unit){
+    if(activeUnit!==unit){gl.activeTexture(gl.TEXTURE0+unit);activeUnit=unit}
+  }
   function bindTexture(target,texture,unit=activeUnit){
     const bound=target===arr?boundArray:bound2D;
     if(bound[unit]===texture)return;
-    if(activeUnit!==unit){gl.activeTexture(gl.TEXTURE0+unit);activeUnit=unit}
+    selectUnit(unit);
     gl.bindTexture(target,texture);bound[unit]=texture;
   }
   function shader(type,text){
+    // Depth, colour and post passes often share a complete shader stage.
+    const cache=type===gl.VERTEX_SHADER?vertexShaders:fragmentShaders;
+    if(cache.has(text))return cache.get(text);
     const s=gl.createShader(type);gl.shaderSource(s,text);gl.compileShader(s);
+    cache.set(text,s);
     return s;
   }
   function program(v,f){
@@ -107,19 +115,23 @@ function programMaker(gl){
         for(const s of parts)if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
         throw Error(gl.getProgramInfoLog(prog));
       }
-      for(const s of parts)gl.deleteShader(s);
+      for(const s of parts)gl.detachShader(prog,s);
       const count=gl.getProgramParameter(prog,gl.ACTIVE_UNIFORMS);
       for(let i=0;i<count;i++){
         const u=gl.getActiveUniform(prog,i);
         const loc=gl.getUniformLocation(prog,u.name),type=u.type;
         const entry={name:u.name,loc,type,unit:-1,last:undefined};
         if(type===gl.SAMPLER_2D||type===gl.SAMPLER_2D_ARRAY||type===gl.SAMPLER_2D_SHADOW){
-          // The sampler's unit never changes, even when its texture does.
-          entry.unit=samplers.length;
+          // The same named input keeps its binding across programs. WebGL 2
+          // guarantees 32 combined units, enough for all the scene's inputs.
+          if(!textureUnits.has(u.name))textureUnits.set(u.name,textureUnits.size);
+          entry.unit=textureUnits.get(u.name);
           samplers.push(entry);
         }
         names[u.name]=entry;entries.push(entry);
       }
+      // A future program adding more names can still number its own samplers locally.
+      if(textureUnits.size>32)samplers.forEach((s,i)=>{s.unit=i});
       return settled=true;
     }
     // Each sampler is given its unit the first time the program is in use.
@@ -173,10 +185,22 @@ function programMaker(gl){
       if((wait||!parallel||p.used()||gl.getProgramParameter(p.prog,parallel.COMPLETION_STATUS_KHR))&&p.settle())linking.splice(i,1);
       else i++;
     }
+    if(!linking.length){
+      for(const cache of [vertexShaders,fragmentShaders]){
+        for(const s of cache.values())gl.deleteShader(s);
+        cache.clear();
+      }
+    }
     return linking.length;
   };
   program.parallel=!!parallel;
-  program.bindTexture=bindTexture;
+  // Operations such as generateMipmap need the unit active even when the
+  // input is already bound. Use its own slot once the sampler has linked.
+  program.bindTexture=(target,texture,name)=>{
+    const unit=textureUnits.get(name);
+    if(unit<32)selectUnit(unit);
+    bindTexture(target,texture);
+  };
   // The two atlas builders bind raw textures during startup, without selecting a unit.
   program.forgetTextures=()=>{bound2D.length=boundArray.length=0};
   return program;
@@ -203,7 +227,7 @@ function renderer(canvas,exact=false){
   const useSurface=program(quadVS,surfaceFS),useNormalBake=program(quadVS,normalBakeFS),useFbmBake=program(quadVS,fbmBakeFS);
   const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
   const useGlass=program(meshVS,glassFS),usePresence=program(meshVS,presenceFS);
-  const drawQuad=()=>{gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3)};
+  const drawQuad=()=>gl.drawArrays(gl.TRIANGLES,0,3);
   // The particle shaders give vertices 3 and 4 the same corners as 0 and 2.
   // Indexing those corners lets the GPU reuse their expensive vertex results.
   const particleVAO=gl.createVertexArray(),particleIndices=gl.createBuffer();
@@ -242,7 +266,10 @@ function renderer(canvas,exact=false){
       gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);
     }else{
       color=texture(tex2,mips?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
-      gl.texStorage2D(tex2,mips?1+floor(Math.log2(max(w,h))):1,fmt,w,h);
+      // Bloom's widest tap is LOD 6.12, interpolated between levels 6 and 7.
+      const levels=mips?min(8,1+floor(Math.log2(max(w,h)))):1;
+      gl.texStorage2D(tex2,levels,fmt,w,h);
+      if(mips)gl.texParameteri(tex2,gl.TEXTURE_MAX_LEVEL,levels-1);
       gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,tex2,color,0);
     }
     validate();
@@ -303,15 +330,15 @@ function renderer(canvas,exact=false){
   const center=[0,3,-1.6];
   const lightVP=product(ortho(19,17,.5,92),view(at(center,moon,48),center));
   const porchVP=product(perspective(2.498,1,.107,12),view(lamp,at(lamp,[0,-1,.56],1)));
-  const lunar=target(min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)),true);
+  const shadowSize=min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE));
+  const lunar=target(shadowSize,shadowSize,true);
   const porch=target(1536,1536,true);
   buildWorld();
   const eyes=wallEyes(gl,program),bats=batFlock(gl,program),spiders=houseSpiders(gl,program),fires=hearthFire(gl,program);
   const corpseLights=processionRenderer(gl,program);
   // Where the puddles actually expose the water plane at y = 0 (tight 4 mm margin, 1 m cells).
   const puddles=terrain.below(.004,1,[-12,13,-5,19]).map(([x0,x1,z0,z1])=>[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]]);
-  // Cut the still streams up so each pass draws only what lies in its view. The ground is
-  // one sheet, free to sort; the rest keep the order they were built in.
+  // Cut the still streams into visible runs, using the ground's existing 4 m squares.
   terrain.partition(4);
   // Tighter bounds for the cabin's densely furnished rooms.
   solid.chunk(4,swayReach);
@@ -321,7 +348,7 @@ function renderer(canvas,exact=false){
   const moving=Object.values(actors).filter(a=>a.region===0),ident=turnAbout([0,0,0],0),casting=moving.filter(a=>a.castShadow);
   const opaque=moving.filter(a=>!a.translucent),veils=moving.filter(a=>a.translucent);
   for(const a of moving)a.upload(gl);
-  const farSide=farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome});
+  const farSide=farRenderer(gl,{program,target,texture,useDepth,leaves,drawSome,shadowSize});
   // Moving parts cast their shadows where they stood at load (the door at rest), unless
   // the director has given one a shadowModel: the rocker and the stool, once turned.
   const loadModel=new Map(casting.map(a=>[a,a.model]));
@@ -400,7 +427,7 @@ function renderer(canvas,exact=false){
   let main,mirror,prev,next,halfDepth,aoVol,aoVolBlur,previous,sample=0;
   // scene is what the dread director sets each frame: the figure's place, its breath on the
   // glass, the ring it leaves and how the rain is falling.
-  function draw(cam,clock,w,h,frozen=false,reset=false,scene){
+  function draw(cam,clock,w,h,frozen=false,reset=false,scene,present=true){
     if(!warming){warming=true;setTimeout(warm,0)}
     if(!main||w!==main.w||h!==main.h){
       if(main){main.dispose();mirror.dispose();prev.dispose();next.dispose();halfDepth.dispose();aoVol.dispose();aoVolBlur.dispose()}
@@ -461,7 +488,8 @@ function renderer(canvas,exact=false){
         farMirror={L,rvp,planes,scissor};
       }
     }
-    const mainFarPlanes=showFar?[...vpFrustum,...(side===0?farThroughDoor(eye):[])]:null;
+    const portalPlanes=portalActive?vpFrustum.concat(farThroughDoor(eye)):null;
+    const mainFarPlanes=side===1?vpFrustum:portalPlanes;
     // Use the new shadow matrix on the same frame as the new map. Avoid
     // collecting any lights or rooms for a completely hidden far side.
     if(showFar)farSide.follow(eye,forward,side);
@@ -569,9 +597,9 @@ function renderer(canvas,exact=false){
       drawFront(false);
       if(farPlan)farSide.drawOpaque(params,farPlan,false,bothSides);
       gl.depthFunc(gl.LEQUAL);
-      useSky(params);drawQuad();
+      gl.bindVertexArray(null);useSky(params);drawQuad();
       if(!r){
-        gl.depthMask(true);bats(params);gl.depthMask(false);
+        gl.depthMask(true);bats(params,vpFrustum);gl.depthMask(false);
       }
       if(show.front&&r!==1){
         // From the far side the open door still shows the fire, but no spider is near enough.
@@ -594,6 +622,8 @@ function renderer(canvas,exact=false){
       if(farPlan&&params.side===1)farSide.drawGlass(useGlass,farPlan,show.planes);
       if(!r&&params.side===1)corpseLights(params);
       gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);
+      // The scene reads only the reflection's colour. Its next pass clears depth.
+      if(r)gl.invalidateFramebuffer(fb,[gl.DEPTH_ATTACHMENT]);
     }
     if(farMirror){
       const {L,rvp,planes,scissor}=farMirror;
@@ -603,10 +633,10 @@ function renderer(canvas,exact=false){
     }else if(farWater){
       all.mirrorMode=0;
     }else if(side===0){
-      const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
-        :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
       const seen=screenCover(vp,inside?glassOfMirror:puddles);
       if(seen){
+        const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
+          :{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};
         const mx=(inside?0:.0328)+2/mirror.w,my=(inside?0:.0839)+2/mirror.h;
         const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];
         const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);
@@ -615,10 +645,11 @@ function renderer(canvas,exact=false){
         world(mirror,{...all,...reflection,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:true,far:false,frontPlanes,scissor});
       }else all.mirrorMode=0;
     }else all.mirrorMode=0;
-    const frontPlanes=[...vpFrustum,...(side===1?farThroughDoor(eye):[])];
+    const frontPlanes=side===0?vpFrustum:portalPlanes;
     world(main,all,{front:frontShows,far:showFar,planes:mainFarPlanes,frontPlanes});
-    bind(null);gl.disable(gl.DEPTH_TEST);
-    program.bindTexture(tex2,main.color);gl.generateMipmap(tex2);
+    bind(halfDepth);gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(null);
+    program.bindTexture(tex2,main.color,'frame');gl.generateMipmap(tex2);
     // Project porch lantern once on CPU for finishFS halo check.
     let lampScreen=[0,0,0,0];
     if(side===0){
@@ -631,16 +662,14 @@ function renderer(canvas,exact=false){
     }
     const postParams={...all,depthMap:main.depth,halfDepth:halfDepth.color,aoVol:aoVol.color,aoVolBlur:aoVolBlur.color,
       halfPixel:[1/halfDepth.w,1/halfDepth.h],halfMax:[halfDepth.w-1,halfDepth.h-1],lampScreen};
-    bind(halfDepth);useHalfDepth(postParams);drawQuad();
+    useHalfDepth(postParams);drawQuad();
     bind(aoVol);
-    // Split half-res AO (.a) and volumetric airLight (.rgb) into two ultra-lean passes
-    // so each runs at full GPU warp occupancy, and scissor volumetrics to the doorway on far side.
-    gl.colorMask(false,false,false,true);
+    // AO writes every pixel, including zero RGB outside the doorway where
+    // the following volumetric pass can be scissored away.
     useAoOnly(postParams);drawQuad();
     if(side===0||portalActive){
       gl.colorMask(true,true,true,false);
       if(side===1&&portalActive){
-        gl.clear(gl.COLOR_BUFFER_BIT);
         const dc=screenCover(vp,doorQuad);
         if(dc){
           const padX=4/aoVol.w,padY=4/aoVol.h;
@@ -653,15 +682,19 @@ function renderer(canvas,exact=false){
       }else{
         useVolOnly(postParams);drawQuad();
       }
+      gl.colorMask(true,true,true,true);
     }
-    gl.colorMask(true,true,true,true);
     bind(aoVolBlur);useAoVolBlur(postParams);drawQuad();
     bind(next);
     let settle=sample===0?0:frozen?-sample/(sample+1):min(.795,sample/(sample+1));
     // The last passes read their values from the same set, each taking only its own.
     postParams.frame=main.color;postParams.history=prev.color;postParams.previous=previous||vp;postParams.settle=settle;
     useFinish(postParams);drawQuad();
-    bind(null);useDisplay({resolved:next.color,scar:scene.scar});drawQuad();
+    [prev,next]=[next,prev];previous=vp;sample++;
+    // Stills accumulate into history. Only the last sample's display and
+    // additive particles reach the canvas, and neither feeds the next sample.
+    if(!present)return;
+    bind(null);useDisplay({resolved:prev.color,scar:scene.scar});drawQuad();
     if(side===0){
       gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       gl.bindVertexArray(particleVAO);
@@ -670,7 +703,6 @@ function renderer(canvas,exact=false){
       gl.bindVertexArray(null);
       gl.disable(gl.BLEND);
     }
-    [prev,next]=[next,prev];previous=vp;sample++;
   }
   return draw;
 }
