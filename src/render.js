@@ -240,7 +240,7 @@ function renderer(canvas,exact=false){
   const useHalfDepth=program(quadVS,buildHalfDepthFS(hdrFloat));
   const useAoOnly=program(quadVS,buildAoOnlyFS(hdrFloat)),useVolOnly=program(quadVS,buildVolOnlyFS(hdrFloat));
   const useAoVolBlur=program(quadVS,buildAoVolBlurFS(hdrFloat));
-  const useFinish=program(quadVS,buildFinishFS(hdrFloat)),useDisplay=program(quadVS,displayFS);
+  const useFinish=program(finishVS,buildFinishFS(hdrFloat)),useDisplay=program(quadVS,displayFS);
   const useSurface=program(quadVS,surfaceFS),useNormalBake=program(quadVS,normalBakeFS),useFbmBake=program(quadVS,fbmBakeFS);
   const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);
   const useGlass=program(meshVS,glassFS),usePresence=program(meshVS,presenceFS);
@@ -703,14 +703,15 @@ function renderer(canvas,exact=false){
     bind(halfDepth);gl.disable(gl.DEPTH_TEST);
     gl.bindVertexArray(null);
     program.bindTexture(tex2,main.color,'frame');gl.generateMipmap(tex2);
-    // Project porch lantern once on CPU for finishFS halo check.
+    // Centre, depth and projected scale of the porch lantern.
+    // The halo radius is a fraction of the height in both axes.
     let lampScreen=[0,0,0,0];
     if(side===0){
       const lw=vp[3]*lamp[0]+vp[7]*lamp[1]+vp[11]*lamp[2]+vp[15];
       if(lw>0){
         const lx=.5+.5*(vp[0]*lamp[0]+vp[4]*lamp[1]+vp[8]*lamp[2]+vp[12])/lw;
         const ly=.5+.5*(vp[1]*lamp[0]+vp[5]*lamp[1]+vp[9]*lamp[2]+vp[13])/lw;
-        if(lx>-.35&&lx<1.35&&ly>-.35&&ly<1.35)lampScreen=[lx,ly,lw,1];
+        if(lx>-.35/aspect&&lx<1+.35/aspect&&ly>-.35&&ly<1.35)lampScreen=[lx,ly,lw,.5/(f*lw)];
       }
     }
     // The scene passes are finished. Extend this frame's values in place.

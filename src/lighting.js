@@ -1821,6 +1821,35 @@ void main(){
 }`;
 }
 
+// Sample across the lantern glass so the halo fades as it passes
+// behind a porch rail. Project the same small ellipse at each of
+// the three screen vertices. All pixels share the result.
+const finishVS=`#version 300 es
+precision highp float;
+uniform sampler2D depthMap;
+uniform vec3 depthK;
+uniform vec4 lampScreen;
+uniform vec2 pixel;
+out vec2 uv;
+flat out float lampVisibility;
+void main(){
+  uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+  gl_Position=vec4(uv*2.-1.,0.,1.);
+  lampVisibility=0.;
+  if(lampScreen.w<=0.)return;
+  vec2 radius=vec2(.072*pixel.x/pixel.y,.12)*lampScreen.w;
+  const vec2 points[24]=vec2[](${Array.from({length:24},(_,i)=>{
+    const a=i*2.39996323,r=sqrt((i+.5)/24);
+    return 'vec2('+(r*cos(a)).toFixed(5)+','+(r*sin(a)).toFixed(5)+')';
+  }).join(',')});
+  for(int i=0;i<24;i++){
+    vec2 q=lampScreen.xy+points[i]*radius;
+    float d=textureLod(depthMap,q,0.).r;
+    float z=depthK.x/(depthK.y-d*depthK.z);
+    lampVisibility+=smoothstep(lampScreen.z-.36,lampScreen.z-.18,z);
+  }
+  lampVisibility*=1./24.;
+}`;
 function buildFinishFS(floatDepth){
   return `#version 300 es
 precision highp float;
@@ -1834,6 +1863,7 @@ uniform ivec2 halfMax;
 uniform sampler2D frame,depthMap,history,halfDepth,aoVolBlur;
 uniform float dread;
 uniform vec4 seamA,seamB,lampScreen;
+flat in float lampVisibility;
 uniform vec3 depthK;
 `+noiseGLSL+air+unpackHalfZGLSL(floatDepth)+`
 uniform vec4 farAirPos[12],farAirColor[12];
@@ -1931,12 +1961,11 @@ void main(){
   else c+=av.rgb;
   vec3 a=blurLevel(uv,2.41),b=blurLevel(uv,4.36),d=blurLevel(uv,6.12);
   c+=.144*softBloom(a,.165)+.27*softBloom(b,.128)+.35*softBloom(d,.096);
-  if(lampScreen.w>0.){
+  if(lampVisibility>0.){
     vec2 center=lampScreen.xy;
     float falloff=length((uv-center)*vec2(pixel.y/pixel.x,1.));
     if(falloff<.35){
-      float vis=smoothstep(lampScreen.z-.36,lampScreen.z-.18,zAt(center));
-      c+=vec3(1.,.361,.086)*fire*.28*exp(-falloff*33.)*vis;
+      c+=vec3(1.,.361,.086)*fire*.28*exp(-falloff*33.)*lampVisibility;
     }
   }
   c*=1.035-(.225+.068*dread*(.5+.5*sin(clock*.9)))*dot(ndc,ndc);

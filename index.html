@@ -5574,7 +5574,29 @@ wSum+=w;
 }
 outAV=acc/wSum;
 }`;}
-function buildFinishFS(floatDepth){return`#version 300 es
+const finishVS=`#version 300 es
+precision highp float;
+uniform sampler2D depthMap;
+uniform vec3 depthK;
+uniform vec4 lampScreen;
+uniform vec2 pixel;
+out vec2 uv;
+flat out float lampVisibility;
+void main(){
+uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
+gl_Position=vec4(uv*2.-1.,0.,1.);
+lampVisibility=0.;
+if(lampScreen.w<=0.)return;
+vec2 radius=vec2(.072*pixel.x/pixel.y,.12)*lampScreen.w;
+const vec2 points[24]=vec2[](${Array.from({length:24},(_,i)=>{const a=i*2.39996323,r=sqrt((i+.5)/24);return'vec2('+(r*cos(a)).toFixed(5)+','+(r*sin(a)).toFixed(5)+')';}).join(',')});
+for(int i=0;i<24;i++){
+vec2 q=lampScreen.xy+points[i]*radius;
+float d=textureLod(depthMap,q,0.).r;
+float z=depthK.x/(depthK.y-d*depthK.z);
+lampVisibility+=smoothstep(lampScreen.z-.36,lampScreen.z-.18,z);
+}
+lampVisibility*=1./24.;
+}`;function buildFinishFS(floatDepth){return`#version 300 es
 precision highp float;
 in vec2 uv;
 out vec4 frag;
@@ -5586,6 +5608,7 @@ uniform ivec2 halfMax;
 uniform sampler2D frame,depthMap,history,halfDepth,aoVolBlur;
 uniform float dread;
 uniform vec4 seamA,seamB,lampScreen;
+flat in float lampVisibility;
 uniform vec3 depthK;
 `+noiseGLSL+air+unpackHalfZGLSL(floatDepth)+`
 uniform vec4 farAirPos[12],farAirColor[12];
@@ -5679,12 +5702,11 @@ if(farAway)c+=farAir(dir,dist);
 else c+=av.rgb;
 vec3 a=blurLevel(uv,2.41),b=blurLevel(uv,4.36),d=blurLevel(uv,6.12);
 c+=.144*softBloom(a,.165)+.27*softBloom(b,.128)+.35*softBloom(d,.096);
-if(lampScreen.w>0.){
+if(lampVisibility>0.){
 vec2 center=lampScreen.xy;
 float falloff=length((uv-center)*vec2(pixel.y/pixel.x,1.));
 if(falloff<.35){
-float vis=smoothstep(lampScreen.z-.36,lampScreen.z-.18,zAt(center));
-c+=vec3(1.,.361,.086)*fire*.28*exp(-falloff*33.)*vis;
+c+=vec3(1.,.361,.086)*fire*.28*exp(-falloff*33.)*lampVisibility;
 }
 }
 c*=1.035-(.225+.068*dread*(.5+.5*sin(clock*.9)))*dot(ndc,ndc);
@@ -6291,7 +6313,7 @@ for(const entry of entries){const val=values[entry.name];if(val===undefined)thro
 program.settle=(wait=false)=>{for(let i=0;i<linking.length;){const p=linking[i];if((wait||!parallel||p.used()||gl.getProgramParameter(p.prog,parallel.COMPLETION_STATUS_KHR))&&p.settle())linking.splice(i,1);else i++;}
 if(!linking.length){for(const cache of[vertexShaders,fragmentShaders]){for(const s of cache.values())gl.deleteShader(s);cache.clear();}}
 return linking.length;};program.parallel=!!parallel;program.bindTexture=(target,texture,name)=>{const unit=textureUnits.get(name);if(unit<32)selectUnit(unit);bindTexture(target,texture);};program.forgetTextures=()=>{bound2D.length=boundArray.length=0};return program;}
-function renderer(canvas,exact=false){const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});if(!gl)throw Error('This scene needs WebGL 2. Please enable graphics acceleration in your browser.');const hdrFloat=!!gl.getExtension('EXT_color_buffer_float');const hdr=hdrFloat||!!gl.getExtension('EXT_color_buffer_half_float');const fmt=hdr?gl.RGBA16F:gl.RGBA8;const ext=gl.getExtension('EXT_texture_filter_anisotropic');const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY,fb=gl.FRAMEBUFFER;const drawSome=rangeDrawer(gl);const program=programMaker(gl);const useFrontOpaque=program(meshVS,frontOpaqueFS),useFrontCutout=program(meshVS,frontCutoutFS);const usePrePure=program(meshVS,prepassPureFS),usePreMirrorY=program(meshVS,prepassMirrorYFS),usePreMirrorZ=program(meshVS,prepassMirrorZFS);const usePreAlpha=program(meshVS,prepassAlphaFS),usePreClip=program(meshVS,prepassClipFS);const useDepth=program(meshVS,depthFS),useSky=program(skyVS,skyFS);const useHalfDepth=program(quadVS,buildHalfDepthFS(hdrFloat));const useAoOnly=program(quadVS,buildAoOnlyFS(hdrFloat)),useVolOnly=program(quadVS,buildVolOnlyFS(hdrFloat));const useAoVolBlur=program(quadVS,buildAoVolBlurFS(hdrFloat));const useFinish=program(quadVS,buildFinishFS(hdrFloat)),useDisplay=program(quadVS,displayFS);const useSurface=program(quadVS,surfaceFS),useNormalBake=program(quadVS,normalBakeFS),useFbmBake=program(quadVS,fbmBakeFS);const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);const useGlass=program(meshVS,glassFS),usePresence=program(meshVS,presenceFS);const drawQuad=()=>gl.drawArrays(gl.TRIANGLES,0,3);const particleVAO=gl.createVertexArray(),particleIndices=gl.createBuffer();gl.bindVertexArray(particleVAO);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,particleIndices);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array([0,1,2,0,2,5]),gl.STATIC_DRAW);gl.bindVertexArray(null);const drawParticles=count=>gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_BYTE,0,count);function validate(){const state=gl.checkFramebufferStatus(fb);if(state!==gl.FRAMEBUFFER_COMPLETE&&!gl.isContextLost())throw Error('Framebuffer error '+state);}
+function renderer(canvas,exact=false){const gl=canvas.getContext('webgl2',{alpha:false,antialias:false,depth:false,preserveDrawingBuffer:false,powerPreference:'high-performance'});if(!gl)throw Error('This scene needs WebGL 2. Please enable graphics acceleration in your browser.');const hdrFloat=!!gl.getExtension('EXT_color_buffer_float');const hdr=hdrFloat||!!gl.getExtension('EXT_color_buffer_half_float');const fmt=hdr?gl.RGBA16F:gl.RGBA8;const ext=gl.getExtension('EXT_texture_filter_anisotropic');const tex2=gl.TEXTURE_2D,arr=gl.TEXTURE_2D_ARRAY,fb=gl.FRAMEBUFFER;const drawSome=rangeDrawer(gl);const program=programMaker(gl);const useFrontOpaque=program(meshVS,frontOpaqueFS),useFrontCutout=program(meshVS,frontCutoutFS);const usePrePure=program(meshVS,prepassPureFS),usePreMirrorY=program(meshVS,prepassMirrorYFS),usePreMirrorZ=program(meshVS,prepassMirrorZFS);const usePreAlpha=program(meshVS,prepassAlphaFS),usePreClip=program(meshVS,prepassClipFS);const useDepth=program(meshVS,depthFS),useSky=program(skyVS,skyFS);const useHalfDepth=program(quadVS,buildHalfDepthFS(hdrFloat));const useAoOnly=program(quadVS,buildAoOnlyFS(hdrFloat)),useVolOnly=program(quadVS,buildVolOnlyFS(hdrFloat));const useAoVolBlur=program(quadVS,buildAoVolBlurFS(hdrFloat));const useFinish=program(finishVS,buildFinishFS(hdrFloat)),useDisplay=program(quadVS,displayFS);const useSurface=program(quadVS,surfaceFS),useNormalBake=program(quadVS,normalBakeFS),useFbmBake=program(quadVS,fbmBakeFS);const useRain=program(rainVS,rainFS),useDust=program(dustVS,dustFS);const useGlass=program(meshVS,glassFS),usePresence=program(meshVS,presenceFS);const drawQuad=()=>gl.drawArrays(gl.TRIANGLES,0,3);const particleVAO=gl.createVertexArray(),particleIndices=gl.createBuffer();gl.bindVertexArray(particleVAO);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,particleIndices);gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array([0,1,2,0,2,5]),gl.STATIC_DRAW);gl.bindVertexArray(null);const drawParticles=count=>gl.drawElementsInstanced(gl.TRIANGLES,6,gl.UNSIGNED_BYTE,0,count);function validate(){const state=gl.checkFramebufferStatus(fb);if(state!==gl.FRAMEBUFFER_COMPLETE&&!gl.isContextLost())throw Error('Framebuffer error '+state);}
 function texture(target,filter,wrap=gl.CLAMP_TO_EDGE){const t=gl.createTexture();program.bindTexture(target,t);gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,filter);gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,filter===gl.NEAREST?gl.NEAREST:gl.LINEAR);gl.texParameteri(target,gl.TEXTURE_WRAP_S,wrap);gl.texParameteri(target,gl.TEXTURE_WRAP_T,wrap);return t;}
 function target(w,h,shadow=false,mips=false,sharedDepth=null){let buffer=gl.createFramebuffer(),color=null;gl.bindFramebuffer(fb,buffer);let depth=sharedDepth;if(!depth){depth=texture(tex2,shadow?gl.LINEAR:gl.NEAREST);gl.texStorage2D(tex2,1,gl.DEPTH_COMPONENT24,w,h);}
 gl.framebufferTexture2D(fb,gl.DEPTH_ATTACHMENT,tex2,depth,0);if(shadow){gl.texParameteri(tex2,gl.TEXTURE_COMPARE_MODE,gl.COMPARE_REF_TO_TEXTURE);gl.texParameteri(tex2,gl.TEXTURE_COMPARE_FUNC,gl.LEQUAL);gl.drawBuffers([gl.NONE]);gl.readBuffer(gl.NONE);}else{color=texture(tex2,mips?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);const levels=mips?min(8,1+floor(Math.log2(max(w,h)))):1;gl.texStorage2D(tex2,levels,fmt,w,h);if(mips)gl.texParameteri(tex2,gl.TEXTURE_MAX_LEVEL,levels-1);gl.framebufferTexture2D(fb,gl.COLOR_ATTACHMENT0,tex2,color,0);}
@@ -6332,7 +6354,7 @@ if(farPlan&&!r&&params.side===1)fires.far(params,show.planes);gl.enable(gl.BLEND
 if(farPlan&&params.side===1)farSide.drawGlass(useGlass,farPlan,show.planes);if(!r&&params.side===1)corpseLights(params);gl.depthMask(true);gl.disable(gl.BLEND);gl.disable(gl.SCISSOR_TEST);if(r)gl.invalidateFramebuffer(fb,[gl.DEPTH_ATTACHMENT]);}
 if(farMirror&&(!far.waterInView||far.waterInView(vpFrustum))){const{L,rvp,mx,my}=farMirror;let{planes,part}=farMirror;const area=far.waterCover&&far.waterCover(vp);if(area){const rect=[max(part[0],area[0]-mx),max(part[1],area[1]-my),min(part[2],area[2]+mx),min(part[3],area[3]+my)];if(rect[2]>rect[0]&&rect[3]>rect[1]){part=rect;planes=[...farFrustum(product(narrow(rect),rvp)),...planes.slice(6)];}}
 const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];all.mirrorMode=3;all.mirrorLevel=L;world(mirror,{...all,reflected:1,vp:rvp,eye:[eye[0],2*L-eye[1],eye[2]],mirrorLevel:L,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:false,far:true,planes,scissor});}else if(farWater){all.mirrorMode=0;}else if(side===0){const seen=inside?screenCover(vp,glassOfMirror):puddles(vp,vpFrustum);if(seen){const reflection=inside?{reflected:2,vp:product(vp,back),eye:[eye[0],eye[1],2*mirrorZ-eye[2]]}
-:{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};const mx=(inside?0:.0328)+2/mirror.w,my=(inside?0:.0839)+2/mirror.h;const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];const frontPlanes=[...farFrustum(product(narrow(part),reflection.vp)),inside?[0,0,1,5.53]:[0,1,0,-.002]];world(mirror,{...all,...reflection,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:true,far:false,frontPlanes,scissor});}else all.mirrorMode=0;}else all.mirrorMode=0;const frontPlanes=side===0?vpFrustum:portalPlanes;world(main,all,{front:frontShows,far:showFar,planes:mainFarPlanes,frontPlanes});bind(halfDepth);gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null);program.bindTexture(tex2,main.color,'frame');gl.generateMipmap(tex2);let lampScreen=[0,0,0,0];if(side===0){const lw=vp[3]*lamp[0]+vp[7]*lamp[1]+vp[11]*lamp[2]+vp[15];if(lw>0){const lx=.5+.5*(vp[0]*lamp[0]+vp[4]*lamp[1]+vp[8]*lamp[2]+vp[12])/lw;const ly=.5+.5*(vp[1]*lamp[0]+vp[5]*lamp[1]+vp[9]*lamp[2]+vp[13])/lw;if(lx>-.35&&lx<1.35&&ly>-.35&&ly<1.35)lampScreen=[lx,ly,lw,1];}}
+:{reflected:1,vp:product(vp,flip),eye:[eye[0],-eye[1],eye[2]]};const mx=(inside?0:.0328)+2/mirror.w,my=(inside?0:.0839)+2/mirror.h;const part=[max(0,seen[0]-mx),max(0,seen[1]-my),min(1,seen[2]+mx),min(1,seen[3]+my)];const x0=floor(part[0]*mirror.w),y0=floor(part[1]*mirror.h);const scissor=[x0,y0,Math.ceil(part[2]*mirror.w)-x0,Math.ceil(part[3]*mirror.h)-y0];const frontPlanes=[...farFrustum(product(narrow(part),reflection.vp)),inside?[0,0,1,5.53]:[0,1,0,-.002]];world(mirror,{...all,...reflection,portalOpen:0,mirrorMap:randomMap,mirrorMode:0},{front:true,far:false,frontPlanes,scissor});}else all.mirrorMode=0;}else all.mirrorMode=0;const frontPlanes=side===0?vpFrustum:portalPlanes;world(main,all,{front:frontShows,far:showFar,planes:mainFarPlanes,frontPlanes});bind(halfDepth);gl.disable(gl.DEPTH_TEST);gl.bindVertexArray(null);program.bindTexture(tex2,main.color,'frame');gl.generateMipmap(tex2);let lampScreen=[0,0,0,0];if(side===0){const lw=vp[3]*lamp[0]+vp[7]*lamp[1]+vp[11]*lamp[2]+vp[15];if(lw>0){const lx=.5+.5*(vp[0]*lamp[0]+vp[4]*lamp[1]+vp[8]*lamp[2]+vp[12])/lw;const ly=.5+.5*(vp[1]*lamp[0]+vp[5]*lamp[1]+vp[9]*lamp[2]+vp[13])/lw;if(lx>-.35/aspect&&lx<1+.35/aspect&&ly>-.35&&ly<1.35)lampScreen=[lx,ly,lw,.5/(f*lw)];}}
 const postParams=Object.assign(all,{depthMap:main.depth,halfDepth:halfDepth.color,aoVol:aoVol.color,aoVolBlur:aoVolBlur.color,halfPixel:[1/halfDepth.w,1/halfDepth.h],halfMax:[halfDepth.w-1,halfDepth.h-1],lampScreen});useHalfDepth(postParams);drawQuad();bind(aoVol);useAoOnly(postParams);drawQuad();if(side===0||portalActive){gl.colorMask(true,true,true,false);if(side===1&&portalActive){const dc=screenCover(vp,doorQuad);if(dc){const padX=4/aoVol.w,padY=4/aoVol.h;const x0=floor(max(0,dc[0]-padX)*aoVol.w),y0=floor(max(0,dc[1]-padY)*aoVol.h);const x1=Math.ceil(min(1,dc[2]+padX)*aoVol.w),y1=Math.ceil(min(1,dc[3]+padY)*aoVol.h);gl.enable(gl.SCISSOR_TEST);gl.scissor(x0,y0,x1-x0,y1-y0);useVolOnly(postParams);drawQuad();gl.disable(gl.SCISSOR_TEST);}}else{useVolOnly(postParams);drawQuad();}
 gl.colorMask(true,true,true,true);}
 bind(aoVolBlur);useAoVolBlur(postParams);drawQuad();bind(next);let settle=sample===0?0:frozen?-sample/(sample+1):min(.795,sample/(sample+1));postParams.frame=main.color;postParams.history=prev.color;postParams.previous=previous||vp;postParams.settle=settle;useFinish(postParams);drawQuad();[prev,next]=[next,prev];previous=vp;sample++;if(!present)return;bind(null);useDisplay({resolved:prev.color,scar:scene.scar});drawQuad();if(side===0){gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.bindVertexArray(particleVAO);useRain(postParams);drawParticles(rainCount(vp,eye,postParams.rainClock));if(hypot(eye[0],eye[2]+2.94)<8){useDust(postParams);drawParticles(650)}
