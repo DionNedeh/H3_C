@@ -482,8 +482,10 @@ function renderer(canvas,exact=false){
     const near=side===1?.08:.055,farPlane=side===1||portalOpen?700:135;
     const proj=perspective(cam.fov,aspect,near,farPlane),j=sample%32+1;
     proj[8]=(2*halton(j,2)-1)/w;proj[9]=(2*halton(j,3)-1)/h;
-    if(frozen){
-      // Distributed aperture samples keep the facade sharp in still photographs.
+    if(frozen&&exact){
+      // The still photograph is focused on the facade. Pausing in
+      // play uses the pixel jitter alone, keeping a close subject in
+      // focus even on the far side, hundreds of metres from the house.
       const focus=max(2,hypot(eye[0],eye[2])-.66);
       const r=.022*sqrt(halton(j,5))*min(focus/8,1),theta=j*2.39996323;
       const sx=r*cos(theta),sy=r*sin(theta);
